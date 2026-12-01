@@ -13771,6 +13771,19 @@ function Show-DiscoveryDialog {
     return [pscustomobject]@{ Action = [string]$state.Action; Scripts = @($state.Scripts) }
 }
 
+function Select-DiscoveredRow {
+    # Checks the rows of the enabled apps, so that the next check or Stage takes them with no further selection. Only a
+    # row that the grid shows gets a check mark, the same rule as Select-OnlyUpdateAvailable.
+    param([string[]]$Script = @())
+    $wanted = [System.Collections.Generic.HashSet[string]]::new([string[]]@($Script | Where-Object { $_ }), [System.StringComparer]::OrdinalIgnoreCase)
+    $count = 0
+    foreach ($item in @($dataGrid.ItemsSource)) {
+        if ($wanted.Contains([string]$item.Script)) { $item.Selected = $true; $count++ }
+    }
+    if ($count -gt 0) { $dataGrid.Items.Refresh() }
+    return $count
+}
+
 function Invoke-DiscoveryChoice {
     # Applies the dialog result on the UI thread. Enabling follows the
     # Product Filter path: change HiddenApplications, save, rebuild the grid.
@@ -13789,8 +13802,9 @@ function Invoke-DiscoveryChoice {
             try { Invoke-RefreshGrid }
             catch { $problems += ('The grid was not refreshed: {0}' -f (Get-UserErrorText -ErrorRecord $_ -Fallback 'The action failed. See the log file.')) }
             if ($problems.Count -eq 0) {
-                Add-LogLine -Message ($label + (": {0} app(s) added to the grid. Manage them in Product Filter." -f $count))
-                $txtStatus.Text = ("{0} app(s) added to the grid." -f $count)
+                $checked = Select-DiscoveredRow -Script @($Choice.Scripts)
+                Add-LogLine -Message ($label + (": {0} app(s) added to the grid, {1} checked. Manage them in Product Filter." -f $count, $checked))
+                $txtStatus.Text = ("{0} app(s) added to the grid, {1} checked." -f $count, $checked)
             }
             else {
                 $text = ("{0} app(s) enabled. {1}" -f $count, ($problems -join ' '))

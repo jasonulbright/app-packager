@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Check the enabled applications in the grid after a discovery.
+
 ## [2026.11.26.0171] - 2026-11-26
 
 ## 1 Cancel fix
