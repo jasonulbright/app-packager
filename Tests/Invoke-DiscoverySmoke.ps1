@@ -18,7 +18,7 @@ $tokens = $null
 $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root 'start-apppackager.ps1'), [ref]$tokens, [ref]$errors)
 if ($errors) { throw ($errors.Message -join '; ') }
-foreach ($name in @('Expand-SharedStyle', 'Get-SharedStyleXaml', 'Show-DiscoveryDialog', 'Get-DiscoveryPromptText', 'Invoke-DiscoveryChoice', 'Enable-DiscoveredApplication',
+foreach ($name in @('Expand-SharedStyle', 'Get-SharedStyleXaml', 'Show-DiscoveryDialog', 'Get-DiscoveryPromptText', 'Invoke-DiscoveryChoice', 'Select-DiscoveredRow', 'Enable-DiscoveredApplication',
                     'Add-DiscoveryDismissed', 'Resolve-DiscoveryButton', 'Complete-DiscoveryScan', 'Read-Preferences', 'Resolve-FirstRunCompleted',
                     'Hide-BusyIndicator', 'Invoke-DiscoveryScan', 'Start-DiscoveryRunspace', 'Get-DiscoveryRunspaceState', 'Stop-DiscoveryRunspace', 'Stop-DiscoveryScan')) {
     $fn = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $false)
@@ -140,12 +140,13 @@ try {
     # --- The choice applied ----------------------------------------------------
     $global:txtStatus = [pscustomobject]@{ Text = '' }
     $global:window = [pscustomobject]@{ Cursor = $null }
+    $global:dataGrid = [pscustomobject]@{ ItemsSource = @(); Items = $null }
     $script:Prefs = [pscustomobject]@{ HiddenApplications = @('package-git.ps1', 'package-7zip.ps1', 'package-vlc.ps1'); DiscoveryDismissed = @() }
     $global:Saves = 0; $global:Refreshes = 0; $global:Log = @()
     Invoke-DiscoveryChoice -Choice ([pscustomobject]@{ Action = 'EnableAll'; Scripts = @('package-git.ps1', 'package-7zip.ps1') })
     & $assert ((@($script:Prefs.HiddenApplications) -join ',') -eq 'package-vlc.ps1') 'enabling removes the scripts from HiddenApplications'
     & $assert ($global:Saves -eq 1 -and $global:Refreshes -eq 1) 'enabling saves the preferences and refreshes the grid once'
-    & $assert (@($global:Log | Where-Object { $_ -like '*2 app(s) added to the grid*' }).Count -eq 1) 'the log names the count added'
+    & $assert (@($global:Log | Where-Object { $_ -like '*2 app(s) added to the grid, 0 checked*' }).Count -eq 1) 'the log names the count added'
 
     $global:Saves = 0; $global:Refreshes = 0
     Invoke-DiscoveryChoice -Choice ([pscustomobject]@{ Action = 'Dismiss'; Scripts = @('package-vlc.ps1') })
