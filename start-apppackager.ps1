@@ -9294,12 +9294,14 @@ function Initialize-OptionsTestSection {
     $intuneEditor = $Page.Editors['test.intune']
     foreach ($e in @($cmEditor, $wsusEditor, $intuneEditor)) { & $e.Set 'Not tested.' }
 
+    # A work block below takes no GetNewClosure of its own. It runs in the scope of its click handler, which holds $ctx.
     $busy = {
         param($Editor, [scriptblock]$Work)
         $Editor.Buttons['run'].IsEnabled = $false
         if ($ctx.Owner) { Set-DialogBusyStatus -Dialog $ctx.Owner -Control $Editor.Text -Text 'Testing...' }
         else { & $Editor.Set 'Testing...' }
         try { & $Editor.Set (& $Work) }
+        catch { & $Editor.Set ([string][char]0x2717 + ' ' + (Get-UserErrorText -ErrorRecord $_ -Fallback 'The connection test failed. See the log file.')) }
         finally {
             if ($ctx.Owner) { $ctx.Owner.Cursor = $null }
             $Editor.Buttons['run'].IsEnabled = $true
@@ -9313,7 +9315,7 @@ function Initialize-OptionsTestSection {
                 Test-OptionsConfigMgrConnection -SiteCode (Get-OptionsLiveText -Context $ctx -FieldId 'cm.siteCode') -Provider (Get-OptionsLiveText -Context $ctx -FieldId 'cm.provider') `
                     -SqlServer (Get-OptionsLiveText -Context $ctx -FieldId 'cm.sqlServer') -SqlInstance (Get-OptionsLiveText -Context $ctx -FieldId 'cm.sqlInstance') -SqlPort $port `
                     -Database (Get-OptionsLiveText -Context $ctx -FieldId 'cm.sqlDatabase')
-            }.GetNewClosure())
+            })
         }.GetNewClosure())
 
     $wsusEditor.Buttons['run'].Add_Click({
@@ -9327,7 +9329,7 @@ function Initialize-OptionsTestSection {
                     return $formatted.Connection
                 }
                 catch { return ([string][char]0x2717 + ' ' + (Get-UserErrorText -ErrorRecord $_ -Fallback 'The action failed. See the log file.')) }
-            }.GetNewClosure())
+            })
         }.GetNewClosure())
 
     $intuneEditor.Buttons['run'].Add_Click({
@@ -9336,7 +9338,7 @@ function Initialize-OptionsTestSection {
                     Test-OptionsIntuneConnection -TenantId (Get-OptionsLiveText -Context $ctx -FieldId 'int.tenant') -ClientId (Get-OptionsLiveText -Context $ctx -FieldId 'int.client') -ClientSecret (Get-OptionsLiveSecret -Context $ctx -FieldId 'int.secret')
                 }
                 catch { [string][char]0x2717 + ' ' + (Get-UserErrorText -ErrorRecord $_ -Fallback 'The action failed. See the log file.') }
-            }.GetNewClosure())
+            })
         }.GetNewClosure())
 }
 
