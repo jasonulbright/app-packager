@@ -28,7 +28,7 @@ BeforeAll {
     # A function of the same name that the test host already has comes back after the tests.
     $script:Earlier = @{}
     foreach ($name in $script:Stubs.Keys) {
-        $found = Get-Item -Path "function:global:$name" -ErrorAction SilentlyContinue
+        $found = Get-Item -Path "function:$name" -ErrorAction SilentlyContinue
         if ($found) { $script:Earlier[$name] = $found.ScriptBlock }
         Set-Item -Path "function:global:$name" -Value $script:Stubs[$name]
     }

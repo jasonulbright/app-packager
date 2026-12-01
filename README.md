@@ -916,8 +916,8 @@ A hidden packager is a candidate when all of these are true:
 
 When it finds candidates, a window shows "Discovered N apps. Enable console view?". The list shows the application, the vendor and the inventory name that matched. Select one of these buttons:
 
-- **Enable Selected** shows the checked apps in the grid.
-- **Enable All** shows every app in the list in the grid.
+- **Enable Selected** enables the checked apps. An active grid search can hide their rows.
+- **Enable All** enables every app in the list. An active grid search can hide their rows.
 - **Not Now** closes the window. The next discovery offers the apps again.
 - **Don't ask again for selected** keeps the checked apps hidden and leaves them out of later discoveries. The next discovery offers the apps that are not checked again. With no app checked, the button makes no change and the window tells you to check the apps.
 

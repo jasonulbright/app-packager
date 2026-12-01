@@ -35,8 +35,8 @@ Use it to find out which packagers are worth turning on for your site.
 ![The window while Discover runs](../images/discover-running.png)
 
 2. Wait for the end. When the tool finds candidates, a window shows `Discovered N apps. Enable console view?` with the application, the vendor and the inventory name. Choose a button:
-   - **Enable Selected** shows the checked applications in the grid and checks the rows that the grid shows.
-   - **Enable All** shows every application of the list and checks the rows that the grid shows. A row that the grid search hides gets no check mark.
+   - **Enable Selected** enables the checked applications and checks their rows when the grid shows them.
+   - **Enable All** enables every application of the list and checks their rows when the grid shows them. An active grid search can hide a row, and a hidden row gets no check mark.
    - **Not Now** closes the window. The next discovery offers the applications again.
    - **Don't ask again for selected** hides the checked applications from later discoveries.
 3. When there are no candidates, no window opens. The status line shows the result of the inventory.
