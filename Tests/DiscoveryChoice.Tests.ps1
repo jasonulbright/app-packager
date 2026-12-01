@@ -21,6 +21,7 @@ BeforeAll {
     function Add-LogLine { param([string]$Message) $script:LogLines += $Message }
     function Save-Preferences { param($Prefs) if ($script:SaveFails) { throw 'disk is full' } }
     function Invoke-RefreshGrid { if ($script:RefreshFails) { throw 'grid is busy' } }
+    function Get-UserErrorText { param($ErrorRecord, $Fallback) $ErrorRecord.Exception.Message }
 }
 
 Describe 'Invoke-DiscoveryChoice' {
