@@ -7,6 +7,7 @@
 - Stop each Test button of Test Connection from closing the app or failing.
 - Check the enabled applications in the grid after a discovery.
 - Stop the All Applications grid in Options from scrolling sideways.
+- Download Jabra Direct from the current Jabra address; the old address no longer exists.
 
 ## [2026.11.26.0171] - 2026-11-26
 

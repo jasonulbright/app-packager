@@ -25,7 +25,13 @@ BeforeAll {
         'Get-UserErrorText'             = { param($ErrorRecord, $Fallback) $ErrorRecord.Exception.Message }
         'Set-DialogBusyStatus'          = { param($Dialog, $Control, $Text) }
     }
-    foreach ($name in $script:Stubs.Keys) { Set-Item -Path "function:global:$name" -Value $script:Stubs[$name] }
+    # A function of the same name that the test host already has comes back after the tests.
+    $script:Earlier = @{}
+    foreach ($name in $script:Stubs.Keys) {
+        $found = Get-Item -Path "function:global:$name" -ErrorAction SilentlyContinue
+        if ($found) { $script:Earlier[$name] = $found.ScriptBlock }
+        Set-Item -Path "function:global:$name" -Value $script:Stubs[$name]
+    }
 
     function New-TestEditor {
         $state = @{ Text = ''; Click = $null }
@@ -47,7 +53,10 @@ BeforeAll {
 }
 
 AfterAll {
-    foreach ($name in $script:Stubs.Keys) { Remove-Item -Path "function:global:$name" -ErrorAction SilentlyContinue }
+    foreach ($name in $script:Stubs.Keys) {
+        if ($script:Earlier.ContainsKey($name)) { Set-Item -Path "function:global:$name" -Value $script:Earlier[$name] }
+        else { Remove-Item -Path "function:global:$name" -ErrorAction SilentlyContinue }
+    }
 }
 
 Describe 'Test Connection buttons' {

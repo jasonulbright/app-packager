@@ -921,7 +921,7 @@ When it finds candidates, a window shows "Discovered N apps. Enable console view
 - **Not Now** closes the window. The next discovery offers the apps again.
 - **Don't ask again for selected** keeps the checked apps hidden and leaves them out of later discoveries. The next discovery offers the apps that are not checked again. With no app checked, the button makes no change and the window tells you to check the apps.
 
-Enabling an app has the same effect as checking it in the Product Filter. The app joins the grid for Check, Stage and Package, and its row is checked. With no candidates, no window opens and the status line shows the inventory result. A failed query shows a plain message in the log and on the status line. The rest of AppPackager keeps working. Use **Cancel** to stop an active discovery query. Cancellation stops the query and restores the action buttons without opening the results window.
+Enabling an app has the same effect as checking it in the Product Filter. The app joins the grid for Check, Stage and Package, and its row is checked when the grid shows it. With no candidates, no window opens and the status line shows the inventory result. A failed query shows a plain message in the log and on the status line. The rest of AppPackager keeps working. Use **Cancel** to stop an active discovery query. Cancellation stops the query and restores the action buttons without opening the results window.
 
 ### Matching
 
