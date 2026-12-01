@@ -100,7 +100,7 @@ if ($StageOnly -and $PackageOnly) {
 
 # --- Configuration ---
 $ReleaseNotesUrl = "https://www.jabra.com/support/release-notes/release-note-jabra-direct"
-$DownloadUrl     = "https://jabraxpressonlineprdstor.blob.core.windows.net/jdo/JabraDirectSetup.exe"
+$DownloadUrl     = "https://jabraxpressonlineprod.blob.core.windows.net/jdo/JabraDirectSetup.exe"
 
 $VendorFolder = "GN Audio"
 $AppFolder    = "Jabra Direct"
