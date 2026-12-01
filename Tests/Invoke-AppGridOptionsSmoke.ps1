@@ -82,7 +82,25 @@ try {
     & $assert ($grid.Columns.Count -eq 27) 'the grid has three fixed columns and one column for each of the 24 settings'
     $visible = @($grid.Columns | Where-Object { $_.Visibility -eq 'Visible' } | ForEach-Object { [string]$_.Header })
     & $assert (($visible -join '|') -eq '|Application|Vendor|Architecture|Install Scope|Installer Type|Supersedence|Version in Title|Version Rule') 'the default columns are the six settings of the design'
-    foreach ($c in $grid.Columns) { if ($c.Header -and $c.Header -notin 'Application', 'Vendor') { & $assert ($c.MinWidth -ge 10 * ([string]$c.Header).Length) ('the column ' + $c.Header + ' holds its header') } }
+    # The header is measured with the font and the padding that the grid draws it with.
+    $queue = New-Object System.Collections.Generic.Queue[object]
+    $queue.Enqueue($grid)
+    $headerCell = $null
+    while ($queue.Count -gt 0 -and -not $headerCell) {
+        $node = $queue.Dequeue()
+        if ($node -is [System.Windows.Controls.Primitives.DataGridColumnHeader] -and [string]$node.Content -eq 'Install Scope') { $headerCell = $node; break }
+        for ($i = 0; $i -lt [System.Windows.Media.VisualTreeHelper]::GetChildrenCount($node); $i++) { $queue.Enqueue([System.Windows.Media.VisualTreeHelper]::GetChild($node, $i)) }
+    }
+    & $assert ($null -ne $headerCell) 'the grid draws its column headers'
+    foreach ($c in $grid.Columns) {
+        if (-not $c.Header -or $c.Header -in 'Application', 'Vendor') { continue }
+        $text = New-Object System.Windows.Controls.TextBlock
+        $text.FontFamily = $headerCell.FontFamily; $text.FontSize = $headerCell.FontSize; $text.FontWeight = $headerCell.FontWeight
+        $text.Text = ([string]$c.Header).ToUpperInvariant()
+        $text.Measure((New-Object System.Windows.Size([double]::PositiveInfinity, [double]::PositiveInfinity)))
+        $needed = $text.DesiredSize.Width + $headerCell.Padding.Left + $headerCell.Padding.Right
+        & $assert ($c.MinWidth -ge $needed) ('the column ' + $c.Header + ' holds its header (' + [int][Math]::Ceiling($needed) + ' of ' + $c.MinWidth + ')')
+    }
 
     # The column chooser.
     $columnsButton = Find-ById -Element $editor.Element -Id 'sup.apps.columns'

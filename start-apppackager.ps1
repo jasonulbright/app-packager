@@ -9911,35 +9911,35 @@ function Get-ApplicationGridSetting {
     $commandGet = { param($w, $p, [string]$field) $own = Get-ApplicationGridOwn -Table $w.Commands -Key (& $base $p); if ($own) { [string]$own[$field] } else { '' } }.GetNewClosure()
 
     return @(
-        @{ Id = 'source'; Header = 'Architecture'; Kind = 'Choice'; Visible = $true; Width = 150; Choices = @($l.PackagerDefault, $l.ArchSplit)
+        @{ Id = 'source'; Header = 'Architecture'; Kind = 'Choice'; Visible = $true; Width = 122; MinWidth = 120; Choices = @($l.PackagerDefault, $l.ArchSplit)
             Tip = 'The architecture of the package, where the packager offers a choice.'
             Items = { param($p) (Get-ApplicationGridCapability -Packager $p).Architecture.Items }.GetNewClosure()
             Get = { param($w, $p) $c = Get-ApplicationGridCapability -Packager $p; if ($c.Architecture.Fixed) { return [string]$c.Architecture.Fixed }; if ([string](Get-ApplicationGridEntry -Work $w -Packager $p).Split -eq 'Architecture' -and $c.Architecture.Enabled) { $l.ArchSplit } else { $l.PackagerDefault } }.GetNewClosure()
             Set = { param($w, $p, $v) $e = Get-ApplicationGridEntry -Work $w -Packager $p; if ($v -eq $l.ArchSplit) { $e['Split'] = 'Architecture' } elseif ([string]$e['Split'] -eq 'Architecture') { $e['Split'] = 'None' } }.GetNewClosure()
             NotApplicable = { param($w, $p) $c = Get-ApplicationGridCapability -Packager $p; if ($c.Architecture.Enabled) { $null } elseif ($c.Architecture.Fixed) { '{0} is packaged for {1}. Another packager of the catalog packages the other architectures.' -f (& $name $p), $c.Architecture.Fixed } else { 'The packager of {0} has one architecture, so there is no choice.' -f (& $name $p) } }.GetNewClosure() }
-        @{ Id = 'scope'; Header = 'Install Scope'; Kind = 'Choice'; Visible = $true; Width = 140; Choices = @($l.PackagerDefault, $l.System, $l.User)
+        @{ Id = 'scope'; Header = 'Install Scope'; Kind = 'Choice'; Visible = $true; Width = 122; MinWidth = 120; Choices = @($l.PackagerDefault, $l.System, $l.User)
             Tip = 'Installs for all users (System) or for the current user (User), where the packager offers both.'
             Get = { param($w, $p) $m = [string](Get-ApplicationGridEntry -Work $w -Packager $p).InstallMode; if ($m -eq 'AllUsers') { $l.System } elseif ($m -eq 'CurrentUser') { $l.User } else { $l.PackagerDefault } }.GetNewClosure()
             Set = { param($w, $p, $v) (Get-ApplicationGridEntry -Work $w -Packager $p)['InstallMode'] = $(if ($v -eq $l.System) { 'AllUsers' } elseif ($v -eq $l.User) { 'CurrentUser' } else { '' }) }.GetNewClosure()
             NotApplicable = { param($w, $p) if ((Get-ApplicationGridCapability -Packager $p).InstallScope.Enabled) { $null } else { 'The packager of {0} has one install scope, so there is no choice.' -f (& $name $p) } }.GetNewClosure() }
-        @{ Id = 'installer'; Header = 'Installer Type'; Kind = 'Choice'; Visible = $true; Width = 140; Choices = @($l.PackagerDefault, $l.Exe, $l.Msi)
+        @{ Id = 'installer'; Header = 'Installer Type'; Kind = 'Choice'; Visible = $true; Width = 122; MinWidth = 120; Choices = @($l.PackagerDefault, $l.Exe, $l.Msi)
             Tip = 'Packages the EXE or the MSI installer, where the packager offers both.'
             Get = { param($w, $p) $m = [string](Get-ApplicationGridEntry -Work $w -Packager $p).InstallerType; if ($m -eq 'EXE') { $l.Exe } elseif ($m -eq 'MSI') { $l.Msi } else { $l.PackagerDefault } }.GetNewClosure()
             Set = { param($w, $p, $v) (Get-ApplicationGridEntry -Work $w -Packager $p)['InstallerType'] = $(if ($v -eq $l.Exe) { 'EXE' } elseif ($v -eq $l.Msi) { 'MSI' } else { '' }) }.GetNewClosure()
             Items = { param($p) (Get-ApplicationGridCapability -Packager $p).InstallerType.Items }.GetNewClosure()
             NotApplicable = { param($w, $p) if ((Get-ApplicationGridCapability -Packager $p).InstallerType.Enabled) { $null } else { 'The packager of {0} has one installer type, so there is no choice.' -f (& $name $p) } }.GetNewClosure() }
-        @{ Id = 'supersedence'; Header = 'Supersedence'; Kind = 'Choice'; Visible = $true; Width = 152; Choices = @($l.Follow, $l.Off, $l.Replace, $l.ReplaceUninstall)
+        @{ Id = 'supersedence'; Header = 'Supersedence'; Kind = 'Choice'; Visible = $true; Width = 146; MinWidth = 144; Choices = @($l.Follow, $l.Off, $l.Replace, $l.ReplaceUninstall)
             Tip = 'Whether a new version supersedes the older version. Follow the default uses the default above.'
             Get = { param($w, $p) $o = Get-ApplicationGridOwn -Table $w.Overrides -Key ('catalog:' + (& $base $p)); $m = if ($o) { [string]$o['Mode'] } else { '' }; if ($m -eq 'Off') { $l.Off } elseif ($m -eq 'Replace') { $l.Replace } elseif ($m -eq 'Replace and uninstall') { $l.ReplaceUninstall } else { $l.Follow } }.GetNewClosure()
             Set = { param($w, $p, $v) $key = 'catalog:' + (& $base $p); $o = [ordered]@{}; $cur = Get-ApplicationGridOwn -Table $w.Overrides -Key $key; if ($cur) { foreach ($k in $cur.Keys) { $o[$k] = $cur[$k] } }; if ($v -eq $l.Follow) { $o.Remove('Mode') } else { $o['Mode'] = $v }; if ($o.Count -gt 0) { $w.Overrides[$key] = $o } elseif ($w.Overrides.Contains($key)) { $w.Overrides.Remove($key) } }.GetNewClosure()
             NotApplicable = { param($w, $p) $null } }
-        @{ Id = 'title'; Header = 'Version in Title'; Kind = 'Choice'; Visible = $true; Width = 152; Choices = @($l.Follow, $l.Include, $l.NoVersion)
+        @{ Id = 'title'; Header = 'Version in Title'; Kind = 'Choice'; Visible = $true; Width = 130; MinWidth = 127; Choices = @($l.Follow, $l.Include, $l.NoVersion)
             Tip = 'Whether the title of the application holds the version. Follow the default uses Application Title.'
             Shown = $l.Include
             Get = { param($w, $p) $m = [string](Get-ApplicationGridEntry -Work $w -Packager $p).TitleMode; if ($m -eq 'IncludeVersion') { $l.Include } elseif ($m -eq 'NoVersion') { $l.NoVersion } else { $l.Follow } }.GetNewClosure()
             Set = { param($w, $p, $v) (Get-ApplicationGridEntry -Work $w -Packager $p)['TitleMode'] = $(if ($v -eq $l.Include) { 'IncludeVersion' } elseif ($v -eq $l.NoVersion) { 'NoVersion' } else { '' }) }.GetNewClosure()
             NotApplicable = { param($w, $p) if ((Get-ApplicationGridEffectiveSupersedence -Work $w -Packager $p) -ne $l.Off) { 'Supersedence is on for this application, so its title keeps the version. This release and the older one must be separate applications.' } else { $null } }.GetNewClosure() }
-        @{ Id = 'rule'; Header = 'Version Rule'; Kind = 'Choice'; Visible = $true; Width = 134; Choices = @($l.Follow, $l.Minimum, $l.Exact)
+        @{ Id = 'rule'; Header = 'Version Rule'; Kind = 'Choice'; Visible = $true; Width = 130; MinWidth = 127; Choices = @($l.Follow, $l.Minimum, $l.Exact)
             Tip = 'Minimum accepts this version or newer, and Exact accepts only this version.'
             Get = { param($w, $p) $o = Get-ApplicationGridOwn -Table $w.Overrides -Key ('catalog:' + (& $base $p)); $m = if ($o) { [string]$o['VersionRule'] } else { '' }; if ($m -eq 'Minimum') { $l.Minimum } elseif ($m -eq 'Exact') { $l.Exact } else { $l.Follow } }.GetNewClosure()
             Set = { param($w, $p, $v) $key = 'catalog:' + (& $base $p); $o = [ordered]@{}; $cur = Get-ApplicationGridOwn -Table $w.Overrides -Key $key; if ($cur) { foreach ($k in $cur.Keys) { $o[$k] = $cur[$k] } }; if ($v -eq $l.Follow) { $o.Remove('VersionRule') } else { $o['VersionRule'] = $v }; if ($o.Count -gt 0) { $w.Overrides[$key] = $o } elseif ($w.Overrides.Contains($key)) { $w.Overrides.Remove($key) } }.GetNewClosure()
@@ -10321,11 +10321,14 @@ function New-OptionsApplicationGrid {
     # The grid: the fixed columns are in the template, the columns of the registry are made from it.
     $columnXaml = New-Object System.Text.StringBuilder
     foreach ($s in $settings) {
-        $minWidth = 10 * ([string]$s.Header).Length + 20
+        # A header of capitals takes about 6 pixels for each character; the rest is the padding of the header.
+        $minWidth = 7 * ([string]$s.Header).Length + 18
+        # A column that is shown by default is never narrower than its longest choice.
+        if ($s.ContainsKey('MinWidth')) { $minWidth = [Math]::Max([int]$s.MinWidth, $minWidth) }
         $width = [Math]::Max([int]$s.Width, $minWidth)
         $id = [string]$s.Id
         if ($s.Kind -eq 'Choice') {
-            [void]$columnXaml.AppendLine(('<DataGridTemplateColumn MinWidth="{0}" Header="{1}" Width="{2}" CanUserSort="False" Visibility="{3}"><DataGridTemplateColumn.CellTemplate><DataTemplate><ComboBox ItemContainerStyle="{{DynamicResource ThemedComboBoxItemStyle}}" ItemsSource="{{Binding [i_{4}]}}" SelectedItem="{{Binding [v_{4}], UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}}" IsEnabled="{{Binding [e_{4}]}}" ToolTip="{{Binding [t_{4}]}}" ToolTipService.ShowOnDisabled="True" Margin="2" MinHeight="24" FontSize="12" AutomationProperties.AutomationId="appgrid.{4}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>' -f $minWidth, $s.Header, $width, $(if ($s.Visible) { 'Visible' } else { 'Collapsed' }), $id))
+            [void]$columnXaml.AppendLine(('<DataGridTemplateColumn MinWidth="{0}" Header="{1}" Width="{2}" CanUserSort="False" Visibility="{3}"><DataGridTemplateColumn.CellTemplate><DataTemplate><ComboBox ItemContainerStyle="{{DynamicResource ThemedComboBoxItemStyle}}" ItemsSource="{{Binding [i_{4}]}}" SelectedItem="{{Binding [v_{4}], UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}}" IsEnabled="{{Binding [e_{4}]}}" ToolTip="{{Binding [t_{4}]}}" ToolTipService.ShowOnDisabled="True" Margin="1,2,1,2" Padding="1,4,0,4" MinHeight="24" FontSize="12" AutomationProperties.AutomationId="appgrid.{4}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>' -f $minWidth, $s.Header, $width, $(if ($s.Visible) { 'Visible' } else { 'Collapsed' }), $id))
         }
         elseif ($s.Kind -eq 'Link') {
             [void]$columnXaml.AppendLine(('<DataGridTemplateColumn MinWidth="{0}" Header="{1}" Width="{2}" CanUserSort="False" Visibility="{3}"><DataGridTemplateColumn.CellTemplate><DataTemplate><Button Style="{{DynamicResource LinkButtonStyle}}" Content="{{Binding [v_{4}]}}" ToolTip="{{Binding [t_{4}]}}" Margin="4,2,2,2" HorizontalAlignment="Left" AutomationProperties.AutomationId="appgrid.{4}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>' -f $minWidth, $s.Header, $width, $(if ($s.Visible) { 'Visible' } else { 'Collapsed' }), $id))
@@ -10344,7 +10347,7 @@ function New-OptionsApplicationGrid {
           SelectionMode="Single" IsTextSearchEnabled="True" TextSearch.TextPath="Application"
           HorizontalAlignment="Stretch" BorderThickness="1" BorderBrush="{DynamicResource MahApps.Brushes.Gray8}">
     <DataGrid.Columns>
-        <DataGridTemplateColumn MinWidth="44" Header="" Width="44" CanUserSort="True" SortMemberPath="Checked">
+        <DataGridTemplateColumn MinWidth="36" Header="" Width="36" CanUserSort="True" SortMemberPath="Checked">
             <DataGridTemplateColumn.CellTemplate>
                 <DataTemplate>
                     <CheckBox IsChecked="{Binding Checked, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" HorizontalAlignment="Center" VerticalAlignment="Center"
