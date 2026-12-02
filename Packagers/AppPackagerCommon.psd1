@@ -61,6 +61,7 @@
         # Stage manifest
         'Get-StageFileHashes'
         'Compare-StageFileHashes'
+        'Compare-StageFileLengths'
         'Sync-StagedContentToNetwork'
         'Write-StageManifest'
         'Read-StageManifest'

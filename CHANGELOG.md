@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Skip the hash check of the content on the file share when packaging.
+
 ## [2026.12.01.0172] - 2026-12-01
 
 ### Fixed

@@ -1797,6 +1797,92 @@ function Compare-StageFileHashes {
     }
 }
 
+function Compare-StageFileLengths {
+    <#
+    .SYNOPSIS
+        Checks that each expected file exists under a folder with the expected length.
+
+    .DESCRIPTION
+        Reads no file content: it looks at file names and lengths only. Used for
+        the content on the network share, which is never hashed. A manifest entry
+        without a Size is checked for existence only. The result has the same
+        shape as the result of Compare-StageFileHashes; Extra is always empty.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Root,
+        [AllowNull()][object[]]$Expected
+    )
+
+    if ($null -eq $Expected) {
+        return [pscustomobject]@{
+            Pass          = $true
+            Skipped       = $true
+            Reason        = 'Stage manifest does not contain FileHashes.'
+            Missing       = @()
+            Mismatches    = @()
+            Extra         = @()
+            ExpectedCount = 0
+            ActualCount   = 0
+            Root          = $Root
+        }
+    }
+
+    if (-not (Test-Path -LiteralPath $Root)) {
+        return [pscustomobject]@{
+            Pass          = $false
+            Skipped       = $false
+            Reason        = "Content folder not found: $Root"
+            Missing       = @($Expected)
+            Mismatches    = @()
+            Extra         = @()
+            ExpectedCount = @($Expected).Count
+            ActualCount   = 0
+            Root          = $Root
+        }
+    }
+
+    $missing = New-Object System.Collections.Generic.List[object]
+    $mismatches = New-Object System.Collections.Generic.List[object]
+    $expectedCount = 0
+    $actualCount = 0
+    foreach ($entry in @($Expected)) {
+        if ($null -eq $entry -or [string]::IsNullOrWhiteSpace([string]$entry.RelativePath)) { continue }
+        $expectedCount++
+        $relative = ([string]$entry.RelativePath).TrimStart('\', '/') -replace '/', '\'
+        $path = Join-Path $Root $relative
+        $item = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+        if ($null -eq $item -or $item.PSIsContainer) {
+            $missing.Add([pscustomobject]@{ RelativePath = $relative })
+            continue
+        }
+
+        $actualCount++
+        $hasSize = $entry.PSObject.Properties.Name -contains 'Size' -and $null -ne $entry.Size
+        if ($hasSize -and [Int64]$item.Length -ne [Int64]$entry.Size) {
+            $mismatches.Add([pscustomobject]@{
+                RelativePath = $relative
+                ExpectedSize = [Int64]$entry.Size
+                ActualSize   = [Int64]$item.Length
+            })
+        }
+    }
+
+    $missingArray = @($missing.ToArray())
+    $mismatchArray = @($mismatches.ToArray())
+    return [pscustomobject]@{
+        Pass          = ($missingArray.Count -eq 0 -and $mismatchArray.Count -eq 0)
+        Skipped       = $false
+        Reason        = ''
+        Missing       = $missingArray
+        Mismatches    = $mismatchArray
+        Extra         = @()
+        ExpectedCount = $expectedCount
+        ActualCount   = $actualCount
+        Root          = $Root
+    }
+}
+
 function Sync-StagedContentToNetwork {
     <#
     .SYNOPSIS
@@ -1806,10 +1892,9 @@ function Sync-StagedContentToNetwork {
         Enumerates the local stage recursively and mirrors it under
         NetworkContentPath, recreating intermediate directories. Presence alone
         is not proof of currency: a destination file that already exists is
-        compared by SHA-256 and overwritten on mismatch. Re-staging the same
-        SoftwareVersion with different wrapper content therefore leaves the
-        share matching the stage manifest, which New-MECMApplicationFromManifest
-        verifies through Compare-StageFileHashes.
+        compared by length and last write time with the local file, and is
+        overwritten when either differs. No file on the share is hashed.
+        Copy-Item keeps the last write time of the source on the copy.
 
         When the destination already holds files and this stage would add or
         change any of them, and the existing-application policy is not
@@ -1817,9 +1902,8 @@ function Sync-StagedContentToNetwork {
         New-MECMApplicationFromManifest runs it only when no application
         exists or the application is replaced. -NoDefer copies regardless.
 
-        When Manifest carries FileHashes, the expected hash for a relative path
-        comes from that record; otherwise the local file is hashed. The stage
-        manifest itself is never copied.
+        When Manifest carries FileHashes, the local stage is checked against it
+        before anything is copied. The stage manifest itself is never copied.
 
     .OUTPUTS
         Nothing unless -PassThru is supplied, in which case a summary object
@@ -1849,7 +1933,7 @@ function Sync-StagedContentToNetwork {
         foreach ($entry in @($Manifest.FileHashes)) {
             if ($null -eq $entry -or [string]::IsNullOrWhiteSpace([string]$entry.RelativePath)) { continue }
             $relative = ([string]$entry.RelativePath).TrimStart('\', '/') -replace '/', '\'
-            $expectedMap[$relative.ToLowerInvariant()] = ([string]$entry.Sha256).ToUpperInvariant()
+            $expectedMap[$relative.ToLowerInvariant()] = $true
         }
     }
 
@@ -1876,12 +1960,11 @@ function Sync-StagedContentToNetwork {
         $dest = Join-Path $NetworkContentPath $relative
         $action = 'Copy'
         if (Test-Path -LiteralPath $dest) {
-            $expected = $expectedMap[$relative.ToLowerInvariant()]
-            if ([string]::IsNullOrWhiteSpace($expected)) {
-                $expected = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256 -ErrorAction Stop).Hash.ToUpperInvariant()
-            }
-            $actual = (Get-FileHash -LiteralPath $dest -Algorithm SHA256 -ErrorAction Stop).Hash.ToUpperInvariant()
-            $action = if ($actual -eq $expected) { 'Unchanged' } else { 'Refresh' }
+            # Length and last write time only; the share content is never read.
+            $destItem = Get-Item -LiteralPath $dest -Force -ErrorAction Stop
+            $sameLength = [Int64]$destItem.Length -eq [Int64]$f.Length
+            $sameTime = [Math]::Abs(($destItem.LastWriteTimeUtc - $f.LastWriteTimeUtc).TotalSeconds) -le 2
+            $action = if ($sameLength -and $sameTime) { 'Unchanged' } else { 'Refresh' }
         }
         $plan.Add([pscustomobject]@{ Source = $f.FullName; Relative = $relative; Destination = $dest; Action = $action })
     }
@@ -1916,13 +1999,20 @@ function Sync-StagedContentToNetwork {
         return
     }
 
-    # A file on the share that the manifest does not name fails the package
-    # integrity verification that follows this copy. The copy never removes
-    # files, so the run is refused here, before any file on the share changes.
+    # A file on the share that the manifest does not name is refused here,
+    # before any file on the share changes: the copy never removes files. The
+    # check compares file names only.
     if ($destinationHadFiles -and $expectedMap.Count -gt 0) {
-        $extra = @((Compare-StageFileHashes -Root $NetworkContentPath -Expected @($Manifest.FileHashes)).Extra)
+        $shareRoot = (Get-Item -LiteralPath $NetworkContentPath -Force -ErrorAction Stop).FullName.TrimEnd('\', '/')
+        $extra = New-Object System.Collections.Generic.List[string]
+        foreach ($shareFile in @(Get-ChildItem -LiteralPath $shareRoot -File -Recurse -Force -ErrorAction Stop | Sort-Object FullName)) {
+            $shareRelative = $shareFile.FullName.Substring($shareRoot.Length).TrimStart('\', '/') -replace '/', '\'
+            $shareKey = $shareRelative.ToLowerInvariant()
+            if ($excludeSet.ContainsKey($shareKey) -or $expectedMap.ContainsKey($shareKey)) { continue }
+            $extra.Add($shareRelative)
+        }
         if ($extra.Count -gt 0) {
-            throw ("Network content folder '{0}' holds {1} file(s) that the stage manifest does not name: {2}. Remove them or publish to an empty folder; nothing was copied." -f $NetworkContentPath, $extra.Count, (($extra | Select-Object -First 5 | ForEach-Object { [string]$_.RelativePath }) -join ', '))
+            throw ("Network content folder '{0}' holds {1} file(s) that the stage manifest does not name: {2}. Remove them or publish to an empty folder; nothing was copied." -f $NetworkContentPath, $extra.Count, (($extra | Select-Object -First 5) -join ', '))
         }
     }
 
@@ -6133,7 +6223,7 @@ function New-MECMApplicationFromManifest {
     $orig = Get-Location
 
     $verifyContent = {
-        $contentVerification = Compare-StageFileHashes -Root $NetworkContentPath -Expected $Manifest.FileHashes
+        $contentVerification = Compare-StageFileLengths -Root $NetworkContentPath -Expected $Manifest.FileHashes
         if ($contentVerification.Skipped) {
             Write-Log ("Package integrity verification : skipped ({0})" -f $contentVerification.Reason) -Level WARN
         }

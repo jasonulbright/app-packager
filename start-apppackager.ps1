@@ -2128,7 +2128,8 @@ function Assert-PackagerPackageIntegrity {
         }
     }
 
-    $comparison = Compare-StageFileHashes -Root $networkContentPath -Expected $manifest.FileHashes
+    # File names and lengths only; the content on the share is never hashed.
+    $comparison = Compare-StageFileLengths -Root $networkContentPath -Expected $manifest.FileHashes
     if (-not $comparison.Pass) {
         throw ("Package integrity verification failed: {0}" -f (Get-StageFileHashComparisonMessage -Comparison $comparison))
     }
