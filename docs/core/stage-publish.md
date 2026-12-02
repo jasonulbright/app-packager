@@ -83,6 +83,7 @@ If the relation fails, the Intune app stays published, the log and the result sa
 | Estimated runtime, Maximum runtime (Options > Packaging > Deployment Type Defaults) | The runtime values of the deployment type. |
 | Fallback distribution points, Neighbor/default DP (Options > Packaging > Deployment Type Defaults) | The content options of the deployment type. |
 | Distribute content, DP group, Test deployment, Test collection (Options > Packaging > Post Packaging) | Distribute the content to a distribution point group after Package, and deploy to a test collection after the distribution. |
+| Verify content (Options > Packaging > Post Packaging) | Off by default. When on, Package reads each file on the file share once and compares its SHA-256 with the stage manifest, but only when the publish goes on to the application: with Skip for an existing application and a deferred copy the check does not run. A manifest entry without a SHA-256 is not read or compared, the log warns, and the package can still pass. |
 | Include version, Remove version (Options > Packaging > Application Title) | The title rule of the application. |
 
 ## Limits

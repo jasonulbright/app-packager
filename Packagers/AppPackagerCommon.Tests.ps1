@@ -2220,6 +2220,45 @@ Describe 'New-MECMApplicationFromManifest existing application validation' {
             $script:shareHashed | Should -BeFalse
         }
 
+        Context 'with the setting Verify the content on the file share with SHA-256' {
+            BeforeEach {
+                $script:verifyPath = Join-Path $TestDrive ('verify-' + [guid]::NewGuid().ToString('N'))
+                New-Item -ItemType Directory -Path $script:verifyPath -Force | Out-Null
+                Set-Content -LiteralPath (Join-Path $script:verifyPath 'install.ps1') -Value 'expected' -Encoding ASCII
+                Set-Content -LiteralPath (Join-Path $script:verifyPath 'payload.bin') -Value 'payload' -Encoding ASCII
+                $script:testManifest | Add-Member -NotePropertyName FileHashes -NotePropertyValue (Get-StageFileHashes -Root $script:verifyPath) -Force
+                Mock Write-Log -ModuleName AppPackagerCommon { }
+                Mock Get-FileHash -ModuleName AppPackagerCommon { [pscustomobject]@{ Hash = ([BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($LiteralPath))) -replace '-', '') } }
+                Mock Get-CMApplication { throw 'stop after verification' }
+            }
+
+            It 'reads each share file once when it is on' {
+                Mock Get-VerifyShareContentSetting -ModuleName AppPackagerCommon { $true }
+                { New-MECMApplicationFromManifest -Manifest $script:testManifest -SiteCode 'MCM' -NetworkContentPath $script:verifyPath } |
+                    Should -Throw '*stop after verification*'
+                Should -Invoke Get-FileHash -ModuleName AppPackagerCommon -Times 2 -Exactly
+                Should -Invoke Get-FileHash -ModuleName AppPackagerCommon -Times 1 -Exactly -ParameterFilter { $LiteralPath -like '*install.ps1' }
+                Should -Invoke Get-FileHash -ModuleName AppPackagerCommon -Times 1 -Exactly -ParameterFilter { $LiteralPath -like '*payload.bin' }
+                Should -Invoke Write-Log -ModuleName AppPackagerCommon -Times 1 -Exactly -ParameterFilter { $Message -like '*2 file(s) under 1 MB*' }
+            }
+
+            It 'fails the package and names the file when one byte on the share changed' {
+                Set-Content -LiteralPath (Join-Path $script:verifyPath 'install.ps1') -Value 'expectex' -Encoding ASCII
+                Mock Get-VerifyShareContentSetting -ModuleName AppPackagerCommon { $true }
+                { New-MECMApplicationFromManifest -Manifest $script:testManifest -SiteCode 'MCM' -NetworkContentPath $script:verifyPath } |
+                    Should -Throw '*Package integrity verification failed*mismatched 1*install.ps1*'
+                Should -Invoke Get-CMApplication -Times 0 -Exactly
+            }
+
+            It 'does not read the share and does not fail on the same change when it is off' {
+                Set-Content -LiteralPath (Join-Path $script:verifyPath 'install.ps1') -Value 'expectex' -Encoding ASCII
+                Mock Get-VerifyShareContentSetting -ModuleName AppPackagerCommon { $false }
+                { New-MECMApplicationFromManifest -Manifest $script:testManifest -SiteCode 'MCM' -NetworkContentPath $script:verifyPath } |
+                    Should -Throw '*stop after verification*'
+                Should -Invoke Get-FileHash -ModuleName AppPackagerCommon -Times 0 -Exactly
+            }
+        }
+
         Context 'content copy that waits for the existing-application decision' {
             BeforeEach {
                 $script:share = Join-Path $TestDrive ('share-' + [guid]::NewGuid())
@@ -2472,6 +2511,181 @@ Describe 'Compare-StageFileLengths' {
         $result = Compare-StageFileLengths -Root $script:lenRoot -Expected $null
         $result.Pass | Should -BeTrue
         $result.Skipped | Should -BeTrue
+    }
+}
+
+Describe 'Compare-ShareFileHashes' {
+    BeforeEach {
+        $script:hashRootShare = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path (Join-Path $script:hashRootShare 'nested') -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $script:hashRootShare 'payload.bin') -Value 'payload' -Encoding ASCII
+        Set-Content -LiteralPath (Join-Path $script:hashRootShare 'nested\data.txt') -Value 'nested-data' -Encoding ASCII
+        $script:hashExpectedShare = Get-StageFileHashes -Root $script:hashRootShare
+        Mock Write-Log -ModuleName AppPackagerCommon { }
+        Mock Get-FileHash -ModuleName AppPackagerCommon { [pscustomobject]@{ Hash = ([BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($LiteralPath))) -replace '-', '') } }
+    }
+
+    It 'passes and reads each file once' {
+        $result = Compare-ShareFileHashes -Root $script:hashRootShare -Expected $script:hashExpectedShare
+        $result.Pass | Should -BeTrue
+        $result.ExpectedCount | Should -Be 2
+        Should -Invoke Get-FileHash -ModuleName AppPackagerCommon -Times 2 -Exactly
+    }
+
+    It 'writes one line with its size for a file of 1 MiB or more and one summary line for the small files' {
+        $big = [IO.File]::Create((Join-Path $script:hashRootShare 'big.bin'))
+        try { $big.SetLength(1MB) } finally { $big.Dispose() }
+        $bigHash = (Microsoft.PowerShell.Utility\Get-FileHash -LiteralPath (Join-Path $script:hashRootShare 'big.bin') -Algorithm SHA256).Hash
+        $expected = @($script:hashExpectedShare) + [pscustomobject]@{ RelativePath = 'big.bin'; Sha256 = $bigHash; Size = [Int64]1MB }
+        $result = Compare-ShareFileHashes -Root $script:hashRootShare -Expected $expected
+        $result.Pass | Should -BeTrue
+        Should -Invoke Write-Log -ModuleName AppPackagerCommon -Times 1 -Exactly -ParameterFilter { $Message -like 'Share content SHA-256*' -and $Message -like '*big.bin (1.0 MB)*' }
+        Should -Invoke Write-Log -ModuleName AppPackagerCommon -Times 1 -Exactly -ParameterFilter { $Message -like 'Share content SHA-256*' -and $Message -like '*2 file(s) under 1 MB*' }
+        Should -Invoke Write-Log -ModuleName AppPackagerCommon -Times 2 -Exactly -ParameterFilter { $Message -like 'Share content SHA-256*' }
+        Should -Invoke Get-FileHash -ModuleName AppPackagerCommon -Times 3 -Exactly
+    }
+
+    It 'writes no line for each of many small files' {
+        foreach ($n in 1..40) { Set-Content -LiteralPath (Join-Path $script:hashRootShare ("small$n.txt")) -Value "s$n" -Encoding ASCII }
+        $expected = @($script:hashExpectedShare)
+        foreach ($n in 1..40) { $expected += [pscustomobject]@{ RelativePath = "small$n.txt"; Sha256 = (Microsoft.PowerShell.Utility\Get-FileHash -LiteralPath (Join-Path $script:hashRootShare "small$n.txt") -Algorithm SHA256).Hash; Size = (Get-Item -LiteralPath (Join-Path $script:hashRootShare "small$n.txt")).Length } }
+        $null = Compare-ShareFileHashes -Root $script:hashRootShare -Expected $expected
+        Should -Invoke Write-Log -ModuleName AppPackagerCommon -Times 1 -Exactly -ParameterFilter { $Message -like 'Share content SHA-256*' }
+    }
+
+    It 'does not read or count an entry without a SHA-256 and warns once' {
+        $expected = @(
+            [pscustomobject]@{ RelativePath = $script:hashExpectedShare[0].RelativePath; Sha256 = ''; Size = $script:hashExpectedShare[0].Size }
+            $script:hashExpectedShare[1]
+        )
+        $result = Compare-ShareFileHashes -Root $script:hashRootShare -Expected $expected
+        $result.Pass | Should -BeTrue
+        $result.ExpectedCount | Should -Be 1
+        Should -Invoke Get-FileHash -ModuleName AppPackagerCommon -Times 1 -Exactly
+        Should -Invoke Write-Log -ModuleName AppPackagerCommon -Times 1 -Exactly -ParameterFilter { $Level -eq 'WARN' -and $Message -like '*1 file(s) have no SHA-256*' }
+    }
+
+    It 'names a file whose content changed and keeps its length' {
+        Set-Content -LiteralPath (Join-Path $script:hashRootShare 'payload.bin') -Value 'PAYLOAD' -Encoding ASCII
+        $result = Compare-ShareFileHashes -Root $script:hashRootShare -Expected $script:hashExpectedShare
+        $result.Pass | Should -BeFalse
+        @($result.Mismatches).RelativePath | Should -Be @('payload.bin')
+        (InModuleScope AppPackagerCommon -Parameters @{ Comparison = $result } { Format-StageFileHashComparison -Comparison $Comparison }) | Should -BeLike '*mismatched 1: payload.bin*'
+    }
+
+    It 'names a file with another length without reading it' {
+        Set-Content -LiteralPath (Join-Path $script:hashRootShare 'nested\data.txt') -Value 'a different length' -Encoding ASCII
+        $result = Compare-ShareFileHashes -Root $script:hashRootShare -Expected $script:hashExpectedShare
+        $result.Pass | Should -BeFalse
+        @($result.Mismatches).RelativePath | Should -Be @('nested\data.txt')
+        Should -Invoke Get-FileHash -ModuleName AppPackagerCommon -Times 1 -Exactly
+    }
+
+    It 'reports a missing file by name' {
+        Remove-Item -LiteralPath (Join-Path $script:hashRootShare 'nested\data.txt')
+        $result = Compare-ShareFileHashes -Root $script:hashRootShare -Expected $script:hashExpectedShare
+        $result.Pass | Should -BeFalse
+        @($result.Missing).RelativePath | Should -Be @('nested\data.txt')
+    }
+
+    It 'fails when the folder does not exist' {
+        (Compare-ShareFileHashes -Root (Join-Path $TestDrive 'nothing-here') -Expected $script:hashExpectedShare).Pass | Should -BeFalse
+    }
+
+    It 'skips a manifest without FileHashes' {
+        $result = Compare-ShareFileHashes -Root $script:hashRootShare -Expected $null
+        $result.Pass | Should -BeTrue
+        $result.Skipped | Should -BeTrue
+        Should -Invoke Get-FileHash -ModuleName AppPackagerCommon -Times 0 -Exactly
+    }
+}
+
+Describe 'Format-ShareFileSize' {
+    It 'formats with the invariant culture, also when the computer uses a comma as the decimal mark' {
+        $saved = [System.Threading.Thread]::CurrentThread.CurrentCulture
+        try {
+            [System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::GetCultureInfo('de-DE')
+            InModuleScope AppPackagerCommon { Format-ShareFileSize -Bytes 1MB } | Should -Be '1.0 MB'
+            InModuleScope AppPackagerCommon { Format-ShareFileSize -Bytes 1610612736 } | Should -Be '1.50 GB'
+            InModuleScope AppPackagerCommon { Format-ShareFileSize -Bytes 1536 } | Should -Be '1.5 KB'
+        }
+        finally { [System.Threading.Thread]::CurrentThread.CurrentCulture = $saved }
+    }
+}
+
+Describe 'Get-VerifyShareContentSetting' {
+    BeforeAll { $script:savedHanded = $env:APP_PACKAGER_VERIFY_SHARE_CONTENT }
+    AfterAll { $env:APP_PACKAGER_VERIFY_SHARE_CONTENT = $script:savedHanded }
+    BeforeEach { $env:APP_PACKAGER_VERIFY_SHARE_CONTENT = $null }
+
+    It 'takes the handed value 1 before a file that says false, and reads no file' {
+        $env:APP_PACKAGER_VERIFY_SHARE_CONTENT = '1'
+        Mock Get-AppPackagerRootPreferences -ModuleName AppPackagerCommon { [pscustomobject]@{ ContentDistribution = [pscustomobject]@{ VerifyShareContent = $false } } }
+        Get-VerifyShareContentSetting | Should -BeTrue
+        Should -Invoke Get-AppPackagerRootPreferences -ModuleName AppPackagerCommon -Times 0 -Exactly
+    }
+
+    It 'takes the handed value 0 before a file that says true' {
+        $env:APP_PACKAGER_VERIFY_SHARE_CONTENT = '0'
+        Mock Get-AppPackagerRootPreferences -ModuleName AppPackagerCommon { [pscustomobject]@{ ContentDistribution = [pscustomobject]@{ VerifyShareContent = $true } } }
+        Get-VerifyShareContentSetting | Should -BeFalse
+        Should -Invoke Get-AppPackagerRootPreferences -ModuleName AppPackagerCommon -Times 0 -Exactly
+    }
+
+    It 'reads the file when a value that is no 1 or 0 is handed' {
+        $env:APP_PACKAGER_VERIFY_SHARE_CONTENT = 'maybe'
+        Mock Get-AppPackagerRootPreferences -ModuleName AppPackagerCommon { [pscustomobject]@{ ContentDistribution = [pscustomobject]@{ VerifyShareContent = $true } } }
+        Get-VerifyShareContentSetting | Should -BeTrue
+    }
+
+    It 'works with a packagers folder in another place, where the file is not found, when the value is handed' {
+        $env:APP_PACKAGER_VERIFY_SHARE_CONTENT = '1'
+        Mock Get-AppPackagerRootPreferences -ModuleName AppPackagerCommon { $null }
+        Mock Test-Path -ModuleName AppPackagerCommon { $false } -ParameterFilter { $LiteralPath -like '*AppPackager.preferences.json' }
+        Mock Write-Log -ModuleName AppPackagerCommon { }
+        Get-VerifyShareContentSetting | Should -BeTrue
+        Should -Invoke Write-Log -ModuleName AppPackagerCommon -Times 0 -Exactly
+    }
+
+    It 'is off when the preferences file is missing' {
+        Mock Get-AppPackagerRootPreferences -ModuleName AppPackagerCommon { $null }
+        Get-VerifyShareContentSetting | Should -BeFalse
+    }
+
+    It 'is off when the key is missing' {
+        Mock Get-AppPackagerRootPreferences -ModuleName AppPackagerCommon { [pscustomobject]@{ ContentDistribution = [pscustomobject]@{ AutoDistribute = $true } } }
+        Get-VerifyShareContentSetting | Should -BeFalse
+    }
+
+    It 'is off when the value is not a boolean' {
+        Mock Get-AppPackagerRootPreferences -ModuleName AppPackagerCommon { [pscustomobject]@{ ContentDistribution = [pscustomobject]@{ VerifyShareContent = 'true' } } }
+        Get-VerifyShareContentSetting | Should -BeFalse
+    }
+
+    It 'warns that the check is off when the preferences file exists and cannot be read' {
+        Mock Get-AppPackagerRootPreferences -ModuleName AppPackagerCommon { $null }
+        Mock Test-Path -ModuleName AppPackagerCommon { $true } -ParameterFilter { $LiteralPath -like '*AppPackager.preferences.json' }
+        Mock Write-Log -ModuleName AppPackagerCommon { }
+        Get-VerifyShareContentSetting | Should -BeFalse
+        Should -Invoke Write-Log -ModuleName AppPackagerCommon -Times 1 -Exactly -ParameterFilter { $Level -eq 'WARN' -and $Message -like '*could not be read*check is off*' }
+    }
+
+    It 'writes no warning when there is no preferences file' {
+        Mock Get-AppPackagerRootPreferences -ModuleName AppPackagerCommon { $null }
+        Mock Test-Path -ModuleName AppPackagerCommon { $false } -ParameterFilter { $LiteralPath -like '*AppPackager.preferences.json' }
+        Mock Write-Log -ModuleName AppPackagerCommon { }
+        Get-VerifyShareContentSetting | Should -BeFalse
+        Should -Invoke Write-Log -ModuleName AppPackagerCommon -Times 0 -Exactly
+    }
+
+    It 'is on when the saved value is true' {
+        Mock Get-AppPackagerRootPreferences -ModuleName AppPackagerCommon { [pscustomobject]@{ ContentDistribution = [pscustomobject]@{ VerifyShareContent = $true } } }
+        Get-VerifyShareContentSetting | Should -BeTrue
+    }
+
+    It 'is off when the saved value is false' {
+        Mock Get-AppPackagerRootPreferences -ModuleName AppPackagerCommon { [pscustomobject]@{ ContentDistribution = [pscustomobject]@{ VerifyShareContent = $false } } }
+        Get-VerifyShareContentSetting | Should -BeFalse
     }
 }
 

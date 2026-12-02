@@ -1804,7 +1804,8 @@ function Compare-StageFileLengths {
 
     .DESCRIPTION
         Reads no file content: it looks at file names and lengths only. Used for
-        the content on the network share, which is never hashed. A manifest entry
+        the content on the network share, except for the one SHA-256 pass of
+        Compare-ShareFileHashes when its setting is on. A manifest entry
         without a Size is checked for existence only. The result has the same
         shape as the result of Compare-StageFileHashes; Extra is always empty.
     #>
@@ -1878,6 +1879,189 @@ function Compare-StageFileLengths {
         Mismatches    = $mismatchArray
         Extra         = @()
         ExpectedCount = $expectedCount
+        ActualCount   = $actualCount
+        Root          = $Root
+    }
+}
+
+function Get-VerifyShareContentSetting {
+    <#
+    .SYNOPSIS
+        Returns the setting ContentDistribution.VerifyShareContent; $false when it is not set.
+
+    .DESCRIPTION
+        Takes the value that the window hands to the packager process in
+        APP_PACKAGER_VERIFY_SHARE_CONTENT (1 or 0). Without it, reads
+        AppPackager.preferences.json in the folder of the application, the file
+        that a packager process reads for the other ContentDistribution settings.
+        Off is the default: a missing file, a missing key and a value that is not a
+        boolean all give $false. A file that exists but cannot be read or parsed
+        also gives $false, with a warning in the log.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param()
+
+    # The window hands its own value to each packager process (APP_PACKAGER_VERIFY_SHARE_CONTENT, 1 or 0),
+    # so another window that saves the file, or a packagers folder in another place, changes nothing during
+    # a run. Without a handed value the preferences file is read.
+    $handed = [string]$env:APP_PACKAGER_VERIFY_SHARE_CONTENT
+    if ($handed -eq '1') { return $true }
+    if ($handed -eq '0') { return $false }
+
+    $prefs = Get-AppPackagerRootPreferences
+    if ($null -eq $prefs) {
+        $prefsPath = Join-Path $PSScriptRoot '..\AppPackager.preferences.json'
+        if (Test-Path -LiteralPath $prefsPath) {
+            Write-Log ("Share content SHA-256        : the setting could not be read from '{0}'; the SHA-256 check is off" -f $prefsPath) -Level WARN
+        }
+        return $false
+    }
+    if (-not $prefs.PSObject.Properties['ContentDistribution'] -or $null -eq $prefs.ContentDistribution) { return $false }
+    $cd = $prefs.ContentDistribution
+    if (-not $cd.PSObject.Properties['VerifyShareContent'] -or $cd.VerifyShareContent -isnot [bool]) { return $false }
+    return [bool]$cd.VerifyShareContent
+}
+
+function Format-ShareFileSize {
+    param([Parameter(Mandatory)][Int64]$Bytes)
+
+    # The invariant culture keeps the log text the same on every computer.
+    $invariant = [System.Globalization.CultureInfo]::InvariantCulture
+    if ($Bytes -ge 1GB) { return ('{0} GB' -f ($Bytes / 1GB).ToString('N2', $invariant)) }
+    if ($Bytes -ge 1MB) { return ('{0} MB' -f ($Bytes / 1MB).ToString('N1', $invariant)) }
+    if ($Bytes -ge 1KB) { return ('{0} KB' -f ($Bytes / 1KB).ToString('N1', $invariant)) }
+    return ('{0} bytes' -f $Bytes.ToString([System.Globalization.CultureInfo]::InvariantCulture))
+}
+
+function Compare-ShareFileHashes {
+    <#
+    .SYNOPSIS
+        Reads each expected file under a folder once and compares its SHA-256 with the stage manifest.
+
+    .DESCRIPTION
+        Used for the content on the network share when the setting Verify the content
+        on the file share with SHA-256 is on. One pass: each file is read once. The log
+        gets one line for each file, with its size, before the file is read, so that a
+        large file does not look like a hang. A file under 1 MiB has no line of its
+        own: one summary line gives their count and total size. A file with another
+        length than the manifest is a mismatch without a read. An entry without a
+        SHA-256 is not read, is not counted and gets one warning. The result has the same shape as the
+        result of Compare-StageFileHashes; Extra is always empty, because the file
+        names on the share are checked before the copy. Cancel needs no check here:
+        the window stops the process of the run.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Root,
+        [AllowNull()][object[]]$Expected
+    )
+
+    if ($null -eq $Expected) {
+        return [pscustomobject]@{
+            Pass          = $true
+            Skipped       = $true
+            Reason        = 'Stage manifest does not contain FileHashes.'
+            Missing       = @()
+            Mismatches    = @()
+            Extra         = @()
+            ExpectedCount = 0
+            ActualCount   = 0
+            Root          = $Root
+        }
+    }
+
+    if (-not (Test-Path -LiteralPath $Root)) {
+        return [pscustomobject]@{
+            Pass          = $false
+            Skipped       = $false
+            Reason        = "Content folder not found: $Root"
+            Missing       = @($Expected)
+            Mismatches    = @()
+            Extra         = @()
+            ExpectedCount = @($Expected).Count
+            ActualCount   = 0
+            Root          = $Root
+        }
+    }
+
+    $entries = @(@($Expected) | Where-Object { $null -ne $_ -and -not [string]::IsNullOrWhiteSpace([string]$_.RelativePath) })
+    $missing = New-Object System.Collections.Generic.List[object]
+    $mismatches = New-Object System.Collections.Generic.List[object]
+    $actualCount = 0
+    $position = 0
+    $noHash = 0
+    $smallCount = 0
+    $smallBytes = [Int64]0
+    foreach ($entry in $entries) {
+        $position++
+        $relative = ([string]$entry.RelativePath).TrimStart('\', '/') -replace '/', '\'
+        $path = Join-Path $Root $relative
+        $item = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+        if ($null -eq $item -or $item.PSIsContainer) {
+            $missing.Add([pscustomobject]@{ RelativePath = $relative })
+            continue
+        }
+
+        $actualCount++
+        $expectedSha = ([string]$entry.Sha256).ToUpperInvariant()
+        $hasSize = $entry.PSObject.Properties.Name -contains 'Size' -and $null -ne $entry.Size
+        $expectedSize = $(if ($hasSize) { [Int64]$entry.Size } else { [Int64]-1 })
+        $sizeText = Format-ShareFileSize -Bytes ([Int64]$item.Length)
+        if ($hasSize -and [Int64]$item.Length -ne $expectedSize) {
+            Write-Log ("Share content SHA-256        : [{0}/{1}] {2} ({3}) length differs, not read" -f $position, $entries.Count, $relative, $sizeText) -Level WARN
+            $mismatches.Add([pscustomobject]@{
+                RelativePath   = $relative
+                ExpectedSha256 = $expectedSha
+                ActualSha256   = ''
+                ExpectedSize   = $expectedSize
+                ActualSize     = [Int64]$item.Length
+            })
+            continue
+        }
+
+        if ([string]::IsNullOrWhiteSpace($expectedSha)) { $noHash++; continue }
+        if ([Int64]$item.Length -ge 1MB) {
+            Write-Log ("Share content SHA-256        : [{0}/{1}] {2} ({3})" -f $position, $entries.Count, $relative, $sizeText)
+        }
+        else {
+            $smallCount++
+            $smallBytes += [Int64]$item.Length
+        }
+        try {
+            $actualSha = (Get-FileHash -LiteralPath $path -Algorithm SHA256 -ErrorAction Stop).Hash.ToUpperInvariant()
+        }
+        catch {
+            throw ("Package integrity verification failed: cannot read '{0}' on the file share: {1}" -f $relative, $_.Exception.Message)
+        }
+        if ($actualSha -ne $expectedSha) {
+            $mismatches.Add([pscustomobject]@{
+                RelativePath   = $relative
+                ExpectedSha256 = $expectedSha
+                ActualSha256   = $actualSha
+                ExpectedSize   = $expectedSize
+                ActualSize     = [Int64]$item.Length
+            })
+        }
+    }
+
+    if ($smallCount -gt 0) {
+        Write-Log ("Share content SHA-256        : {0} file(s) under 1 MB, {1} in total" -f $smallCount, (Format-ShareFileSize -Bytes $smallBytes))
+    }
+    if ($noHash -gt 0) {
+        Write-Log ("Share content SHA-256        : {0} file(s) have no SHA-256 in the stage manifest and were not read" -f $noHash) -Level WARN
+    }
+
+    $missingArray = @($missing.ToArray())
+    $mismatchArray = @($mismatches.ToArray())
+    return [pscustomobject]@{
+        Pass          = ($missingArray.Count -eq 0 -and $mismatchArray.Count -eq 0)
+        Skipped       = $false
+        Reason        = ''
+        Missing       = $missingArray
+        Mismatches    = $mismatchArray
+        Extra         = @()
+        ExpectedCount = $entries.Count - $noHash
         ActualCount   = $actualCount
         Root          = $Root
     }
@@ -6222,8 +6406,17 @@ function New-MECMApplicationFromManifest {
 
     $orig = Get-Location
 
+    # The one place that reads the content on the share: with the setting on, each file is
+    # hashed once here, after the copy and before the application is created. Every other
+    # check of the share (the copy, the check of the window) compares names and lengths.
     $verifyContent = {
-        $contentVerification = Compare-StageFileLengths -Root $NetworkContentPath -Expected $Manifest.FileHashes
+        $hashShare = Get-VerifyShareContentSetting
+        if ($hashShare) {
+            $contentVerification = Compare-ShareFileHashes -Root $NetworkContentPath -Expected $Manifest.FileHashes
+        }
+        else {
+            $contentVerification = Compare-StageFileLengths -Root $NetworkContentPath -Expected $Manifest.FileHashes
+        }
         if ($contentVerification.Skipped) {
             Write-Log ("Package integrity verification : skipped ({0})" -f $contentVerification.Reason) -Level WARN
         }
@@ -6231,7 +6424,7 @@ function New-MECMApplicationFromManifest {
             throw ("Package integrity verification failed: {0}" -f (Format-StageFileHashComparison -Comparison $contentVerification))
         }
         else {
-            Write-Log ("Package integrity verified     : {0} file(s)" -f $contentVerification.ExpectedCount)
+            Write-Log ("Package integrity verified     : {0} file(s){1}" -f $contentVerification.ExpectedCount, $(if ($hashShare) { ' (SHA-256)' } else { '' }))
         }
     }
 
