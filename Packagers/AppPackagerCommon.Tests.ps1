@@ -2176,7 +2176,7 @@ Describe 'New-MECMApplicationFromManifest existing application validation' {
             New-Item -ItemType Directory -Path $contentPath -Force | Out-Null
             Set-Content -LiteralPath (Join-Path $contentPath 'install.ps1') -Value 'expected' -Encoding ASCII
             $script:testManifest | Add-Member -NotePropertyName FileHashes -NotePropertyValue (Get-StageFileHashes -Root $contentPath) -Force
-            Set-Content -LiteralPath (Join-Path $contentPath 'install.ps1') -Value 'tampered' -Encoding ASCII
+            Set-Content -LiteralPath (Join-Path $contentPath 'install.ps1') -Value 'tampered with another length' -Encoding ASCII
             Mock Get-CMApplication { throw 'Get-CMApplication should not run after integrity failure.' }
 
             {
@@ -2185,6 +2185,39 @@ Describe 'New-MECMApplicationFromManifest existing application validation' {
                     -SiteCode 'MCM' `
                     -NetworkContentPath $contentPath
             } | Should -Throw '*Package integrity verification failed*'
+        }
+
+        It 'fails before ConfigMgr app lookup when a file is missing on the share' {
+            $contentPath = Join-Path $TestDrive 'network-content-missing'
+            New-Item -ItemType Directory -Path $contentPath -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $contentPath 'install.ps1') -Value 'expected' -Encoding ASCII
+            Set-Content -LiteralPath (Join-Path $contentPath 'payload.bin') -Value 'payload' -Encoding ASCII
+            $script:testManifest | Add-Member -NotePropertyName FileHashes -NotePropertyValue (Get-StageFileHashes -Root $contentPath) -Force
+            Remove-Item -LiteralPath (Join-Path $contentPath 'payload.bin')
+            Mock Get-CMApplication { throw 'Get-CMApplication should not run after integrity failure.' }
+
+            {
+                New-MECMApplicationFromManifest `
+                    -Manifest $script:testManifest `
+                    -SiteCode 'MCM' `
+                    -NetworkContentPath $contentPath
+            } | Should -Throw '*Package integrity verification failed*missing 1*payload.bin*'
+        }
+
+        It 'does not read the share content to verify it' {
+            $contentPath = Join-Path $TestDrive 'network-content-nohash'
+            New-Item -ItemType Directory -Path $contentPath -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $contentPath 'install.ps1') -Value 'expected' -Encoding ASCII
+            $script:testManifest | Add-Member -NotePropertyName FileHashes -NotePropertyValue (Get-StageFileHashes -Root $contentPath) -Force
+            Set-Content -LiteralPath (Join-Path $contentPath 'install.ps1') -Value 'tampered' -Encoding ASCII
+            $script:shareHashed = $false
+            $script:shareRootForMock = $contentPath
+            Mock Get-FileHash { $script:shareHashed = $true; throw 'The share content must not be hashed.' } -ParameterFilter { ([string]$LiteralPath + [string]$Path) -like "$($script:shareRootForMock)*" }
+            Mock Get-CMApplication { throw 'stop after verification' }
+
+            { New-MECMApplicationFromManifest -Manifest $script:testManifest -SiteCode 'MCM' -NetworkContentPath $contentPath } |
+                Should -Throw '*stop after verification*'
+            $script:shareHashed | Should -BeFalse
         }
 
         Context 'content copy that waits for the existing-application decision' {
@@ -2287,10 +2320,10 @@ Describe 'Sync-StagedContentToNetwork over existing content' {
         }
 
         It 'writes nothing over different content under Skip and records the copy' {
-            Set-Content -LiteralPath (Join-Path $script:share 'install.ps1') -Value 'old' -Encoding ASCII
+            Set-Content -LiteralPath (Join-Path $script:share 'install.ps1') -Value 'old content' -Encoding ASCII
             $r = Sync-StagedContentToNetwork -LocalContentPath $script:stage -NetworkContentPath $script:share -PassThru
             $r.Deferred | Should -BeTrue
-            Get-Content -LiteralPath (Join-Path $script:share 'install.ps1') | Should -Be 'old'
+            Get-Content -LiteralPath (Join-Path $script:share 'install.ps1') | Should -Be 'old content'
             Test-Path -LiteralPath (Join-Path $script:share 'patch_MUI.msp') | Should -BeFalse
             $script:DeferredContentSync.NetworkContentPath | Should -Be $script:share
             $script:DeferredContentSync.LocalContentPath | Should -Be $script:stage
@@ -2311,7 +2344,7 @@ Describe 'Sync-StagedContentToNetwork over existing content' {
 
         It 'copies at once when the policy is Overwrite' {
             $env:APP_PACKAGER_ON_EXISTING = 'Overwrite'
-            Set-Content -LiteralPath (Join-Path $script:share 'install.ps1') -Value 'old' -Encoding ASCII
+            Set-Content -LiteralPath (Join-Path $script:share 'install.ps1') -Value 'old content' -Encoding ASCII
             $r = Sync-StagedContentToNetwork -LocalContentPath $script:stage -NetworkContentPath $script:share -PassThru
             $r.RefreshedCount | Should -Be 1
             $r.CopiedCount | Should -Be 1
@@ -2319,7 +2352,7 @@ Describe 'Sync-StagedContentToNetwork over existing content' {
         }
 
         It 'copies at once with NoDefer' {
-            Set-Content -LiteralPath (Join-Path $script:share 'install.ps1') -Value 'old' -Encoding ASCII
+            Set-Content -LiteralPath (Join-Path $script:share 'install.ps1') -Value 'old content' -Encoding ASCII
             $r = Sync-StagedContentToNetwork -LocalContentPath $script:stage -NetworkContentPath $script:share -PassThru -NoDefer
             $r.Deferred | Should -BeFalse
             Get-Content -LiteralPath (Join-Path $script:share 'install.ps1') | Should -Be 'new'
@@ -2333,6 +2366,112 @@ Describe 'Sync-StagedContentToNetwork over existing content' {
             $r.UnchangedCount | Should -Be 2
             $script:DeferredContentSync | Should -BeNullOrEmpty
         }
+
+        It 'keeps the last write time of the source on a copy' {
+            $stamp = New-Object DateTime 2026, 1, 2, 3, 4, 5, ([DateTimeKind]::Utc)
+            (Get-Item -LiteralPath (Join-Path $script:stage 'install.ps1')).LastWriteTimeUtc = $stamp
+            Sync-StagedContentToNetwork -LocalContentPath $script:stage -NetworkContentPath $script:share -NoDefer
+            (Get-Item -LiteralPath (Join-Path $script:share 'install.ps1')).LastWriteTimeUtc | Should -Be $stamp
+        }
+
+        It 'treats a file with the same length and time as unchanged without reading its bytes' {
+            Copy-Item -Path (Join-Path $script:stage '*') -Destination $script:share
+            $shareFile = Join-Path $script:share 'install.ps1'
+            $stageItem = Get-Item -LiteralPath (Join-Path $script:stage 'install.ps1')
+            Set-Content -LiteralPath $shareFile -Value 'xyz' -Encoding ASCII
+            (Get-Item -LiteralPath $shareFile).Length | Should -Be $stageItem.Length
+            (Get-Item -LiteralPath $shareFile).LastWriteTimeUtc = $stageItem.LastWriteTimeUtc
+            $script:shareRootForMock = $script:share
+            Mock Get-FileHash { throw 'The share content must not be hashed.' } -ParameterFilter { ([string]$LiteralPath + [string]$Path) -like "$($script:shareRootForMock)*" }
+
+            $r = Sync-StagedContentToNetwork -LocalContentPath $script:stage -NetworkContentPath $script:share -PassThru
+            $r.UnchangedCount | Should -Be 2
+            $r.RefreshedCount | Should -Be 0
+            Get-Content -LiteralPath $shareFile | Should -Be 'xyz'
+            Should -Invoke Get-FileHash -Times 0 -Exactly -ParameterFilter { ([string]$LiteralPath + [string]$Path) -like "$($script:shareRootForMock)*" }
+        }
+
+        It 'treats a time within 2 seconds as unchanged' {
+            Copy-Item -Path (Join-Path $script:stage '*') -Destination $script:share
+            $stageItem = Get-Item -LiteralPath (Join-Path $script:stage 'install.ps1')
+            (Get-Item -LiteralPath (Join-Path $script:share 'install.ps1')).LastWriteTimeUtc = $stageItem.LastWriteTimeUtc.AddSeconds(-1.5)
+            (Sync-StagedContentToNetwork -LocalContentPath $script:stage -NetworkContentPath $script:share -PassThru).UnchangedCount | Should -Be 2
+        }
+
+        It 'refreshes a file with another length' {
+            Copy-Item -Path (Join-Path $script:stage '*') -Destination $script:share
+            $shareFile = Join-Path $script:share 'install.ps1'
+            Set-Content -LiteralPath $shareFile -Value 'a longer old content' -Encoding ASCII
+            (Get-Item -LiteralPath $shareFile).LastWriteTimeUtc = (Get-Item -LiteralPath (Join-Path $script:stage 'install.ps1')).LastWriteTimeUtc
+            $r = Sync-StagedContentToNetwork -LocalContentPath $script:stage -NetworkContentPath $script:share -PassThru -NoDefer
+            $r.Refreshed | Should -Be @('install.ps1')
+            $r.UnchangedCount | Should -Be 1
+            Get-Content -LiteralPath $shareFile | Should -Be 'new'
+        }
+
+        It 'refreshes a file with the same length and an older time' {
+            Copy-Item -Path (Join-Path $script:stage '*') -Destination $script:share
+            $shareFile = Join-Path $script:share 'install.ps1'
+            Set-Content -LiteralPath $shareFile -Value 'xyz' -Encoding ASCII
+            (Get-Item -LiteralPath $shareFile).LastWriteTimeUtc = (Get-Item -LiteralPath (Join-Path $script:stage 'install.ps1')).LastWriteTimeUtc.AddHours(-1)
+            $r = Sync-StagedContentToNetwork -LocalContentPath $script:stage -NetworkContentPath $script:share -PassThru -NoDefer
+            $r.Refreshed | Should -Be @('install.ps1')
+            Get-Content -LiteralPath $shareFile | Should -Be 'new'
+        }
+
+        It 'names an extra file on the share by relative name without hashing the share' {
+            Copy-Item -Path (Join-Path $script:stage '*') -Destination $script:share
+            New-Item -ItemType Directory -Path (Join-Path $script:share 'sub') -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $script:share 'sub\leftover.txt') -Value 'x' -Encoding ASCII
+            $manifest = [pscustomobject]@{ FileHashes = @(Get-StageFileHashes -Root $script:stage) }
+            $script:shareRootForMock = $script:share
+            Mock Get-FileHash { throw 'The share content must not be hashed.' } -ParameterFilter { ([string]$LiteralPath + [string]$Path) -like "$($script:shareRootForMock)*" }
+            { Sync-StagedContentToNetwork -LocalContentPath $script:stage -NetworkContentPath $script:share -Manifest $manifest -NoDefer } |
+                Should -Throw '*1 file(s)*sub\leftover.txt*nothing was copied*'
+        }
+    }
+}
+
+Describe 'Compare-StageFileLengths' {
+    BeforeEach {
+        $script:lenRoot = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path (Join-Path $script:lenRoot 'nested') -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $script:lenRoot 'payload.bin') -Value 'payload' -Encoding ASCII
+        Set-Content -LiteralPath (Join-Path $script:lenRoot 'nested\data.txt') -Value 'nested-data' -Encoding ASCII
+        $script:lenExpected = Get-StageFileHashes -Root $script:lenRoot
+    }
+
+    It 'passes when every expected file exists with its length, without reading the content' {
+        Set-Content -LiteralPath (Join-Path $script:lenRoot 'payload.bin') -Value 'PAYLOAD' -Encoding ASCII
+        # The mock sits in the module, where Compare-StageFileLengths runs. The Expected list was built before it.
+        Mock Get-FileHash { throw 'The share content must not be hashed.' } -ModuleName AppPackagerCommon
+        $result = Compare-StageFileLengths -Root $script:lenRoot -Expected $script:lenExpected
+        $result.Pass | Should -BeTrue
+        $result.ExpectedCount | Should -Be 2
+    }
+
+    It 'reports a missing file by name' {
+        Remove-Item -LiteralPath (Join-Path $script:lenRoot 'nested\data.txt')
+        $result = Compare-StageFileLengths -Root $script:lenRoot -Expected $script:lenExpected
+        $result.Pass | Should -BeFalse
+        @($result.Missing).RelativePath | Should -Be @('nested\data.txt')
+    }
+
+    It 'reports a file with another length' {
+        Set-Content -LiteralPath (Join-Path $script:lenRoot 'payload.bin') -Value 'a different length' -Encoding ASCII
+        $result = Compare-StageFileLengths -Root $script:lenRoot -Expected $script:lenExpected
+        $result.Pass | Should -BeFalse
+        @($result.Mismatches).RelativePath | Should -Be @('payload.bin')
+    }
+
+    It 'fails when the folder does not exist' {
+        (Compare-StageFileLengths -Root (Join-Path $TestDrive 'nothing-here') -Expected $script:lenExpected).Pass | Should -BeFalse
+    }
+
+    It 'skips a manifest without FileHashes' {
+        $result = Compare-StageFileLengths -Root $script:lenRoot -Expected $null
+        $result.Pass | Should -BeTrue
+        $result.Skipped | Should -BeTrue
     }
 }
 
