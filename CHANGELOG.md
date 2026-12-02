@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Add the setting Verify the content on the file share with SHA-256, off by default.
+
 ## [2026.12.01.0173] - 2026-12-01
 
 ### Fixed

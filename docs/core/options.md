@@ -90,7 +90,9 @@ The estimated and maximum runtime, **Fallback distribution points** and **Neighb
 
 #### Post Packaging
 
-**Distribute content**, **DP group**, **Test deployment**, **Test collection** and **Create collection**. The test deployment needs Distribute content and a DP group.
+The steps that follow the copy of the content, and Publish to ConfigMgr: **Distribute content**, **DP group**, **Test deployment**, **Test collection**, **Create collection** and **Verify content**. The test deployment needs Distribute content and a DP group.
+
+**Verify content** is off by default. When it is on, Package reads each file on the file share once, after the copy and before it creates the application, and compares the SHA-256 with the stage manifest. The log shows one line with its size for each file of 1 MiB or more, and one summary line with the count and the total size for the smaller files. A file that differs fails the package and the message names its path. Every file on the share is read, also after a first mismatch. With the box clear, Package compares file names, lengths and last write times only, and reads no file on the share. The check is slower for large packages. A packager that runs outside the window uses the environment variable `APP_PACKAGER_VERIFY_SHARE_CONTENT` (`1` or `0`) when it is set, and reads the setting from the preferences file otherwise.
 
 ![The Post Packaging section](../images/options-post-packaging.png)
 

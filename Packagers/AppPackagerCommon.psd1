@@ -62,6 +62,8 @@
         'Get-StageFileHashes'
         'Compare-StageFileHashes'
         'Compare-StageFileLengths'
+        'Compare-ShareFileHashes'
+        'Get-VerifyShareContentSetting'
         'Sync-StagedContentToNetwork'
         'Write-StageManifest'
         'Read-StageManifest'

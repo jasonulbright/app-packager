@@ -84,7 +84,7 @@ $fullPrefs = @'
   "RemoveVersionFromTitle": true,
   "Systems": { "ConfigMgr": true, "Intune": true, "Wsus": true },
   "AppFlow": { "Tracked": ["package-7zip"], "Action": "Stage", "CadenceOverrides": {}, "ForceOnLaunch": true, "Destinations": {}, "DefaultDestinations": { "ConfigMgr": true, "WSUS": true, "Intune": false }, "OnExisting": "Overwrite" },
-  "ContentDistribution": { "AutoDistribute": true, "DPGroupName": "All DPs", "DeployToTestCollection": true, "TestCollectionName": "Pilot", "CreateTestCollectionIfMissing": true },
+  "ContentDistribution": { "AutoDistribute": true, "DPGroupName": "All DPs", "DeployToTestCollection": true, "TestCollectionName": "Pilot", "CreateTestCollectionIfMissing": true, "VerifyShareContent": true },
   "Intune": { "DeploymentTarget": "MECMAndWSUS", "PublishToIntune": false, "TenantId": "contoso.onmicrosoft.com", "ClientId": "11111111-2222-3333-4444-555555555555" },
   "Wsus": { "ServerName": "wsus01.contoso.com", "PortNumber": 8531, "UseSsl": true, "Classification": "SecurityUpdates", "ApprovalGroup": "Pilot", "DeclineSuperseded": true },
   "Vulnerability": { "CacheTtlMinutes": 90, "LookupAfterCheckCm": true }
@@ -177,6 +177,7 @@ try {
     & $assert (($dialog.Context.Aux.tv | ConvertTo-Json -Depth 8) -ceq $tvBefore) 'saving the unchanged window changes no TeamViewer Host setting'
     $reloaded = Read-Preferences
     & $assert (($reloaded | ConvertTo-Json -Depth 8) -ceq $before) 'the saved file loads back unchanged'
+    & $assert ($reloaded.ContentDistribution.VerifyShareContent -eq $true) 'the setting Verify content keeps its value through a save and a reload'
 
     # --- values that cannot be stored stop the save --------------------------------
     $script:Prefs = Read-Preferences

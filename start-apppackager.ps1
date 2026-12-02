@@ -400,6 +400,8 @@ function Read-Preferences {
             CreateTestCollectionIfMissing = $false
             # True: the test collection is a user collection (limited to All Users) instead of a device collection.
             TestCollectionIsUser          = $false
+            # True: Package reads each file on the file share once and compares its SHA-256 with the stage manifest. Off by default.
+            VerifyShareContent            = $false
         }
         # The token that the GitHub-backed packagers send. DPAPI-protected for the current Windows user; never plaintext.
         GitHub               = [pscustomobject]@{
@@ -479,6 +481,13 @@ function Read-Preferences {
         $data = $raw | ConvertFrom-Json -ErrorAction Stop
         # A host that loads this function without the packager module (a probe) reads the file as it is.
         if (Get-Command -Name Merge-AppSiteIntoPreferenceData -ErrorAction SilentlyContinue) { $data = Merge-AppSiteIntoPreferenceData -Data $data }
+
+        # Read first and on its own: an invalid value of an unrelated setting below stops the rest of this
+        # read and must not turn this setting off. Only a real boolean true turns the check on; the packager
+        # process applies the same rule.
+        if ($null -ne $data.ContentDistribution -and $null -ne $data.ContentDistribution.VerifyShareContent) {
+            $defaults.ContentDistribution.VerifyShareContent = ($data.ContentDistribution.VerifyShareContent -is [bool] -and $data.ContentDistribution.VerifyShareContent)
+        }
 
         if ($null -ne $data.Vulnerability) {
             $vu = $data.Vulnerability
@@ -978,6 +987,13 @@ function Set-DeploymentTypeContentEnvironment {
     $env:APP_PACKAGER_DT_SLOW_NETWORK_MODE = $(if ([string]$Prefs.SlowNetworkDeploymentMode -eq 'DoNothing') { 'DoNothing' } else { 'Download' })
     # The module reads this when it names the application: 0 removes a trailing (x64), (x86) or (ARM64) tag.
     $env:APP_PACKAGER_TITLE_APPEND_ARCH = $(if ($Prefs.PSObject.Properties['AppendArchitectureToTitle'] -and -not [bool]$Prefs.AppendArchitectureToTitle) { '0' } else { '1' })
+    # The setting Verify the content on the file share with SHA-256 of this window, handed to every child process:
+    # 1 is on, 0 is off. The child reads the preferences file only when this value is missing.
+    $verifyShare = $false
+    if ($Prefs.PSObject.Properties['ContentDistribution'] -and $Prefs.ContentDistribution -and $Prefs.ContentDistribution.PSObject.Properties['VerifyShareContent']) {
+        $verifyShare = ($Prefs.ContentDistribution.VerifyShareContent -is [bool] -and $Prefs.ContentDistribution.VerifyShareContent)
+    }
+    $env:APP_PACKAGER_VERIFY_SHARE_CONTENT = $(if ($verifyShare) { '1' } else { '0' })
 }
 
 function Get-PackagerPreferenceMirror {
@@ -2128,7 +2144,8 @@ function Assert-PackagerPackageIntegrity {
         }
     }
 
-    # File names and lengths only; the content on the share is never hashed.
+    # File names and lengths only. With the setting Verify the content on the file share with
+    # SHA-256 on, the packager process has already hashed each file once, so no second read.
     $comparison = Compare-StageFileLengths -Root $networkContentPath -Expected $manifest.FileHashes
     if (-not $comparison.Pass) {
         throw ("Package integrity verification failed: {0}" -f (Get-StageFileHashComparisonMessage -Comparison $comparison))
@@ -8494,7 +8511,7 @@ function Get-OptionsSectionDefinition {
 
     $sections.Add(@{
             Id = 'postpackaging'; Title = 'Post Packaging'; Parent = 'packaging'; Kind = 'Fields'
-            Description = 'The steps that follow Publish to ConfigMgr. The test deployment needs automatic distribution and a DP group.'
+            Description = 'The steps that follow the copy of the content, and Publish to ConfigMgr. The test deployment needs automatic distribution and a DP group.'
             Fields = @(
                 @{ Id = 'dist.auto'; Title = 'Distribute content'; Kind = 'Check'; Pref = 'ContentDistribution.AutoDistribute'; Label = 'Run Start-CMContentDistribution after Package'; Tip = 'Distributes the content to the DP group when Package finishes.' }
                 @{ Id = 'dist.group'; Title = 'DP group'; Kind = 'Text'; Pref = 'ContentDistribution.DPGroupName'; MaxLength = 200; Tip = 'The exact name of the distribution point group.'; Keywords = 'distribution point group' }
@@ -8502,6 +8519,7 @@ function Get-OptionsSectionDefinition {
                 @{ Id = 'dist.collection'; Title = 'Test collection'; Kind = 'Text'; Pref = 'ContentDistribution.TestCollectionName'; MaxLength = 255; Tip = 'The exact name of the device collection that receives the test deployment.' }
                 @{ Id = 'dist.user'; Title = 'User collection'; Kind = 'Check'; Pref = 'ContentDistribution.TestCollectionIsUser'; Label = 'The test collection is a user collection'; Tip = 'Deploys to a user collection, limited to All Users, instead of a device collection.' }
                 @{ Id = 'dist.create'; Title = 'Create collection'; Kind = 'Check'; Pref = 'ContentDistribution.CreateTestCollectionIfMissing'; Label = 'Create the collection if it does not exist'; Tip = 'Creates the collection with All Systems as the limiting collection.' }
+                @{ Id = 'dist.verify'; Title = 'Verify content'; Kind = 'Check'; Pref = 'ContentDistribution.VerifyShareContent'; Label = 'Verify the content on the file share with SHA-256 after the copy'; Tip = 'Reads each share file once and compares its SHA-256 with the manifest; slower for large packages.'; Keywords = 'hash checksum integrity' }
             )
         })
 
