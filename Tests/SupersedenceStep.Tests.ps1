@@ -430,6 +430,28 @@ Describe 'The Intune supersedence' {
         $source | Should -Match "IntuneRelationshipGraphBase = 'https://graph\.microsoft\.com/beta'"
     }
 
+    It 'routes supersedence lookup and relationships to <Cloud> endpoints' -ForEach @(
+        @{ Cloud = 'USGov';    V1 = 'https://graph.microsoft.us/v1.0';     Beta = 'https://graph.microsoft.us/beta' }
+        @{ Cloud = 'USGovDoD'; V1 = 'https://dod-graph.microsoft.us/v1.0'; Beta = 'https://dod-graph.microsoft.us/beta' }
+    ) {
+        $targetCloud = $Cloud
+        [void](InModuleScope AppPackagerCommon -Parameters @{ TargetCloud = $targetCloud } {
+            Invoke-IntuneSupersedenceStep -Token 't' -AppId 'new2' -NewTitle 'Vendor App - 2.0.0' -NewVersion '2.0.0' -Publisher 'Vendor' -Mode 'Replace' -Cloud $TargetCloud
+        })
+        Should -Invoke Invoke-GraphJson -ModuleName AppPackagerCommon -Times 1 -Exactly -ParameterFilter { $Method -eq 'GET' -and $Uri -like "$V1/*isof*" }
+        Should -Invoke Invoke-GraphJson -ModuleName AppPackagerCommon -Times 1 -Exactly -ParameterFilter { $Method -eq 'GET' -and $Uri -eq "$Beta/deviceAppManagement/mobileApps/new2/relationships" }
+        Should -Invoke Invoke-GraphJson -ModuleName AppPackagerCommon -Times 1 -Exactly -ParameterFilter { $Method -eq 'POST' -and $Uri -eq "$Beta/deviceAppManagement/mobileApps/new2/updateRelationships" }
+    }
+
+    It 'preserves explicit GraphBase and RelationshipGraphBase overrides alongside Cloud' {
+        [void](InModuleScope AppPackagerCommon {
+            Invoke-IntuneSupersedenceStep -Token 't' -AppId 'new2' -NewTitle 'Vendor App - 2.0.0' -NewVersion '2.0.0' -Publisher 'Vendor' -Mode 'Replace' -Cloud 'USGov' -GraphBase 'https://override.v1' -RelationshipGraphBase 'https://override.beta'
+        })
+        Should -Invoke Invoke-GraphJson -ModuleName AppPackagerCommon -Times 1 -Exactly -ParameterFilter { $Method -eq 'GET' -and $Uri -like 'https://override.v1/*isof*' }
+        Should -Invoke Invoke-GraphJson -ModuleName AppPackagerCommon -Times 1 -Exactly -ParameterFilter { $Method -eq 'GET' -and $Uri -eq 'https://override.beta/deviceAppManagement/mobileApps/new2/relationships' }
+        Should -Invoke Invoke-GraphJson -ModuleName AppPackagerCommon -Times 1 -Exactly -ParameterFilter { $Method -eq 'POST' -and $Uri -eq 'https://override.beta/deviceAppManagement/mobileApps/new2/updateRelationships' }
+    }
+
     It 'sends the dependencies and the older supersedences of the app again in the same call' {
         Mock Invoke-GraphJson -ModuleName AppPackagerCommon {
             if ($Uri -like '*isof*') { return [pscustomobject]@{ value = @([pscustomobject]@{ '@odata.type' = '#microsoft.graph.win32LobApp'; id = 'old1'; displayName = 'Vendor App - 1.0.0'; displayVersion = '1.0.0'; publisher = 'Vendor' }) } }

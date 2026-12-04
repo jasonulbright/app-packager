@@ -6177,3 +6177,147 @@ Describe 'Get-FileHeaderBytes' {
         { Get-FileHeaderBytes -Path (Join-Path $TestDrive 'missing.bin') -Count 2 } | Should -Throw
     }
 }
+
+Describe 'Get-IntuneCloudEndpoints and Graph cloud routing' {
+    It 'returns the official endpoints for <Cloud>' -ForEach @(
+        @{ Cloud = 'Commercial'; Auth = 'https://login.microsoftonline.com'; GraphHost = 'https://graph.microsoft.com'; V1 = 'https://graph.microsoft.com/v1.0'; Beta = 'https://graph.microsoft.com/beta'; Scope = 'https://graph.microsoft.com/.default' }
+        @{ Cloud = 'USGov';      Auth = 'https://login.microsoftonline.us';  GraphHost = 'https://graph.microsoft.us';  V1 = 'https://graph.microsoft.us/v1.0';  Beta = 'https://graph.microsoft.us/beta';  Scope = 'https://graph.microsoft.us/.default' }
+        @{ Cloud = 'USGovDoD';   Auth = 'https://login.microsoftonline.us';  GraphHost = 'https://dod-graph.microsoft.us'; V1 = 'https://dod-graph.microsoft.us/v1.0'; Beta = 'https://dod-graph.microsoft.us/beta'; Scope = 'https://dod-graph.microsoft.us/.default' }
+    ) {
+        $ep = Get-IntuneCloudEndpoints -Cloud $Cloud
+        $ep.Cloud         | Should -BeExactly $Cloud
+        $ep.AuthorityHost | Should -BeExactly $Auth
+        $ep.GraphHost     | Should -BeExactly $GraphHost
+        $ep.GraphV1Base   | Should -BeExactly $V1
+        $ep.GraphBetaBase | Should -BeExactly $Beta
+        $ep.GraphScope    | Should -BeExactly $Scope
+    }
+
+    It 'defaults Get-IntuneCloudEndpoints to Commercial' {
+        $ep = Get-IntuneCloudEndpoints
+        $ep.Cloud | Should -BeExactly 'Commercial'
+        $ep.AuthorityHost | Should -BeExactly 'https://login.microsoftonline.com'
+        $ep.GraphV1Base | Should -BeExactly 'https://graph.microsoft.com/v1.0'
+    }
+
+    It 'canonicalizes cloud casing in Get-IntuneCloudEndpoints for <InputCloud>' -ForEach @(
+        @{ InputCloud = 'commercial'; Expected = 'Commercial' }
+        @{ InputCloud = 'usgov';      Expected = 'USGov' }
+        @{ InputCloud = 'USGOVDOD';   Expected = 'USGovDoD' }
+    ) {
+        (Get-IntuneCloudEndpoints -Cloud $InputCloud).Cloud | Should -BeExactly $Expected
+    }
+
+    It 'requests a token from the <Cloud> authority and scope' -ForEach @(
+        @{ Cloud = 'Commercial'; ExpectedUri = 'https://login.microsoftonline.com/tid/oauth2/v2.0/token'; ExpectedScope = 'https://graph.microsoft.com/.default' }
+        @{ Cloud = 'USGov';      ExpectedUri = 'https://login.microsoftonline.us/tid/oauth2/v2.0/token';  ExpectedScope = 'https://graph.microsoft.us/.default' }
+        @{ Cloud = 'USGovDoD';   ExpectedUri = 'https://login.microsoftonline.us/tid/oauth2/v2.0/token';  ExpectedScope = 'https://dod-graph.microsoft.us/.default' }
+    ) {
+        $global:tokenCapture = $null
+        Mock Invoke-RestMethod -ModuleName AppPackagerCommon {
+            $global:tokenCapture = @{ Uri = $Uri; Body = $Body }
+            [pscustomobject]@{ access_token = 'tok-123' }
+        }
+        $tok = Get-MsGraphToken -TenantId 'tid' -ClientId 'cid' -ClientSecret 'sec' -Cloud $Cloud
+        $tok | Should -BeExactly 'tok-123'
+        $global:tokenCapture.Uri | Should -BeExactly $ExpectedUri
+        $global:tokenCapture.Body.scope | Should -BeExactly $ExpectedScope
+    }
+
+    It 'routes Publish-IntuneWin32App to USGov endpoints and passes Cloud to Get-MsGraphToken' {
+        $global:cloudTokenArg = $null
+        $global:cloudGraphUris = [System.Collections.Generic.List[string]]::new()
+        $global:cloudGets = 0
+        $payloadFile = Join-Path $TestDrive 'cloud-payload.bin'
+        [System.IO.File]::WriteAllBytes($payloadFile, [byte[]]@(1, 2, 3))
+        Mock Get-IntuneWinEncryptionInfo -ModuleName AppPackagerCommon {
+            [pscustomobject]@{ FileName = 'p.intunewin'; UnencryptedContentSize = 3; SetupFile = 'install.bat'; EncryptionKey = 'k'; MacKey = 'm'; InitializationVector = 'i'; Mac = 'c'; ProfileIdentifier = 'ProfileVersion1'; FileDigest = 'd'; FileDigestAlgorithm = 'SHA256' }
+        }
+        Mock Export-IntuneWinPayload -ModuleName AppPackagerCommon {
+            $tmp = Join-Path $TestDrive ('exp-' + [guid]::NewGuid().ToString('N') + '.bin')
+            Copy-Item -LiteralPath $payloadFile -Destination $tmp
+            [pscustomobject]@{ Path = $tmp; Size = 3 }
+        }
+        Mock Get-MsGraphToken -ModuleName AppPackagerCommon {
+            $global:cloudTokenArg = $Cloud
+            'tok'
+        }
+        Mock Invoke-AzureBlobUpload -ModuleName AppPackagerCommon { }
+        Mock Start-Sleep -ModuleName AppPackagerCommon { }
+        Mock Invoke-GraphJson -ModuleName AppPackagerCommon {
+            ([System.Collections.Generic.List[string]]$global:cloudGraphUris).Add([string]$Uri)
+            $key = "$Method $Uri"
+            if ($key -match 'GET .*mobileApps\?')        { return [pscustomobject]@{ value = @() } }
+            if ($key -match 'POST .*mobileApps$')        { return [pscustomobject]@{ id = 'gov-app-1' } }
+            if ($key -match 'POST .*contentVersions$')   { return [pscustomobject]@{ id = '1' } }
+            if ($key -match 'POST .*files$')             { return [pscustomobject]@{ id = 'f1' } }
+            if ($key -match 'GET .*files/f1$')           {
+                $global:cloudGets++
+                if ($global:cloudGets -eq 1) { return [pscustomobject]@{ uploadState = 'azureStorageUriRequestSuccess'; azureStorageUri = 'https://gov.blob.core.usgovcloudapi.net/c/b?sas=1' } }
+                return [pscustomobject]@{ uploadState = 'commitFileSuccess'; azureStorageUri = 'https://gov.blob.core.usgovcloudapi.net/c/b?sas=1' }
+            }
+            if ($key -match 'POST .*commit$')            { return $null }
+            if ($key -match 'PATCH .*mobileApps/gov-app-1$') { return $null }
+            throw "Unexpected Graph call: $key"
+        }
+
+        $manifest = [pscustomobject]@{
+            AppName = 'Gov App'; Publisher = 'GovVendor'
+            InstallCommandLine = 'install.bat'; UninstallCommandLine = 'uninstall.bat'
+            Detection = [pscustomobject]@{ Type = 'Script'; ScriptText = 'exit 0' }
+        }
+        $id = Publish-IntuneWin32App -TenantId 't' -ClientId 'c' -ClientSecret 's' -IntuneWinPath (Join-Path $TestDrive 'fake.intunewin') -Manifest $manifest -Cloud 'USGov'
+        $id | Should -BeExactly 'gov-app-1'
+        $global:cloudTokenArg | Should -BeExactly 'USGov'
+        $global:cloudGraphUris.Count | Should -BeGreaterThan 0
+        @($global:cloudGraphUris | Where-Object { $_ -notlike 'https://graph.microsoft.us/v1.0/*' }) | Should -BeNullOrEmpty
+    }
+
+    It 'lets an explicit GraphBase override the Cloud-derived base in Publish-IntuneWin32App' {
+        $global:overrideTokenArg = $null
+        $global:overrideUris = [System.Collections.Generic.List[string]]::new()
+        $global:overrideGets = 0
+        $payloadFile = Join-Path $TestDrive 'override-payload.bin'
+        [System.IO.File]::WriteAllBytes($payloadFile, [byte[]]@(1, 2, 3))
+        Mock Get-IntuneWinEncryptionInfo -ModuleName AppPackagerCommon {
+            [pscustomobject]@{ FileName = 'p.intunewin'; UnencryptedContentSize = 3; SetupFile = 'install.bat'; EncryptionKey = 'k'; MacKey = 'm'; InitializationVector = 'i'; Mac = 'c'; ProfileIdentifier = 'ProfileVersion1'; FileDigest = 'd'; FileDigestAlgorithm = 'SHA256' }
+        }
+        Mock Export-IntuneWinPayload -ModuleName AppPackagerCommon {
+            $tmp = Join-Path $TestDrive ('exp2-' + [guid]::NewGuid().ToString('N') + '.bin')
+            Copy-Item -LiteralPath $payloadFile -Destination $tmp
+            [pscustomobject]@{ Path = $tmp; Size = 3 }
+        }
+        Mock Get-MsGraphToken -ModuleName AppPackagerCommon {
+            $global:overrideTokenArg = $Cloud
+            'tok'
+        }
+        Mock Invoke-AzureBlobUpload -ModuleName AppPackagerCommon { }
+        Mock Start-Sleep -ModuleName AppPackagerCommon { }
+        Mock Invoke-GraphJson -ModuleName AppPackagerCommon {
+            ([System.Collections.Generic.List[string]]$global:overrideUris).Add([string]$Uri)
+            $key = "$Method $Uri"
+            if ($key -match 'GET .*mobileApps\?')        { return [pscustomobject]@{ value = @() } }
+            if ($key -match 'POST .*mobileApps$')        { return [pscustomobject]@{ id = 'ov-app-1' } }
+            if ($key -match 'POST .*contentVersions$')   { return [pscustomobject]@{ id = '1' } }
+            if ($key -match 'POST .*files$')             { return [pscustomobject]@{ id = 'f1' } }
+            if ($key -match 'GET .*files/f1$')           {
+                $global:overrideGets++
+                if ($global:overrideGets -eq 1) { return [pscustomobject]@{ uploadState = 'azureStorageUriRequestSuccess'; azureStorageUri = 'https://blob/x?sas=1' } }
+                return [pscustomobject]@{ uploadState = 'commitFileSuccess'; azureStorageUri = 'https://blob/x?sas=1' }
+            }
+            if ($key -match 'POST .*commit$')            { return $null }
+            if ($key -match 'PATCH .*mobileApps/ov-app-1$') { return $null }
+            throw "Unexpected Graph call: $key"
+        }
+
+        $manifest = [pscustomobject]@{
+            AppName = 'Override App'; Publisher = 'GovVendor'
+            InstallCommandLine = 'install.bat'; UninstallCommandLine = 'uninstall.bat'
+            Detection = [pscustomobject]@{ Type = 'Script'; ScriptText = 'exit 0' }
+        }
+        $id = Publish-IntuneWin32App -TenantId 't' -ClientId 'c' -ClientSecret 's' -IntuneWinPath (Join-Path $TestDrive 'fake.intunewin') -Manifest $manifest -Cloud 'USGov' -GraphBase 'https://custom.example/v1.0'
+        $id | Should -BeExactly 'ov-app-1'
+        $global:overrideTokenArg | Should -BeExactly 'USGov'
+        @($global:overrideUris | Where-Object { $_ -notlike 'https://custom.example/v1.0/*' }) | Should -BeNullOrEmpty
+    }
+}

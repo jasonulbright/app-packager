@@ -679,7 +679,7 @@ Describe 'Convert-CMApplicationToIntune.ps1' {
 
     It 'takes the documented parameters' {
         $names = @($script:WrapperAst.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath })
-        foreach ($expected in 'ApplicationName', 'SiteCode', 'OutputRoot', 'VariantStrategy', 'NativeDetectionOnly', 'AllowUntranslatedRequirements', 'SkipContent', 'Package', 'Publish', 'UseSavedSettings', 'TenantId', 'ClientId', 'ClientSecret', 'ToolPath') {
+        foreach ($expected in 'ApplicationName', 'SiteCode', 'OutputRoot', 'VariantStrategy', 'NativeDetectionOnly', 'AllowUntranslatedRequirements', 'SkipContent', 'Package', 'Publish', 'UseSavedSettings', 'TenantId', 'ClientId', 'ClientSecret', 'Cloud', 'ToolPath') {
             $names | Should -Contain $expected
         }
     }
@@ -693,6 +693,41 @@ Describe 'Convert-CMApplicationToIntune.ps1' {
     It 'keeps the secret out of the parameter list as plain text' {
         $secret = $script:WrapperAst.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'ClientSecret' }
         $secret.StaticType.Name | Should -Be 'SecureString'
+    }
+
+    It 'loads Intune.Cloud from saved settings, falls back to Commercial, and lets explicit -Cloud win' -ForEach @(
+        @{ Name = 'saved USGov';      PrefsJson = '{"Intune":{"TenantId":"t","ClientId":"c","ClientSecretProtected":"enc","Cloud":"USGov"}}';    ExplicitCloud = '';         ExpectedCloud = 'USGov' }
+        @{ Name = 'lowercase usgov';  PrefsJson = '{"Intune":{"TenantId":"t","ClientId":"c","ClientSecretProtected":"enc","Cloud":"usgov"}}';    ExplicitCloud = '';         ExpectedCloud = 'USGov' }
+        @{ Name = 'missing Cloud';    PrefsJson = '{"Intune":{"TenantId":"t","ClientId":"c","ClientSecretProtected":"enc"}}';                    ExplicitCloud = '';         ExpectedCloud = 'Commercial' }
+        @{ Name = 'unknown Cloud';    PrefsJson = '{"Intune":{"TenantId":"t","ClientId":"c","ClientSecretProtected":"enc","Cloud":"Invalid"}}';  ExplicitCloud = '';         ExpectedCloud = 'Commercial' }
+        @{ Name = 'explicit wins';    PrefsJson = '{"Intune":{"TenantId":"t","ClientId":"c","ClientSecretProtected":"enc","Cloud":"USGov"}}';    ExplicitCloud = 'USGovDoD'; ExpectedCloud = 'USGovDoD' }
+    ) {
+        $sandbox = Join-Path $TestDrive ('wrapper-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Force -Path $sandbox | Out-Null
+        $wrapperCopy = Join-Path $sandbox 'Convert-CMApplicationToIntune.ps1'
+        Copy-Item -LiteralPath $script:WrapperPath -Destination $wrapperCopy
+        Set-Content -LiteralPath (Join-Path $sandbox 'AppPackager.preferences.json') -Value $PrefsJson -Encoding UTF8
+
+        $global:wrapperCaptured = $null
+        Mock Import-Module { }
+        Mock ConvertTo-SecureString { [System.Net.NetworkCredential]::new('', 'plain-sec').SecurePassword }
+        Mock Convert-CMApplicationToIntune {
+            $global:wrapperCaptured = @{ TenantId = $TenantId; ClientId = $ClientId; ClientSecret = $ClientSecret; Cloud = $Cloud }
+            [pscustomobject]@{
+                Plan     = [pscustomobject]@{ DeploymentTypes = @([pscustomobject]@{ Convert = $true }) }
+                Stage    = [pscustomobject]@{ ApplicationFolder = $OutputRoot }
+                Packages = @()
+            }
+        }
+        Mock Format-CMImportReport { 'ok' }
+
+        $call = @{ ApplicationName = 'App'; SiteCode = 'MCM'; OutputRoot = (Join-Path $sandbox 'out'); Publish = $true; UseSavedSettings = $true }
+        if ($ExplicitCloud) { $call['Cloud'] = $ExplicitCloud }
+        & $wrapperCopy @call | Out-Null
+
+        $global:wrapperCaptured.Cloud | Should -BeExactly $ExpectedCloud
+        $global:wrapperCaptured.TenantId | Should -BeExactly 't'
+        $global:wrapperCaptured.ClientId | Should -BeExactly 'c'
     }
 }
 
@@ -721,6 +756,36 @@ Describe 'Convert-CMApplicationToIntune' {
         $result = Convert-CMApplicationToIntune -ApplicationName 'IMPTEST Multi Arch' -OutputRoot (Join-Path $TestDrive 'run2') -Xml $xml -Publish -ToolPath (Join-Path $TestDrive 'IntuneWinAppUtil.exe') -TenantId t -ClientId c -ClientSecret s
         @($script:Published) | Should -Be @('IMPTEST Multi Arch - Multi - x64', 'IMPTEST Multi Arch - Multi - x86')
         @($result.Packages.AppId) | Should -Be @('id-1', 'id-2')
+    }
+
+    It 'forwards -Cloud to Publish-IntuneWin32App and defaults to Commercial' -ForEach @(
+        @{ RequestedCloud = '';       ExpectedCloud = 'Commercial' }
+        @{ RequestedCloud = 'USGov';  ExpectedCloud = 'USGov' }
+        @{ RequestedCloud = 'USGovDoD'; ExpectedCloud = 'USGovDoD' }
+    ) {
+        $runDir = Join-Path $TestDrive ('cloud-' + [guid]::NewGuid().ToString('N'))
+        $dtDir = Join-Path $runDir 'dt1'
+        $contentDir = Join-Path $dtDir 'Content'
+        New-Item -ItemType Directory -Force -Path $contentDir | Out-Null
+        $manifestPath = Join-Path $dtDir 'stage-manifest.json'
+        Set-Content -LiteralPath $manifestPath -Value '{"AppName":"IMPTEST Clauses","Publisher":"Contoso","SetupFile":"install.bat"}' -Encoding UTF8
+        $xml = Get-Content -LiteralPath (Join-Path $script:FixtureRoot 'clauses.app.xml') -Raw -Encoding UTF8
+
+        $global:cmImportSeenCloud = $null
+        Mock Export-CMImportStage -ModuleName AppPackagerCmImport {
+            [pscustomobject]@{
+                ApplicationFolder = $runDir
+                Staged            = @([pscustomobject]@{ Name = 'Clauses DT'; IntuneName = 'IMPTEST Clauses'; Folder = $dtDir; ContentFolder = $contentDir; ManifestPath = $manifestPath; SetupFile = 'install.bat' })
+            }
+        }
+        Mock New-IntuneWinPackage -ModuleName AppPackagerCmImport { [pscustomobject]@{ IntuneWinPath = (Join-Path $dtDir 'x.intunewin'); SizeBytes = 1; Sha256 = 'x'; ToolExitCode = 0; DurationSec = 0 } }
+        Mock Publish-IntuneWin32App -ModuleName AppPackagerCmImport { $global:cmImportSeenCloud = $Cloud; return 'id-cloud' }
+
+        $call = @{ ApplicationName = 'IMPTEST Clauses'; OutputRoot = $runDir; Xml = $xml; Publish = $true; ToolPath = 'x'; TenantId = 't'; ClientId = 'c'; ClientSecret = 's' }
+        if ($RequestedCloud) { $call['Cloud'] = $RequestedCloud }
+        $result = Convert-CMApplicationToIntune @call
+        $result.Packages[0].AppId | Should -BeExactly 'id-cloud'
+        $global:cmImportSeenCloud | Should -BeExactly $ExpectedCloud
     }
 
     It 'needs the tenant values to publish' {

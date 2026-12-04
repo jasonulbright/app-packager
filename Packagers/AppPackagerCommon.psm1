@@ -10375,6 +10375,43 @@ function Export-IntuneWinPayload {
     finally { $zip.Dispose() }
 }
 
+function Get-IntuneCloudEndpoints {
+    <#
+    .SYNOPSIS
+        Returns the Entra authority and Microsoft Graph endpoints for a Microsoft cloud.
+    #>
+    param(
+        [ValidateSet('Commercial', 'USGov', 'USGovDoD')][string]$Cloud = 'Commercial'
+    )
+
+    switch ($Cloud) {
+        'USGov' {
+            $canonicalCloud = 'USGov'
+            $authorityHost = 'https://login.microsoftonline.us'
+            $graphHost = 'https://graph.microsoft.us'
+        }
+        'USGovDoD' {
+            $canonicalCloud = 'USGovDoD'
+            $authorityHost = 'https://login.microsoftonline.us'
+            $graphHost = 'https://dod-graph.microsoft.us'
+        }
+        default {
+            $canonicalCloud = 'Commercial'
+            $authorityHost = 'https://login.microsoftonline.com'
+            $graphHost = 'https://graph.microsoft.com'
+        }
+    }
+
+    return [pscustomobject]@{
+        Cloud         = $canonicalCloud
+        AuthorityHost = $authorityHost
+        GraphHost     = $graphHost
+        GraphV1Base   = "$graphHost/v1.0"
+        GraphBetaBase = "$graphHost/beta"
+        GraphScope    = "$graphHost/.default"
+    }
+}
+
 function Get-MsGraphToken {
     <#
     .SYNOPSIS
@@ -10383,14 +10420,16 @@ function Get-MsGraphToken {
     param(
         [Parameter(Mandatory)][string]$TenantId,
         [Parameter(Mandatory)][string]$ClientId,
-        [Parameter(Mandatory)][string]$ClientSecret
+        [Parameter(Mandatory)][string]$ClientSecret,
+        [ValidateSet('Commercial', 'USGov', 'USGovDoD')][string]$Cloud = 'Commercial'
     )
 
-    $resp = Invoke-RestMethod -Method Post -Uri "https://login.microsoftonline.com/$TenantId/oauth2/v2.0/token" -Body @{
+    $endpoints = Get-IntuneCloudEndpoints -Cloud $Cloud
+    $resp = Invoke-RestMethod -Method Post -Uri "$($endpoints.AuthorityHost)/$TenantId/oauth2/v2.0/token" -Body @{
         grant_type    = 'client_credentials'
         client_id     = $ClientId
         client_secret = $ClientSecret
-        scope         = 'https://graph.microsoft.com/.default'
+        scope         = $endpoints.GraphScope
     } -ErrorAction Stop
     if (-not $resp.access_token) { throw 'Token endpoint returned no access_token.' }
     return [string]$resp.access_token
@@ -11218,8 +11257,10 @@ function Get-IntuneSupersedenceApplication {
     #>
     param(
         [Parameter(Mandatory)][string]$Token, [Parameter(Mandatory)][string]$BaseTitle, [AllowEmptyString()][string]$Publisher = '',
-        [string]$GraphBase = 'https://graph.microsoft.com/v1.0'
+        [string]$GraphBase = '',
+        [ValidateSet('Commercial', 'USGov', 'USGovDoD')][string]$Cloud = 'Commercial'
     )
+    if ([string]::IsNullOrWhiteSpace($GraphBase)) { $GraphBase = (Get-IntuneCloudEndpoints -Cloud $Cloud).GraphV1Base }
     Import-SupersedenceTitleRule
     $found = @()
     $uri = "$GraphBase/deviceAppManagement/mobileApps?`$filter=isof('microsoft.graph.win32LobApp')"
@@ -11272,14 +11313,20 @@ function Invoke-IntuneSupersedenceStep {
     param(
         [Parameter(Mandatory)][string]$Token, [Parameter(Mandatory)][string]$AppId, [Parameter(Mandatory)][string]$NewTitle,
         [Parameter(Mandatory)][string]$NewVersion, [AllowEmptyString()][string]$Publisher = '', [Parameter(Mandatory)][string]$Mode,
-        [string]$GraphBase = 'https://graph.microsoft.com/v1.0', [string]$RelationshipGraphBase = $script:IntuneRelationshipGraphBase
+        [string]$GraphBase = '', [string]$RelationshipGraphBase = '',
+        [ValidateSet('Commercial', 'USGov', 'USGovDoD')][string]$Cloud = 'Commercial'
     )
     $result = { param($status, $message) [pscustomobject]@{ Status = $status; Message = $message; Warnings = @(); Failure = $(if ($status -eq 'NotApplied') { $message } else { $null }) } }
     if ($Mode -eq 'Off') { return (& $result 'NotRun' '') }
+    $endpoints = Get-IntuneCloudEndpoints -Cloud $Cloud
+    if ([string]::IsNullOrWhiteSpace($GraphBase)) { $GraphBase = $endpoints.GraphV1Base }
+    if ([string]::IsNullOrWhiteSpace($RelationshipGraphBase)) {
+        $RelationshipGraphBase = $(if ($Cloud -eq 'Commercial') { $script:IntuneRelationshipGraphBase } else { $endpoints.GraphBetaBase })
+    }
     try {
         if ([string]::IsNullOrWhiteSpace($Publisher)) { return (& $result 'NoOlderVersion' ('Supersedence: no older version of {0} found; this app names no publisher, so no app can be matched as the older version.' -f $NewTitle)) }
         $baseTitle = Get-SupersedenceBaseTitle -AppName $NewTitle -Version $NewVersion
-        $apps = @(Get-IntuneSupersedenceApplication -Token $Token -BaseTitle $baseTitle -Publisher $Publisher -GraphBase $GraphBase)
+        $apps = @(Get-IntuneSupersedenceApplication -Token $Token -BaseTitle $baseTitle -Publisher $Publisher -GraphBase $GraphBase -Cloud $Cloud)
         $chosen = Select-SupersedenceOldApplication -Applications @($apps | Where-Object { $_.Id -ne $AppId }) -NewTitle $NewTitle -NewVersion $NewVersion
         if ($null -eq $chosen.Old) { return (& $result 'NoOlderVersion' $chosen.Summary) }
         $existing = @((Invoke-GraphJson -Method GET -Uri "$RelationshipGraphBase/deviceAppManagement/mobileApps/$AppId/relationships" -Token $Token).value)
@@ -11325,7 +11372,8 @@ function Publish-IntuneWin32App {
         [AllowEmptyString()][string]$Description = '',
         [string]$MinimumSupportedWindowsRelease = 'Windows10_21H2',
         [ValidateSet('x86', 'x64', 'arm64')][string]$Architecture = 'x64',
-        [string]$GraphBase = 'https://graph.microsoft.com/v1.0',
+        [ValidateSet('Commercial', 'USGov', 'USGovDoD')][string]$Cloud = 'Commercial',
+        [string]$GraphBase = '',
         [int]$PollTimeoutSec = 600,
         [AllowEmptyString()][string]$IconPath = '',
         # Requirement specs the run applies beside the manifest's own (the saved deployment conditions).
@@ -11334,6 +11382,8 @@ function Publish-IntuneWin32App {
         [AllowNull()][string[]]$AcceptedRequirementDrops = @(),
         [AllowNull()]$ConditionTemplates = $null
     )
+
+    if ([string]::IsNullOrWhiteSpace($GraphBase)) { $GraphBase = (Get-IntuneCloudEndpoints -Cloud $Cloud).GraphV1Base }
 
     $meta = Get-IntuneWinEncryptionInfo -Path $IntuneWinPath
 
@@ -11388,7 +11438,7 @@ function Publish-IntuneWin32App {
         $resolvedArchitecture = (([string]$Manifest.IntuneAllowedArchitectures -split ',') | ForEach-Object { $_.Trim() }) -join ','
     }
 
-    $token = Get-MsGraphToken -TenantId $TenantId -ClientId $ClientId -ClientSecret $ClientSecret
+    $token = Get-MsGraphToken -TenantId $TenantId -ClientId $ClientId -ClientSecret $ClientSecret -Cloud $Cloud
 
     # Repeat publishes update the existing app (new content version on the
     # same app identity) instead of stacking duplicates in the console.
@@ -11607,4 +11657,4 @@ function Publish-IntuneWin32App {
     }
 }
 
-Export-ModuleMember -Function Get-IntuneWinEncryptionInfo, Export-IntuneWinPayload, Get-MsGraphToken, Invoke-GraphJson, Invoke-AzureBlobUpload, ConvertTo-IntuneWin32Rules, Publish-IntuneWin32App, Get-IntuneSupersedenceApplication, Get-IntuneSupersedenceBody, Invoke-IntuneSupersedenceStep, Get-IntuneCompatibilityFindings, ConvertTo-IntuneRequirementRules, ConvertFrom-RequirementsJson, Get-IntuneRequirementSpecs, Get-IntuneRequirementDropKey, Get-IntuneAllowedArchitecture, Get-IntuneIdentityTag, Get-IntuneScriptRuleSettings, New-IntuneDetectionScriptRule
+Export-ModuleMember -Function Get-IntuneWinEncryptionInfo, Export-IntuneWinPayload, Get-IntuneCloudEndpoints, Get-MsGraphToken, Invoke-GraphJson, Invoke-AzureBlobUpload, ConvertTo-IntuneWin32Rules, Publish-IntuneWin32App, Get-IntuneSupersedenceApplication, Get-IntuneSupersedenceBody, Invoke-IntuneSupersedenceStep, Get-IntuneCompatibilityFindings, ConvertTo-IntuneRequirementRules, ConvertFrom-RequirementsJson, Get-IntuneRequirementSpecs, Get-IntuneRequirementDropKey, Get-IntuneAllowedArchitecture, Get-IntuneIdentityTag, Get-IntuneScriptRuleSettings, New-IntuneDetectionScriptRule

@@ -12,7 +12,7 @@ Use Publish to Intune to make the application available to Intune devices. Use P
 
 ## Requirements
 
-- Intune: an Entra app registration with the permission `DeviceManagementApps.ReadWrite.All`. The tenant ID, the client ID and the client secret go in **Options**.
+- Intune: an Entra app registration with the permission `DeviceManagementApps.ReadWrite.All`. The cloud environment (`Commercial`, `USGov` for GCC High or `USGovDoD` for DoD), the tenant ID, the client ID and the client secret go in **Options**.
 - WSUS: the WSUS console at the version of the server, an account in the WSUS Administrators group, network access to the API port of the server (8530, or 8531 with SSL), and a signing certificate that the computer and the clients trust.
 - The system is turned on under **Systems in Use**, in Setup or in Options.
 
@@ -24,7 +24,7 @@ This guide did not connect to Intune or to a WSUS server. Everything on this pag
 
 1. Select **Options**.
 2. Under **Connections**, on **Systems in Use**, select **Intune**, **WSUS** or both.
-3. For Intune, open **Intune** and type the tenant ID, the client ID and the client secret. For WSUS, open **WSUS** and type the server. **Test Connection** checks each system.
+3. For Intune, open **Intune**, choose **Cloud** (`Commercial (Global / GCC)`, `US Government (GCC High)` or `US Government (DoD)`), and type the tenant ID, the client ID and the client secret. For WSUS, open **WSUS** and type the server. **Test Connection** checks each system.
 
 ![The WSUS section](../images/options-wsus.png)
 

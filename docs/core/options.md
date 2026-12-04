@@ -58,7 +58,7 @@ The server, the **Port**, **Use SSL**, the signing certificate, the classificati
 
 #### Intune
 
-**Tenant ID**, **Client ID** and **Client secret** of the app registration. The secret is stored with DPAPI for the current Windows user. An empty box keeps the saved secret.
+**Cloud**, **Tenant ID**, **Client ID** and **Client secret** of the app registration. **Cloud** selects `Commercial (Global / GCC)` (default), `US Government (GCC High)` or `US Government (DoD)` for Entra authentication and Microsoft Graph. The secret is stored with DPAPI for the current Windows user. An empty box keeps the saved secret.
 
 ![The Intune section](../images/options-intune.png)
 

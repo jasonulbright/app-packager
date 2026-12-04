@@ -417,6 +417,7 @@ function Read-Preferences {
             # MECMAndWSUS still load. A value that is no target name selects no destination.
             DeploymentTarget      = 'ConfigMgr'
             PublishToIntune       = $false
+            Cloud                 = 'Commercial'
             TenantId              = ''
             ClientId              = ''
             # DPAPI-protected (ConvertFrom-SecureString); never plaintext.
@@ -791,6 +792,10 @@ function Read-Preferences {
                 }
                 $defaults.Intune.DeploymentTarget = ConvertTo-DeploymentTargetFromDestinations -Destinations $defaults.AppFlow.DefaultDestinations
             }
+            if (-not [string]::IsNullOrWhiteSpace([string]$data.Intune.Cloud) -and [string]$data.Intune.Cloud -notin @('Commercial', 'USGov', 'USGovDoD')) {
+                Write-Warning ("The cloud '{0}' in the preferences file is not valid. The tool uses Commercial. Use one of: Commercial, USGov, USGovDoD." -f [string]$data.Intune.Cloud)
+            }
+            $defaults.Intune.Cloud = switch ([string]$data.Intune.Cloud) { 'USGov' { 'USGov' } 'USGovDoD' { 'USGovDoD' } default { 'Commercial' } }
             if ($null -ne $data.Intune.TenantId)              { $defaults.Intune.TenantId              = [string]$data.Intune.TenantId }
             if ($null -ne $data.Intune.ClientId)              { $defaults.Intune.ClientId              = [string]$data.Intune.ClientId }
             if ($null -ne $data.Intune.ClientSecretProtected) { $defaults.Intune.ClientSecretProtected = [string]$data.Intune.ClientSecretProtected }
@@ -3105,6 +3110,8 @@ function Invoke-PackagerIntunePublish {
                 $iconFile = Join-Path (Split-Path -Parent $IntuneNote.ManifestPath) ([string]$manifest.Icon)
                 if (Test-Path -LiteralPath $iconFile) { $publishArgs.IconPath = $iconFile }
             }
+            $cloud = switch ($(if ($Config.ContainsKey('Cloud')) { [string]$Config.Cloud } else { '' })) { 'USGov' { 'USGov' } 'USGovDoD' { 'USGovDoD' } default { 'Commercial' } }
+            $publishArgs.Cloud = $cloud
             if ($Config.ContainsKey('MinimumWindowsRelease') -and -not [string]::IsNullOrWhiteSpace([string]$Config.MinimumWindowsRelease)) { $publishArgs.MinimumSupportedWindowsRelease = [string]$Config.MinimumWindowsRelease }
             # The requirements of the app become Intune requirement rules; a drop that the administrator accepted is left out.
             $requirementSpecs = @(ConvertFrom-RequirementsJson -Json $RequirementsJson)
@@ -3117,8 +3124,8 @@ function Invoke-PackagerIntunePublish {
             # Supersedence: the older app of the same publisher and title, only when it is on for this application, the title holds
             # the version and the operator confirmed it. A failure here never undoes the published app.
             if ([string]$supersedencePlan.Mode -ne 'Off' -and $SupersedenceAnswer -eq 'Yes' -and (Test-SupersedenceVersionInTitle -Title ([string]$manifest.AppName) -Version ([string]$manifest.SoftwareVersion))) {
-                $graphToken = Get-MsGraphToken -TenantId $Config.TenantId -ClientId $Config.ClientId -ClientSecret $Config.ClientSecret
-                $supStep = Invoke-IntuneSupersedenceStep -Token $graphToken -AppId ([string]$pubId) -NewTitle ([string]$manifest.AppName) -NewVersion ([string]$manifest.SoftwareVersion) -Publisher ([string]$manifest.Publisher) -Mode ([string]$supersedencePlan.Mode)
+                $graphToken = Get-MsGraphToken -TenantId $Config.TenantId -ClientId $Config.ClientId -ClientSecret $Config.ClientSecret -Cloud $cloud
+                $supStep = Invoke-IntuneSupersedenceStep -Token $graphToken -AppId ([string]$pubId) -NewTitle ([string]$manifest.AppName) -NewVersion ([string]$manifest.SoftwareVersion) -Publisher ([string]$manifest.Publisher) -Mode ([string]$supersedencePlan.Mode) -Cloud $cloud
                 $pubNote.SupersedenceLog += ('Intune supersedence: {0}: {1}' -f $supStep.Status, $supStep.Message)
                 if ($supStep.Status -in @('Applied', 'NoOlderVersion', 'NotApplied')) { $pubNote.Message += ('; supersedence {0}: {1}' -f $supStep.Status, $supStep.Message) }
             }
@@ -3631,7 +3638,8 @@ function Get-IntunePublishConfigForContext {
         $ptr = [Runtime.InteropServices.Marshal]::SecureStringToGlobalAllocUnicode($sec)
         try { $plain = [Runtime.InteropServices.Marshal]::PtrToStringUni($ptr) }
         finally { [Runtime.InteropServices.Marshal]::ZeroFreeGlobalAllocUnicode($ptr) }
-        return @{ TenantId = [string]$i.TenantId; ClientId = [string]$i.ClientId; ClientSecret = $plain; MinimumWindowsRelease = [string]$i.MinimumWindowsRelease
+        $cloud = switch ([string]$i.Cloud) { 'USGov' { 'USGov' } 'USGovDoD' { 'USGovDoD' } default { 'Commercial' } }
+        return @{ TenantId = [string]$i.TenantId; ClientId = [string]$i.ClientId; ClientSecret = $plain; Cloud = $cloud; MinimumWindowsRelease = [string]$i.MinimumWindowsRelease
             AcceptedRequirementDrops = @(@($i.AcceptedRequirementDrops) | Where-Object { $_ } | ForEach-Object { [string]$_ }) }
     } catch { return $null }
 }
@@ -8379,6 +8387,7 @@ function Get-OptionsSectionDefinition {
     $deployItems = @(@{ Label = 'Managed (offline source)'; Value = 'Managed' }, @{ Label = 'Online (CDN)'; Value = 'Online' })
     $notSet = @{ Label = '(not set)'; Value = '' }
     $windowsReleaseItems = @('Windows10_1607', 'Windows10_1703', 'Windows10_1709', 'Windows10_1803', 'Windows10_1809', 'Windows10_1903', 'Windows10_1909', 'Windows10_2004', 'Windows10_20H2', 'Windows10_21H1', 'Windows10_21H2', 'Windows10_22H2', 'Windows11_21H2', 'Windows11_22H2', 'Windows11_23H2', 'Windows11_24H2', 'Windows11_25H2') | ForEach-Object { @{ Label = $_; Value = $_ } }
+    $intuneCloudItems = @(@{ Label = 'Commercial (Global / GCC)'; Value = 'Commercial' }, @{ Label = 'US Government (GCC High)'; Value = 'USGov' }, @{ Label = 'US Government (DoD)'; Value = 'USGovDoD' })
     $cwaPolicyItems = @($notSet, @{ Label = 'S - HTTPS stores only'; Value = 'S' }, @{ Label = 'A - HTTPS and HTTP stores'; Value = 'A' }, @{ Label = 'N - none'; Value = 'N' })
 
     $sections = New-Object System.Collections.Generic.List[hashtable]
@@ -8451,6 +8460,7 @@ function Get-OptionsSectionDefinition {
             Id = 'intune'; Title = 'Intune'; Parent = 'connections'; Kind = 'Fields'
             Description = 'The app registration that Publish to Intune uses with Microsoft Graph. Stage builds an .intunewin beside the content when the Content Prep Tool is detected.'
             Fields = @(
+                @{ Id = 'int.cloud'; Title = 'Cloud'; Kind = 'Combo'; Pref = 'Intune.Cloud'; Default = 'Commercial'; Width = 260; Items = $intuneCloudItems; Tip = 'The Microsoft cloud environment for Entra authentication and Microsoft Graph.'; Keywords = 'cloud government gcch dod sovereign' }
                 @{ Id = 'int.tenant'; Title = 'Tenant ID'; Kind = 'Text'; Pref = 'Intune.TenantId'; Tip = 'The Entra tenant ID, as a GUID or a domain name.'; Keywords = 'entra azure' }
                 @{ Id = 'int.client'; Title = 'Client ID'; Kind = 'Text'; Pref = 'Intune.ClientId'; Tip = 'The client ID of an app registration with DeviceManagementApps.ReadWrite.All.'; Keywords = 'app registration graph' }
                 @{ Id = 'int.secret'; Title = 'Client secret'; Kind = 'Secret'; Pref = 'Intune.ClientSecretProtected'; Tip = 'Stored with DPAPI for the current Windows user; empty keeps the saved secret.'; Keywords = 'dpapi' }
@@ -9293,12 +9303,13 @@ function Test-OptionsConfigMgrConnection {
 
 function Test-OptionsIntuneConnection {
     # Requests an app-only Graph token with the values given. Never throws.
-    param([string]$TenantId, [string]$ClientId, [string]$ClientSecret)
+    param([string]$TenantId, [string]$ClientId, [string]$ClientSecret, [string]$Cloud = 'Commercial')
     $check = [string][char]0x2713
     $cross = [string][char]0x2717
     if (-not $TenantId -or -not $ClientId -or -not $ClientSecret) { return ($cross + ' Enter the tenant ID, the client ID and the client secret first.') }
+    $resolvedCloud = switch ($Cloud) { 'USGov' { 'USGov' } 'USGovDoD' { 'USGovDoD' } default { 'Commercial' } }
     try {
-        $token = Get-MsGraphToken -TenantId $TenantId -ClientId $ClientId -ClientSecret $ClientSecret
+        $token = Get-MsGraphToken -TenantId $TenantId -ClientId $ClientId -ClientSecret $ClientSecret -Cloud $resolvedCloud
         if ($token) { return ($check + ' The tenant answered and issued a Microsoft Graph token.') }
         return ($cross + ' The tenant issued no token.')
     }
@@ -9354,7 +9365,7 @@ function Initialize-OptionsTestSection {
     $intuneEditor.Buttons['run'].Add_Click({
             & $busy $intuneEditor ({
                 try {
-                    Test-OptionsIntuneConnection -TenantId (Get-OptionsLiveText -Context $ctx -FieldId 'int.tenant') -ClientId (Get-OptionsLiveText -Context $ctx -FieldId 'int.client') -ClientSecret (Get-OptionsLiveSecret -Context $ctx -FieldId 'int.secret')
+                    Test-OptionsIntuneConnection -TenantId (Get-OptionsLiveText -Context $ctx -FieldId 'int.tenant') -ClientId (Get-OptionsLiveText -Context $ctx -FieldId 'int.client') -ClientSecret (Get-OptionsLiveSecret -Context $ctx -FieldId 'int.secret') -Cloud (Get-OptionsLiveText -Context $ctx -FieldId 'int.cloud')
                 }
                 catch { [string][char]0x2717 + ' ' + (Get-UserErrorText -ErrorRecord $_ -Fallback 'The action failed. See the log file.') }
             })
@@ -11122,7 +11133,7 @@ function Show-FirstRunWizard {
     }
     $systemBlock = & $newBlock 'Systems' @('sys.configmgr', 'sys.intune', 'sys.wsus')
     $mecm = & $newBlock 'ConfigMgr' @('cm.siteCode', 'cm.provider', 'cm.fileShare', 'pkg.downloadRoot')
-    $intune = & $newBlock 'Intune' @('int.tenant', 'int.client', 'int.secret', 'int.minWin')
+    $intune = & $newBlock 'Intune' @('int.cloud', 'int.tenant', 'int.client', 'int.secret', 'int.minWin')
     $wsus = & $newBlock 'WSUS' @('wsus.server', 'wsus.port', 'wsus.ssl')
 
     $mecmBox = $systemBlock.Group.Editors['sys.configmgr'].Focus

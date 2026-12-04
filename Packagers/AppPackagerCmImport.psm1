@@ -1558,6 +1558,7 @@ function Convert-CMApplicationToIntune {
         [string]$TenantId = '',
         [string]$ClientId = '',
         [string]$ClientSecret = '',
+        [ValidateSet('Commercial', 'USGov', 'USGovDoD')][string]$Cloud = 'Commercial',
         [string]$Xml = ''
     )
 
@@ -1591,7 +1592,7 @@ function Convert-CMApplicationToIntune {
             if ($Publish) {
                 $manifest = Get-Content -LiteralPath $item.ManifestPath -Raw | ConvertFrom-Json
                 $iconPath = $(if ($model.IconBase64) { Join-Path $item.Folder 'app-icon.png' } else { '' })
-                $record.AppId = Publish-IntuneWin32App -TenantId $TenantId -ClientId $ClientId -ClientSecret $ClientSecret -IntuneWinPath $built.IntuneWinPath -IconPath $iconPath -Manifest $manifest -Description ([string]$model.Description)
+                $record.AppId = Publish-IntuneWin32App -TenantId $TenantId -ClientId $ClientId -ClientSecret $ClientSecret -Cloud $Cloud -IntuneWinPath $built.IntuneWinPath -IconPath $iconPath -Manifest $manifest -Description ([string]$model.Description)
             }
             $published += $record
         }

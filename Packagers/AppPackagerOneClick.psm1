@@ -236,7 +236,11 @@ function Get-OneClickInstanceKey {
         }
         'Intune' {
             $intune = & $get $Prefs 'Intune'
-            return (('' + (& $get $intune 'TenantId'))).Trim().ToLowerInvariant()
+            $tenant = (('' + (& $get $intune 'TenantId'))).Trim()
+            if (-not $tenant) { return '' }
+            $cloud = (('' + (& $get $intune 'Cloud'))).Trim()
+            if ($cloud -in @('USGov', 'USGovDoD')) { return ('{0}@{1}' -f $tenant, $cloud).ToLowerInvariant() }
+            return $tenant.ToLowerInvariant()
         }
     }
 }

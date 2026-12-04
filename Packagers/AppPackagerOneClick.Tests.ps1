@@ -183,6 +183,29 @@ Describe 'publish history per destination' {
         $keys['Intune'] | Should -Be 't'
         Get-OneClickInstanceKey -Prefs (New-TestPrefs -WsusServer '') -Destination 'WSUS' | Should -Be ''
     }
+    It 'includes non-Commercial cloud in the Intune instance key and returns empty when TenantId is blank' {
+        $comm = New-TestPrefs
+        $comm.Intune | Add-Member -NotePropertyName Cloud -NotePropertyValue 'Commercial' -Force
+        Get-OneClickInstanceKey -Prefs $comm -Destination 'Intune' | Should -Be 't'
+
+        $gov = New-TestPrefs
+        $gov.Intune | Add-Member -NotePropertyName Cloud -NotePropertyValue 'USGov' -Force
+        Get-OneClickInstanceKey -Prefs $gov -Destination 'Intune' | Should -Be 't@usgov'
+
+        $dod = New-TestPrefs
+        $dod.Intune.TenantId = 'Contoso.onmicrosoft.us'
+        $dod.Intune | Add-Member -NotePropertyName Cloud -NotePropertyValue 'USGovDoD' -Force
+        Get-OneClickInstanceKey -Prefs $dod -Destination 'Intune' | Should -Be 'contoso.onmicrosoft.us@usgovdod'
+
+        $blank = New-TestPrefs
+        $blank.Intune.TenantId = ''
+        $blank.Intune | Add-Member -NotePropertyName Cloud -NotePropertyValue 'USGov' -Force
+        Get-OneClickInstanceKey -Prefs $blank -Destination 'Intune' | Should -Be ''
+
+        $unknown = New-TestPrefs
+        $unknown.Intune | Add-Member -NotePropertyName Cloud -NotePropertyValue 'Mars' -Force
+        Get-OneClickInstanceKey -Prefs $unknown -Destination 'Intune' | Should -Be 't'
+    }
     It 'ignores a receipt and a refusal written for another instance' {
         $history = @{}
         Set-OneClickPublishedVersion -History $history -PackagerName 'package-a' -Destination 'Intune' -Version '3.0' -Id 'app-id' -Instance 'tenant-a' -Build 'p1|2|abc' | Out-Null

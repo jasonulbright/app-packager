@@ -195,3 +195,71 @@ Describe 'The row outcome of a run without ConfigMgr' {
         $outcome.Status | Should -Match 'Intune failed'
     }
 }
+
+Describe 'Intune publish cloud forwarding' {
+    BeforeAll {
+        $cfgNode = $script:Ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-IntunePublishConfigForContext' }, $false)
+        $pubNode = $script:Ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-PackagerIntunePublish' }, $false)
+        if (-not $cfgNode -or -not $pubNode) { throw 'Expected Intune publish helpers not found in start-apppackager.ps1' }
+        . ([scriptblock]::Create($cfgNode.Extent.Text))
+        . ([scriptblock]::Create($pubNode.Extent.Text.Replace('function Invoke-PackagerIntunePublish', 'function Invoke-RealPackagerIntunePublish')))
+    }
+
+    It 'includes Cloud in Get-IntunePublishConfigForContext and defaults missing/invalid values to Commercial' -ForEach @(
+        @{ StoredCloud = 'USGov';      ExpectedCloud = 'USGov' }
+        @{ StoredCloud = 'usgov';      ExpectedCloud = 'USGov' }
+        @{ StoredCloud = 'USGovDoD';   ExpectedCloud = 'USGovDoD' }
+        @{ StoredCloud = 'Commercial'; ExpectedCloud = 'Commercial' }
+        @{ StoredCloud = '';           ExpectedCloud = 'Commercial' }
+        @{ StoredCloud = 'Bogus';      ExpectedCloud = 'Commercial' }
+    ) {
+        Mock ConvertTo-SecureString { [System.Net.NetworkCredential]::new('', 'plain-secret').SecurePassword }
+        $prefs = [pscustomobject]@{
+            Intune = [pscustomobject]@{
+                DeploymentTarget         = 'IntuneOnly'
+                PublishToIntune          = $true
+                TenantId                 = 't'
+                ClientId                 = 'c'
+                ClientSecretProtected    = 'enc'
+                Cloud                    = $StoredCloud
+                MinimumWindowsRelease    = 'Windows10_21H2'
+                AcceptedRequirementDrops = @()
+            }
+        }
+        $cfg = Get-IntunePublishConfigForContext -Prefs $prefs -Target 'IntuneOnly'
+        $cfg | Should -Not -BeNullOrEmpty
+        $cfg.Cloud | Should -BeExactly $ExpectedCloud
+    }
+
+    It 'forwards Cloud from Config to Publish-IntuneWin32App, Get-MsGraphToken, and Invoke-IntuneSupersedenceStep' {
+        $manifestDir = Join-Path $TestDrive ('intune-pub-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Force -Path $manifestDir | Out-Null
+        $manifestPath = Join-Path $manifestDir 'stage-manifest.json'
+        $winPath = Join-Path $manifestDir 'app.intunewin'
+        Set-Content -LiteralPath $winPath -Value 'x' -Encoding ASCII
+        Set-Content -LiteralPath $manifestPath -Value '{"AppName":"Vendor App - 2.0.0","SoftwareVersion":"2.0.0","Publisher":"Vendor"}' -Encoding UTF8
+
+        $global:pubCloudSeen = @{}
+        function Read-StageManifest { param($Path) Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json }
+        function Get-UserErrorText { param($ErrorRecord, $Fallback) $ErrorRecord.Exception.Message }
+        function Get-SupersedenceSettings { [pscustomobject]@{} }
+        function Get-SupersedenceCommandLine { @{} }
+        function Get-SupersedenceFallbackApplicationId { '' }
+        function Get-SupersedencePlan { param([Parameter(ValueFromRemainingArguments)]$Rest) [pscustomobject]@{ Log = @(); Refusal = $null; Mode = 'Replace'; IntuneManifest = (Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json) } }
+        function ConvertFrom-RequirementsJson { param($Json) @() }
+        function Test-SupersedenceVersionInTitle { param($Title, $Version) $true }
+        function Publish-IntuneWin32App { param($TenantId, $ClientId, $ClientSecret, $IntuneWinPath, $Manifest, $Description, $Cloud, $MinimumSupportedWindowsRelease, $AcceptedRequirementDrops) $global:pubCloudSeen['Publish'] = $Cloud; 'gov-id-1' }
+        function Get-MsGraphToken { param($TenantId, $ClientId, $ClientSecret, $Cloud) $global:pubCloudSeen['Token'] = $Cloud; 'tok-gov' }
+        function Invoke-IntuneSupersedenceStep { param($Token, $AppId, $NewTitle, $NewVersion, $Publisher, $Mode, $Cloud) $global:pubCloudSeen['Supersedence'] = $Cloud; [pscustomobject]@{ Status = 'Applied'; Message = 'ok' } }
+
+        $note = Invoke-RealPackagerIntunePublish -IntuneNote ([pscustomobject]@{ LocalPath = $winPath; ManifestPath = $manifestPath }) `
+            -Config @{ TenantId = 't'; ClientId = 'c'; ClientSecret = 's'; Cloud = 'USGov'; MinimumWindowsRelease = 'Windows10_21H2'; AcceptedRequirementDrops = @() } `
+            -Comment 'c' -SupersedenceAnswer 'Yes'
+
+        $note.Ok | Should -BeTrue -Because $note.Message
+        $note.AppId | Should -BeExactly 'gov-id-1'
+        $global:pubCloudSeen['Publish']      | Should -BeExactly 'USGov'
+        $global:pubCloudSeen['Token']        | Should -BeExactly 'USGov'
+        $global:pubCloudSeen['Supersedence'] | Should -BeExactly 'USGov'
+    }
+}

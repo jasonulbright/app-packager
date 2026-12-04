@@ -160,7 +160,7 @@ Describe 'The old Options window and the new one write the same keys' {
             'SSMSInstallOptions.Workloads', 'SSMSInstallOptions.Languages', 'SSMSInstallOptions.NoCache',
             'AdobeReaderInstallOptions.AcceptEula', 'AdobeReaderInstallOptions.DisableDesktopShortcut', 'AdobeReaderInstallOptions.DisableChromeExtension', 'AdobeReaderInstallOptions.DisableBrowserIntegration', 'AdobeReaderInstallOptions.UpdateMode',
             'BeyondCompareOptions.DisableRemoteProfiles', 'BeyondCompareOptions.DisableSavedPasswords',
-            'ScriptSigning.HashAlgorithm', 'Intune.MinimumWindowsRelease', 'AppFlow.DefaultCadenceDays', 'CheckForUpdatesAtStartup', 'SkipConfigReview', 'Intune.AcceptedRequirementDrops', 'ContentDistribution.TestCollectionIsUser', 'ContentDistribution.VerifyShareContent', 'AppendArchitectureToTitle',
+            'ScriptSigning.HashAlgorithm', 'Intune.Cloud', 'Intune.MinimumWindowsRelease', 'AppFlow.DefaultCadenceDays', 'CheckForUpdatesAtStartup', 'SkipConfigReview', 'Intune.AcceptedRequirementDrops', 'ContentDistribution.TestCollectionIsUser', 'ContentDistribution.VerifyShareContent', 'AppendArchitectureToTitle',
             'Supersedence.Mode', 'Supersedence.ConfigMgrVersionRule', 'Supersedence.IntuneVersionRule', 'Supersedence.TitleOverrides', 'Supersedence.InstalledValues', 'Supersedence.AcceptedExactBlocks', 'DistributionOverrides.Apps'
         )
         $unexpected = @($new | Where-Object { $expected -notcontains $_ })
@@ -206,6 +206,7 @@ Describe 'An older preference file loads unchanged' {
         $p = Read-Preferences
         $p.DiscoverySqlInstance | Should -Be ''
         $p.DiscoverySqlPort | Should -Be 0
+        $p.Intune.Cloud | Should -Be 'Commercial'
         $p.M365Options.OfficeMgmtCom | Should -BeTrue
         $p.M365Options.MigrateArch | Should -BeFalse
         $p.M365Options.SharedComputerLicensing | Should -BeFalse
@@ -213,6 +214,21 @@ Describe 'An older preference file loads unchanged' {
         @($p.SSMSInstallOptions.Workloads).Count | Should -Be 0
         $p.AdobeReaderInstallOptions.AcceptEula | Should -BeFalse
         $p.BeyondCompareOptions.DisableRemoteProfiles | Should -BeFalse
+    }
+
+    It 'loads valid Intune.Cloud values and falls back to Commercial for invalid ones' -ForEach @(
+        @{ Stored = 'Commercial'; Expected = 'Commercial' }
+        @{ Stored = 'USGov';      Expected = 'USGov' }
+        @{ Stored = 'USGovDoD';   Expected = 'USGovDoD' }
+        @{ Stored = 'usgov';      Expected = 'USGov' }
+        @{ Stored = 'USGOVDOD';   Expected = 'USGovDoD' }
+        @{ Stored = 'Mars';       Expected = 'Commercial' }
+        @{ Stored = '';           Expected = 'Commercial' }
+    ) {
+        $edited = $script:Older | ConvertFrom-Json
+        $edited | Add-Member -NotePropertyName Intune -NotePropertyValue ([pscustomobject]@{ Cloud = $Stored }) -Force
+        $edited | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $script:PrefPath -Encoding UTF8
+        (Read-Preferences).Intune.Cloud | Should -BeExactly $Expected
     }
 
     It 'keeps a server\instance,port value in the old SQL server field as written' {
