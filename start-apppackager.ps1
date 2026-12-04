@@ -3629,8 +3629,9 @@ function Get-IntunePublishConfigForContext {
         $i = $Prefs.Intune
         if (-not $i) { return $null }
         $target = if ($Target) { $Target } else { [string]$i.DeploymentTarget }
-        if (Test-DeploymentTargetPublishesToWsus -DeploymentTarget $target) { return $null }
-        if (-not (Test-DeploymentTargetPublishesToIntune -DeploymentTarget $target) -and -not [bool]$i.PublishToIntune) { return $null }
+        # A target that names Intune gets the settings, with or without WSUS. A WSUS target without Intune never does.
+        if (-not (Test-DeploymentTargetPublishesToIntune -DeploymentTarget $target) -and
+            ((Test-DeploymentTargetPublishesToWsus -DeploymentTarget $target) -or -not [bool]$i.PublishToIntune)) { return $null }
         if ([string]::IsNullOrWhiteSpace([string]$i.TenantId) -or
             [string]::IsNullOrWhiteSpace([string]$i.ClientId) -or
             [string]::IsNullOrWhiteSpace([string]$i.ClientSecretProtected)) { return $null }
@@ -17635,7 +17636,8 @@ function Invoke-WorkbenchRun {
         if ($Rows.Count -eq 0) { return }
     }
     if ($Operation -eq 'Package') {
-        if ($Target -eq 'IntuneOnly' -and -not (Get-IntunePublishConfigForContext -Target $Target)) {
+        $destination = if ($Target) { $Target } else { [string]$script:Prefs.Intune.DeploymentTarget }
+        if ((Test-DeploymentTargetPublishesToIntune -DeploymentTarget $destination) -and -not (Get-IntunePublishConfigForContext -Target $destination)) {
             Add-LogLine -Message "Publish requires Intune credentials. Set Tenant ID, Client ID and Client secret in Options, Connections, Intune."
             return
         }

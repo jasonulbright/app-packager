@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Publish to Intune when the target also names WSUS, from grid and Workbench.
+
 ## [2026.12.04.0175] - 2026-12-04
 
 ### Changed
