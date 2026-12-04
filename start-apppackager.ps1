@@ -2445,7 +2445,7 @@ function Invoke-PackagerIntuneWinPostStep {
         $note.LocalPath = [string]$pkg.IntuneWinPath
 
         $networkContentPath = if ($SkipNetworkCopy) { '' } else { Get-PackagerLoggedPath -Text $Result.StdOut -Label 'Network content path' }
-        if (-not $SkipNetworkCopy -and [string]::IsNullOrWhiteSpace($networkContentPath) -and $info.VendorFolder -and $info.AppFolder) {
+        if (-not $SkipNetworkCopy -and [string]::IsNullOrWhiteSpace($networkContentPath) -and -not [string]::IsNullOrWhiteSpace($FileServerPath) -and $info.VendorFolder -and $info.AppFolder) {
             if ($ContentLayout -eq 'Flat') {
                 $networkContentPath = Join-Path (Join-Path $FileServerPath 'Applications') ('{0}-{1}-{2}' -f $info.VendorFolder, $info.AppFolder, $version)
             }
@@ -3047,7 +3047,7 @@ function Invoke-PackagerPackage {
     # by this point. A WSUS-only run has no network content to place it beside.
     $publishesToIntune = Test-DeploymentTargetPublishesToIntune -DeploymentTarget $DeploymentTarget
     if ((($CreateIntuneWin -and -not $skipsSite) -or $publishesToIntune) -and $result.ExitCode -eq 0) {
-        $intuneNote = Invoke-PackagerIntuneWinPostStep -Result $result -PackagerPath $PackagerPath -FileServerPath $FileServerPath -DownloadRoot $DownloadRoot -ToolPath $IntuneWinToolPath -ContentLayout $ContentLayout -SkipNetworkCopy:$intuneOnly
+        $intuneNote = Invoke-PackagerIntuneWinPostStep -Result $result -PackagerPath $PackagerPath -FileServerPath $FileServerPath -DownloadRoot $DownloadRoot -ToolPath $IntuneWinToolPath -ContentLayout $ContentLayout -SkipNetworkCopy:$skipsSite
         if ($publishesToIntune -and -not $IntunePublishConfig -and $intuneNote.Ok) {
             $result | Add-Member -NotePropertyName IntunePublish -NotePropertyValue ([pscustomobject]@{ Ok = $false; Message = 'Intune credentials not configured; set Tenant ID, Client ID and Client secret in Options, Connections, Intune.' }) -Force
         }
