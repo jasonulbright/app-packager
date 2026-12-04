@@ -50,7 +50,7 @@ Every key of `AppPackager.preferences.json`, `Packagers\citrix-workspace-switche
 | `Installation.EnableSSON` (Citrix Workspace App) | It follows **Single sign-on** in Options, Applications, Citrix Workspace App, Installation. |
 | `DetectedTools` | The tool detects the console, 7-Zip and the Content Prep Tool at start. The Tools section shows them read-only. |
 
-The keys `DiscoverySqlInstance`, `DiscoverySqlPort`, `M365Options`, `M365CustomConfig`, `BeyondCompareOptions` and the new keys of `SSMSInstallOptions` and `AdobeReaderInstallOptions` are optional. A file without them loads with their defaults, and every other key keeps its name and its meaning. A name `server\instance,port` in `DiscoverySqlServer` still works, and Options shows it split.
+The keys `Intune.Cloud` (`Commercial`, `USGov` or `USGovDoD`; default `Commercial`), `DiscoverySqlInstance`, `DiscoverySqlPort`, `M365Options`, `M365CustomConfig`, `BeyondCompareOptions` and the new keys of `SSMSInstallOptions` and `AdobeReaderInstallOptions` are optional. A file without them loads with their defaults, and every other key keeps its name and its meaning. A name `server\instance,port` in `DiscoverySqlServer` still works, and Options shows it split.
 
 The environment variables `GITHUB_TOKEN`, `GH_TOKEN` and `NVD_API_KEY` supply tokens without a file.
 

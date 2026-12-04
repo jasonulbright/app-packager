@@ -61,7 +61,12 @@ The version rule Exact writes `IsEquals` to the version clause only when a value
 
 ```powershell
 .\Convert-CMApplicationToIntune.ps1 -ApplicationName 'Contoso Viewer' -SiteCode MCM -OutputRoot D:\Converted
+
+# Publish to GCC High using the saved Intune settings (or pass -Cloud USGov / USGovDoD explicitly)
+.\Convert-CMApplicationToIntune.ps1 -ApplicationName 'Contoso Viewer' -SiteCode MCM -OutputRoot D:\Converted -Publish -UseSavedSettings -Cloud USGov
 ```
+
+`-Cloud` accepts `Commercial` (default), `USGov` (GCC High) or `USGovDoD` (DoD). With `-UseSavedSettings` and no explicit `-Cloud`, the script uses `Intune.Cloud` from `AppPackager.preferences.json`.
 
 This guide did not run these commands. It ran the same actions through the window.
 

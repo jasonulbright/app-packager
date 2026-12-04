@@ -20,7 +20,7 @@ Use it to open the firewall for the tool, or to check the traffic.
 | Check CVEs | One NVD read for each product of the checked applications (`services.nvd.nist.gov`; one call for each 2000 records, kept for six hours), EPSS from `api.first.org`, the CISA KEV catalog once a day (`www.cisa.gov`), and Shodan CVEDB (`cvedb.shodan.io`) when NVD fails. Open the firewall for all four names. | Check CVEs, CVE Report. |
 | Check ConfigMgr, Publish to ConfigMgr | The console module to the SMS Provider, the file share. | Those actions. |
 | Discover Unmanaged Software | One SQL connection to the site database, with Windows authentication and read-only intent. | Discover. |
-| Publish to Intune, Convert with publishing | Microsoft Graph v1.0 and Azure Storage. `IntuneWinAppUtil.exe` is downloaded once from the Microsoft GitHub repository and its signature is checked. | Those actions. |
+| Publish to Intune, Convert with publishing | Entra ID and Microsoft Graph for the selected **Cloud**: Commercial (`login.microsoftonline.com`, `graph.microsoft.com`), GCC High (`login.microsoftonline.us`, `graph.microsoft.us`), or DoD (`login.microsoftonline.us`, `dod-graph.microsoft.us`), plus the cloud-specific Azure Storage SAS upload URI returned by Graph. `IntuneWinAppUtil.exe` is downloaded once from the Microsoft GitHub repository and its signature is checked. | Those actions. |
 | Publish to WSUS | The WSUS API port of the server. | Publish to WSUS, WSUS Updates. |
 
 Editing a profile in the Application Workbench sends nothing. The Stage and Publish buttons of the Workbench make the same calls as the main window.

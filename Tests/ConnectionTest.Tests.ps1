@@ -18,7 +18,7 @@ BeforeAll {
         'Get-OptionsLiveText'           = { param($Context, $FieldId) "$($Context.Mark):$FieldId" }
         'Get-OptionsLiveSecret'         = { param($Context, $FieldId) "$($Context.Mark):$FieldId" }
         'Test-OptionsConfigMgrConnection' = { param($SiteCode, $Provider, $SqlServer, $SqlInstance, $SqlPort, $Database) "configmgr $SiteCode" }
-        'Test-OptionsIntuneConnection'  = { param($TenantId, $ClientId, $ClientSecret) "intune $TenantId $ClientSecret" }
+        'Test-OptionsIntuneConnection'  = { param($TenantId, $ClientId, $ClientSecret, $Cloud) "intune $TenantId $ClientSecret $Cloud" }
         'Get-OptionsWsusSetting'        = { param($Context) [pscustomobject]@{ ServerName = "$($Context.Mark):wsus" } }
         'Get-WsusServerStatus'          = { param($Settings) $Settings.ServerName }
         'Format-OptionsWsusStatus'      = { param($Status) [pscustomobject]@{ Connection = "wsus $Status" } }
@@ -63,7 +63,7 @@ Describe 'Test Connection buttons' {
     It 'passes the values of the window to the <Id> test' -ForEach @(
         @{ Id = 'test.configmgr'; Expected = 'configmgr live:cm.siteCode' }
         @{ Id = 'test.wsus'; Expected = 'wsus live:wsus' }
-        @{ Id = 'test.intune'; Expected = 'intune live:int.tenant live:int.secret' }
+        @{ Id = 'test.intune'; Expected = 'intune live:int.tenant live:int.secret live:int.cloud' }
     ) {
         $result = Invoke-TestClick -Id $Id
         $result.Text | Should -BeExactly $Expected
@@ -78,6 +78,32 @@ Describe 'Test Connection buttons' {
             $result.Enabled | Should -BeTrue
         }
         finally { Set-Item -Path function:global:Test-OptionsConfigMgrConnection -Value $script:Stubs['Test-OptionsConfigMgrConnection'] }
+    }
+}
+
+Describe 'Test-OptionsIntuneConnection cloud routing' {
+    BeforeAll {
+        $t = $null; $e = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:AppScript, [ref]$t, [ref]$e)
+        $fn = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Test-OptionsIntuneConnection' }, $false)
+        if (-not $fn) { throw 'function Test-OptionsIntuneConnection not found' }
+        $script:RealIntuneTest = [scriptblock]::Create($fn.Extent.Text.Replace('function Test-OptionsIntuneConnection', 'function Invoke-RealOptionsIntuneTest'))
+        . $script:RealIntuneTest
+    }
+
+    It 'passes <Expected> to Get-MsGraphToken for Cloud=<CloudValue>' -ForEach @(
+        @{ CloudValue = 'USGov';      Expected = 'USGov' }
+        @{ CloudValue = 'usgov';      Expected = 'USGov' }
+        @{ CloudValue = 'USGovDoD';   Expected = 'USGovDoD' }
+        @{ CloudValue = 'Commercial'; Expected = 'Commercial' }
+        @{ CloudValue = '';           Expected = 'Commercial' }
+        @{ CloudValue = 'Unknown';    Expected = 'Commercial' }
+    ) {
+        $global:connTestCloud = $null
+        function Get-MsGraphToken { param($TenantId, $ClientId, $ClientSecret, $Cloud) $global:connTestCloud = $Cloud; 'tok' }
+        $msg = Invoke-RealOptionsIntuneTest -TenantId 't' -ClientId 'c' -ClientSecret 's' -Cloud $CloudValue
+        $msg | Should -Match 'issued a Microsoft Graph token'
+        $global:connTestCloud | Should -BeExactly $Expected
     }
 }
 

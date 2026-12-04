@@ -42,7 +42,7 @@ This guide ran **Preview** for one application of the lab site. It did not run *
 | Native detection rules only | Refuses a deployment type that needs a detection script. |
 | Convert deployment types with requirements Intune cannot check | Converts them and names each gap in the report. |
 | Build the .intunewin files | Builds the packages. |
-| Publish the apps to Intune | Publishes through Microsoft Graph. |
+| Publish the apps to Intune | Publishes through Microsoft Graph using the **Cloud** setting saved in Options (or `-Cloud` on the command line). |
 
 The output folder holds one folder for each deployment type with `Content`, `stage-manifest.json` and `Package\*.intunewin`, and the files `conversion-report.txt` and `relationships.json`.
 

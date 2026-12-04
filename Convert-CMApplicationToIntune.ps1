@@ -51,8 +51,12 @@
     -UseSavedSettings.
 
 .PARAMETER UseSavedSettings
-    Uses the tenant ID, the client ID and the client secret from the Intune
-    settings that App Packager saved in AppPackager.preferences.json.
+    Uses the tenant ID, the client ID, the client secret and the cloud setting
+    from the Intune settings that App Packager saved in AppPackager.preferences.json.
+
+.PARAMETER Cloud
+    The Microsoft cloud environment for Entra authentication and Microsoft Graph:
+    Commercial (default), USGov (GCC High) or USGovDoD (DoD).
 
 .EXAMPLE
     .\Convert-CMApplicationToIntune.ps1 -ApplicationName 'Contoso Viewer' -SiteCode MCM -OutputRoot D:\Converted
@@ -75,6 +79,7 @@ param(
     [string]$TenantId = '',
     [string]$ClientId = '',
     [System.Security.SecureString]$ClientSecret,
+    [ValidateSet('Commercial', 'USGov', 'USGovDoD')][string]$Cloud = 'Commercial',
     [string]$ToolPath = ''
 )
 
@@ -93,6 +98,9 @@ if ($Publish -and $UseSavedSettings) {
     $TenantId = [string]$intune.TenantId
     $ClientId = [string]$intune.ClientId
     $ClientSecret = ConvertTo-SecureString -String ([string]$intune.ClientSecretProtected)
+    if (-not $PSBoundParameters.ContainsKey('Cloud') -and $intune.PSObject.Properties['Cloud']) {
+        $Cloud = switch ([string]$intune.Cloud) { 'USGov' { 'USGov' } 'USGovDoD' { 'USGovDoD' } default { 'Commercial' } }
+    }
 }
 
 $plain = ''
@@ -111,6 +119,7 @@ $params = @{
     TenantId        = $TenantId
     ClientId        = $ClientId
     ClientSecret    = $plain
+    Cloud           = $Cloud
 }
 if ($NativeDetectionOnly) { $params['NativeDetectionOnly'] = $true }
 if ($AllowUntranslatedRequirements) { $params['AllowUntranslatedRequirements'] = $true }

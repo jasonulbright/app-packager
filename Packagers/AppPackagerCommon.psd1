@@ -227,6 +227,7 @@
         'Get-IntuneWinEncryptionInfo'
         'Export-IntuneWinPayload'
         'Get-MsGraphToken'
+        'Get-IntuneCloudEndpoints'
         'Invoke-GraphJson'
         'Invoke-AzureBlobUpload'
         'ConvertTo-IntuneWin32Rules'
