@@ -5,6 +5,7 @@
 ### Fixed
 
 - Publish to Intune when the target also names WSUS, from grid and Workbench.
+- Connect to ConfigMgr when the console saved one site twice.
 
 ## [2026.12.04.0175] - 2026-12-04
 

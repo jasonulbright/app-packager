@@ -2641,7 +2641,9 @@ function Get-MecmCurrentVersionByCMName {
             if ($env:SMS_ADMIN_UI_PATH) {
                 $cmModule = Join-Path (Split-Path $env:SMS_ADMIN_UI_PATH) "ConfigurationManager.psd1"
                 if (Test-Path -LiteralPath $cmModule) {
-                    Import-Module $cmModule -Force -ErrorAction Stop
+                    # The module reports a site that the console's recent list holds twice as a drive that exists
+                    # already. That does not stop the import; the cmdlet check below decides.
+                    Import-Module $cmModule -Force -ErrorAction SilentlyContinue
                 }
             }
         } catch { <# Importing the ConfigMgr module is optional; the code throws later if the cmdlets are missing. #> $null = $_ }
