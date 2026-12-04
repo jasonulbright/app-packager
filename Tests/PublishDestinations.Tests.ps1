@@ -41,7 +41,7 @@ BeforeAll {
     function Test-PackagerSupportsFileServerPath { param($PackagerPath) $true }
     function Invoke-ProcessWithStreaming { param($StartInfo, $OutLog, $ErrLog, $StructuredLog, $LogTextBox) [pscustomobject]@{ ExitCode = 0; StdOut = 'ok' } }
     function Assert-PackagerPackageIntegrity { param([Parameter(ValueFromRemainingArguments)]$Rest) }
-    function Invoke-PackagerIntuneWinPostStep { param([Parameter(ValueFromRemainingArguments)]$Rest) [pscustomobject]@{ Ok = $true; Message = 'built' } }
+    function Invoke-PackagerIntuneWinPostStep { param([switch]$SkipNetworkCopy, [Parameter(ValueFromRemainingArguments)]$Rest) [pscustomobject]@{ Ok = $true; Message = 'built' } }
     function Invoke-PackagerIntunePublish { param([Parameter(ValueFromRemainingArguments)]$Rest) [pscustomobject]@{ Ok = $true } }
     function Invoke-PackagerWsusPostStep { param([Parameter(ValueFromRemainingArguments)]$Rest) [pscustomobject]@{ Ok = $true; Refused = $false; Warnings = @() } }
     function Get-MecmCurrentVersionByCMName { param([Parameter(ValueFromRemainingArguments)]$Rest) [pscustomobject]@{ Found = $false } }
@@ -50,7 +50,8 @@ BeforeAll {
 
 Describe 'A package run reaches exactly the destinations of its target' {
     BeforeEach {
-        Mock Invoke-PackagerIntuneWinPostStep { [pscustomobject]@{ Ok = $true; Message = 'built' } }
+        $script:SeenSkipNetworkCopy = $null
+        Mock Invoke-PackagerIntuneWinPostStep { $script:SeenSkipNetworkCopy = [bool]$SkipNetworkCopy; [pscustomobject]@{ Ok = $true; Message = 'built' } }
         Mock Invoke-PackagerIntunePublish { [pscustomobject]@{ Ok = $true } }
         Mock Invoke-PackagerWsusPostStep { [pscustomobject]@{ Ok = $true; Refused = $false; Warnings = @() } }
         Mock Assert-PackagerPackageIntegrity { }
@@ -76,7 +77,10 @@ Describe 'A package run reaches exactly the destinations of its target' {
         # Intune: the Graph publish. WSUS: the WSUS publish.
         Should -Invoke Invoke-PackagerIntunePublish -Times ([int]$Intune) -Exactly
         Should -Invoke Invoke-PackagerWsusPostStep -Times ([int]$Wsus) -Exactly
-        if ($Intune) { $result.IntunePublish.Ok | Should -BeTrue } else { $result.PSObject.Properties['IntunePublish'] | Should -BeNullOrEmpty }
+        if ($Intune) {
+            $script:SeenSkipNetworkCopy | Should -Be (-not $Cm)
+            $result.IntunePublish.Ok | Should -BeTrue
+        } else { $result.PSObject.Properties['IntunePublish'] | Should -BeNullOrEmpty }
         if ($Wsus) { $result.WsusPublish.Ok | Should -BeTrue } else { $result.PSObject.Properties['WsusPublish'] | Should -BeNullOrEmpty }
     }
 
