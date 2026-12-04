@@ -6321,4 +6321,3 @@ Describe 'Get-IntuneCloudEndpoints and Graph cloud routing' {
         @($global:overrideUris | Where-Object { $_ -notlike 'https://custom.example/v1.0/*' }) | Should -BeNullOrEmpty
     }
 }
-

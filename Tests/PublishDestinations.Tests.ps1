@@ -259,4 +259,3 @@ Describe 'Intune publish cloud forwarding' {
         $global:pubCloudSeen['Supersedence'] | Should -BeExactly 'USGov'
     }
 }
-

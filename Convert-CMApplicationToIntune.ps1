@@ -99,6 +99,9 @@ if ($Publish -and $UseSavedSettings) {
     $ClientId = [string]$intune.ClientId
     $ClientSecret = ConvertTo-SecureString -String ([string]$intune.ClientSecretProtected)
     if (-not $PSBoundParameters.ContainsKey('Cloud') -and $intune.PSObject.Properties['Cloud']) {
+        if (-not [string]::IsNullOrWhiteSpace([string]$intune.Cloud) -and [string]$intune.Cloud -notin @('Commercial', 'USGov', 'USGovDoD')) {
+            Write-Warning ("The cloud '{0}' in the saved settings is not valid. The tool uses Commercial. Use one of: Commercial, USGov, USGovDoD." -f [string]$intune.Cloud)
+        }
         $Cloud = switch ([string]$intune.Cloud) { 'USGov' { 'USGov' } 'USGovDoD' { 'USGovDoD' } default { 'Commercial' } }
     }
 }

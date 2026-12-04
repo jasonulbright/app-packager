@@ -792,6 +792,9 @@ function Read-Preferences {
                 }
                 $defaults.Intune.DeploymentTarget = ConvertTo-DeploymentTargetFromDestinations -Destinations $defaults.AppFlow.DefaultDestinations
             }
+            if (-not [string]::IsNullOrWhiteSpace([string]$data.Intune.Cloud) -and [string]$data.Intune.Cloud -notin @('Commercial', 'USGov', 'USGovDoD')) {
+                Write-Warning ("The cloud '{0}' in the preferences file is not valid. The tool uses Commercial. Use one of: Commercial, USGov, USGovDoD." -f [string]$data.Intune.Cloud)
+            }
             $defaults.Intune.Cloud = switch ([string]$data.Intune.Cloud) { 'USGov' { 'USGov' } 'USGovDoD' { 'USGovDoD' } default { 'Commercial' } }
             if ($null -ne $data.Intune.TenantId)              { $defaults.Intune.TenantId              = [string]$data.Intune.TenantId }
             if ($null -ne $data.Intune.ClientId)              { $defaults.Intune.ClientId              = [string]$data.Intune.ClientId }
