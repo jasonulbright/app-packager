@@ -20,6 +20,7 @@
         'Select-MecmApplicationMatch'
         'Test-MecmTitleStartsWith'
         'Find-MecmApplicationByName'
+        'Get-VersionOrderKey'
     )
     CmdletsToExport   = @()
     VariablesToExport = @()

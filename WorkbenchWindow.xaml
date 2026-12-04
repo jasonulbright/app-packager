@@ -744,7 +744,7 @@
                               RowHeaderWidth="0" BorderThickness="1" BorderBrush="{DynamicResource MahApps.Brushes.Gray8}" FontSize="11">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="Build ID" Width="180" Binding="{Binding BuildId}"/>
-                            <DataGridTextColumn Header="Version" Width="110" Binding="{Binding Version}"/>
+                            <DataGridTextColumn Header="Version" Width="110" Binding="{Binding Version}" SortMemberPath="VersionOrder"/>
                             <DataGridTextColumn Header="Revision" Width="70" Binding="{Binding Revision}"/>
                             <DataGridTextColumn Header="Result" Width="*" Binding="{Binding Result}"/>
                         </DataGrid.Columns>

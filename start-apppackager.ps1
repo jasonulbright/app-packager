@@ -2641,7 +2641,9 @@ function Get-MecmCurrentVersionByCMName {
             if ($env:SMS_ADMIN_UI_PATH) {
                 $cmModule = Join-Path (Split-Path $env:SMS_ADMIN_UI_PATH) "ConfigurationManager.psd1"
                 if (Test-Path -LiteralPath $cmModule) {
-                    Import-Module $cmModule -Force -ErrorAction Stop
+                    # The module reports a site that the console's recent list holds twice as a drive that exists
+                    # already. That does not stop the import; the cmdlet check below decides.
+                    Import-Module $cmModule -Force -ErrorAction SilentlyContinue
                 }
             }
         } catch { <# Importing the ConfigMgr module is optional; the code throws later if the cmdlets are missing. #> $null = $_ }
@@ -3629,8 +3631,9 @@ function Get-IntunePublishConfigForContext {
         $i = $Prefs.Intune
         if (-not $i) { return $null }
         $target = if ($Target) { $Target } else { [string]$i.DeploymentTarget }
-        if (Test-DeploymentTargetPublishesToWsus -DeploymentTarget $target) { return $null }
-        if (-not (Test-DeploymentTargetPublishesToIntune -DeploymentTarget $target) -and -not [bool]$i.PublishToIntune) { return $null }
+        # A target that names Intune gets the settings, with or without WSUS. A WSUS target without Intune never does.
+        if (-not (Test-DeploymentTargetPublishesToIntune -DeploymentTarget $target) -and
+            ((Test-DeploymentTargetPublishesToWsus -DeploymentTarget $target) -or -not [bool]$i.PublishToIntune)) { return $null }
         if ([string]::IsNullOrWhiteSpace([string]$i.TenantId) -or
             [string]::IsNullOrWhiteSpace([string]$i.ClientId) -or
             [string]::IsNullOrWhiteSpace([string]$i.ClientSecretProtected)) { return $null }
@@ -6097,6 +6100,15 @@ $dataGrid.Add_LoadingRow({
         }.GetNewClosure()
         [void]$dataGrid.Dispatcher.BeginInvoke([System.Windows.Threading.DispatcherPriority]::Background, [Action]$show)
     })
+
+function Add-VersionSortProperty {
+    # A version column sorts by <name>Order: the order key of the version text the row holds at that time.
+    param([Parameter(Mandatory)]$Row, [Parameter(Mandatory)][string[]]$Name)
+    foreach ($n in $Name) {
+        $getter = [scriptblock]::Create(('Get-VersionOrderKey -Version ([string]$this.{0})' -f $n))
+        $Row.PSObject.Properties.Add((New-Object System.Management.Automation.PSScriptProperty(($n + 'Order'), $getter)))
+    }
+}
 
 function Get-GridRowSignature {
     # One string that changes when a value that a grid column shows changes in this row.
@@ -11331,6 +11343,7 @@ function Invoke-RefreshGrid {
                 CvePair        = $(if ($cve.Checked) { ConvertTo-CvePairKey -Current $cmStored -Latest $latestStored } else { '' })
                 AdvisoryUrl    = $advisory
             }
+            Add-VersionSortProperty -Row $row -Name 'CurrentVersion', 'LatestVersion'
             $script:GridSessionRows[[string]$m.Script] = $row
         }
 
@@ -14685,7 +14698,7 @@ function ConvertTo-CveDialogRows {
         $links = @()
         foreach ($k in $c.Links.Keys) { $links += [pscustomobject]@{ Name = [string]$k; Url = [string]$c.Links[$k] } }
         if ($c.References.Count -gt 0 -and [string]$c.References[0] -match '^https://') { $links += [pscustomobject]@{ Name = 'Reference'; Url = [string]$c.References[0] } }
-        $rows.Add([pscustomobject]@{
+        $row = [pscustomobject]@{
             Id        = [string]$c.Id
             Status    = $(if ([string]$c.Status -eq 'Unversioned') { 'No version' } else { [string]$c.Status })
             Cvss      = (ConvertTo-VulnerabilityCvssText -Score $c.Score -Severity $c.Severity)
@@ -14696,7 +14709,9 @@ function ConvertTo-CveDialogRows {
             Modified  = (ConvertTo-VulnerabilityDayText -Value ([string]$c.LastModified))
             Summary   = [string]$c.Summary
             Links     = $links
-        })
+        }
+        Add-VersionSortProperty -Row $row -Name 'FixedIn'
+        $rows.Add($row)
     }
     return ,$rows
 }
@@ -14765,7 +14780,7 @@ function Show-CveDetailDialog {
                 <DataGridTextColumn MinWidth="72" Header="CVSS" Binding="{Binding Cvss}" Width="110"/>
                 <DataGridTextColumn MinWidth="70" Header="EPSS" Binding="{Binding Epss}" Width="70"/>
                 <DataGridTextColumn MinWidth="65" Header="KEV" Binding="{Binding Kev}" Width="65"/>
-                <DataGridTextColumn MinWidth="94" Header="Fixed In" Binding="{Binding FixedIn}" Width="110"/>
+                <DataGridTextColumn MinWidth="94" Header="Fixed In" Binding="{Binding FixedIn}" SortMemberPath="FixedInOrder" Width="110"/>
                 <DataGridTextColumn MinWidth="111" Header="Published" Binding="{Binding Published}" Width="111"/>
                 <DataGridTextColumn MinWidth="104" Header="Modified" Binding="{Binding Modified}" Width="104"/>
                 <DataGridTextColumn x:Name="colSummary" Header="Summary" Binding="{Binding Summary}" Width="*" MinWidth="260"/>
@@ -15086,7 +15101,7 @@ function Show-OneClickPlanDialog {
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
                 <DataGridTextColumn Header="Application" Binding="{Binding Application}" Width="*" MinWidth="160" IsReadOnly="True"/>
-                <DataGridTextColumn MinWidth="96" Header="Version" Binding="{Binding Version}" Width="96" IsReadOnly="True"/>
+                <DataGridTextColumn MinWidth="96" Header="Version" Binding="{Binding Version}" SortMemberPath="VersionOrder" Width="96" IsReadOnly="True"/>
                 <DataGridTemplateColumn MinWidth="119" x:Name="colMecm" Header="ConfigMgr" Width="119">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
@@ -15223,14 +15238,16 @@ function Show-OneClickPlanDialog {
                 if (-not $r.IncludeTouched) { $r.Include = [bool]$p.Include }
             }
             else {
-                $planRows.Add([pscustomobject]@{
+                $planRow = [pscustomobject]@{
                     Packager = $p.Packager; Application = $p.Application; Version = $p.Version
                     ConfigMgr = [bool]$p.ConfigMgr; WSUS = [bool]$p.WSUS; Intune = [bool]$p.Intune
                     LastPublished = ($last -join ', '); Planned = $p.Planned; Reason = $p.Reason
                     PublishTo = @($p.PublishTo); NotPublishable = @($p.NotPublishable); Include = [bool]$p.Include; IncludeTouched = $false
                     Step = ''; Outcome = ''; ResultConfigMgr = ''; ResultWSUS = ''; ResultIntune = ''; IdConfigMgr = ''; IdWSUS = ''; IdIntune = ''
                     DetailConfigMgr = ''; DetailWSUS = ''; DetailIntune = ''
-                })
+                }
+                Add-VersionSortProperty -Row $planRow -Name 'Version'
+                $planRows.Add($planRow)
             }
         }
         foreach ($p in $plan) { if ($existing.ContainsKey($p.Packager)) { $p.Include = [bool]$existing[$p.Packager].Include } }
@@ -16636,12 +16653,14 @@ function Show-ApplicationWorkbench {
         else {
             foreach ($r in @($records)) {
                 [void]$cboBuild.Items.Add([string]$r.BuildId)
-                $rows.Add([pscustomobject]@{
+                $buildRow = [pscustomobject]@{
                     BuildId  = [string]$r.BuildId
                     Version  = [string]$r.SoftwareVersion
                     Revision = [string]$r.ProfileRevision
                     Result   = (Get-WorkbenchBuildResultText -Record $r)
-                })
+                }
+                Add-VersionSortProperty -Row $buildRow -Name 'Version'
+                $rows.Add($buildRow)
             }
             $cboBuild.SelectedIndex = 0
         }
@@ -17635,7 +17654,8 @@ function Invoke-WorkbenchRun {
         if ($Rows.Count -eq 0) { return }
     }
     if ($Operation -eq 'Package') {
-        if ($Target -eq 'IntuneOnly' -and -not (Get-IntunePublishConfigForContext -Target $Target)) {
+        $destination = if ($Target) { $Target } else { [string]$script:Prefs.Intune.DeploymentTarget }
+        if ((Test-DeploymentTargetPublishesToIntune -DeploymentTarget $destination) -and -not (Get-IntunePublishConfigForContext -Target $destination)) {
             Add-LogLine -Message "Publish requires Intune credentials. Set Tenant ID, Client ID and Client secret in Options, Connections, Intune."
             return
         }

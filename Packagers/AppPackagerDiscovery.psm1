@@ -800,23 +800,63 @@ function Get-MecmTitleExtraWordCount {
     return $extra
 }
 
+function Get-NaturalOrderKey {
+    # Each run of digits padded to one width, so that text order reads "3.15" after "3.7".
+    param([AllowNull()][AllowEmptyString()][string]$Text)
+    $plain = ([string]$Text).ToLowerInvariant() -replace '[^0-9a-z]+', ' '
+    return [regex]::Replace($plain, '\d+', [System.Text.RegularExpressions.MatchEvaluator] { param($m) $m.Value.TrimStart('0').PadLeft(20, '0') })
+}
+
+function Get-VersionOrderKey {
+    <#
+    .SYNOPSIS
+        A text whose text order is the version order: the sort key of a version column and of a version pick.
+    .DESCRIPTION
+        The first four numbers of the version count, each of any size, and a missing number counts as zero ("3.7.4" is before
+        "3.15.2-x64"). At the same numbers a pre-release ("1.2.3-beta") is first; an architecture suffix is no pre-release.
+        The whole text then decides. A text that starts with no number is before every version. -NumbersOnly leaves out the
+        whole text, so that two forms of one version have the same key.
+    #>
+    param([AllowNull()][AllowEmptyString()][string]$Version, [switch]$NumbersOnly)
+    $text = ([string]$Version).Trim()
+    $match = [regex]::Match($text, '^[vV]?(\d+(?:\.\d+)*)')
+    $key = '0'
+    if ($match.Success) {
+        $parts = @($match.Groups[1].Value.Split('.'))
+        $numbers = foreach ($i in 0..3) { $(if ($i -lt $parts.Count) { $parts[$i].TrimStart('0') } else { '' }).PadLeft(20, '0') }
+        $release = $(if ($text -match '-(?!(x64|x86|amd64|arm64|bit)(?![A-Za-z]))[A-Za-z]') { '0' } else { '1' })
+        $key = '1' + ($numbers -join '') + $release
+    }
+    if ($NumbersOnly) { return $key }
+    return ($key + ' ' + (Get-NaturalOrderKey -Text $text))
+}
+
 function Select-MecmApplicationMatch {
     <#
     .SYNOPSIS
         Picks one application from the applications that match a CMName.
     .DESCRIPTION
-        The title that equals CMName wins. Otherwise the title with the fewest words after CMName that are not release details wins
-        ("PowerShell 7-x64" before "PowerShell 7 (Devolutions)"), then the newest version. The caller logs the other matches.
+        The title with the fewest words after CMName that are not release details wins ("PowerShell 7-x64" before
+        "PowerShell 7 (Devolutions)"), then the newest version and release, read by number; at the same release the title that equals CMName.
+        The caller logs the other matches.
     #>
     param([Parameter(Mandatory)][object[]]$Apps, [Parameter(Mandatory)][string]$CMName)
-    $exact = @($Apps | Where-Object { (Get-MecmAppTitle -App $_) -eq $CMName })
-    if ($exact.Count -gt 0) { return $exact[0] }
     $scored = foreach ($a in $Apps) {
         $title = Get-MecmAppTitle -App $a
-        $ver = try { [version]([string]$a.SoftwareVersion -replace '^(\d+)$', '$1.0') } catch { [version]'0.0' }
-        [pscustomobject]@{ App = $a; Title = $title; Extra = (Get-MecmTitleExtraWordCount -CMName $CMName -Title $title); Ver = $ver }
+        $exact = $title -eq $CMName
+        [pscustomobject]@{
+            App = $a; Exact = [int]$exact
+            Extra = $(if ($exact) { 0 } else { Get-MecmTitleExtraWordCount -CMName $CMName -Title $title })
+            Version = (Get-VersionOrderKey -Version ([string]$a.SoftwareVersion) -NumbersOnly)
+            # The release details without the architecture label: "2024.10-10" is newer than "2024.10-9", "3.15.2-x64" is "3.15.2".
+            ReleaseText = (Get-NaturalOrderKey -Text (([string]$a.SoftwareVersion).Trim() -replace '(?i)[-_ ]\(?(x86_64|x64|x86|amd64|arm64|64-bit|32-bit)\)?(?![A-Za-z0-9])', ''))
+            VersionText = (Get-VersionOrderKey -Version ([string]$a.SoftwareVersion))
+            Title = (Get-NaturalOrderKey -Text $title)
+        }
     }
-    return (@($scored | Sort-Object @{ Expression = 'Extra'; Descending = $false }, @{ Expression = 'Ver'; Descending = $true }, @{ Expression = 'Title'; Descending = $true }) | Select-Object -First 1).App
+    return (@($scored | Sort-Object @{ Expression = 'Extra'; Descending = $false }, @{ Expression = 'Version'; Descending = $true },
+                @{ Expression = 'ReleaseText'; Descending = $true }, @{ Expression = 'Exact'; Descending = $true }, @{ Expression = 'VersionText'; Descending = $true }, @{ Expression = 'Title'; Descending = $true }) |
+            Select-Object -First 1).App
 }
 
 function Test-MecmTitleStartsWith {
@@ -835,19 +875,27 @@ function Find-MecmApplicationByName {
     .SYNOPSIS
         Finds the ConfigMgr applications of one packager, in four tiers; the first tier with a match decides.
     .DESCRIPTION
-        1 name: the title equals CMName. 2 rule: CMName words with release details (Test-MecmApplicationTitle).
+        1 name: the title equals CMName; the titles that add only release details to CMName are matches of this tier too, so
+        that the exact title does not hide a newer application. 2 rule: CMName words with release details (Test-MecmApplicationTitle).
         3 prefix: the title starts with the words of CMName, any words after them ("PuTTY release 0.85 (64-bit)").
         4 arp: the Add/Remove Programs name of the packager (ArpName header, patterns joined by " | ") as a -like pattern
         ("Microsoft Azure PowerShell - *"). Needs the ConfigMgr cmdlets and a site drive.
         Returns the matches and the tier; the tier is empty when nothing matches.
     #>
     param([Parameter(Mandatory)][string]$CMName, [AllowEmptyString()][string]$ArpName = '')
-    $apps = @(Get-CMApplication -Name $CMName -ErrorAction SilentlyContinue)
-    if ($apps.Count -gt 0) { return [pscustomobject]@{ Apps = $apps; Tier = 'name' } }
-    $apps = @(Get-CMApplication -Name (Get-MecmApplicationNamePattern -CMName $CMName) -ErrorAction SilentlyContinue | Where-Object {
+    $named = @(Get-CMApplication -Name $CMName -ErrorAction SilentlyContinue)
+    $titled = @(Get-CMApplication -Name (Get-MecmApplicationNamePattern -CMName $CMName) -ErrorAction SilentlyContinue | Where-Object {
             $title = Get-MecmAppTitle -App $_
             Test-MecmApplicationTitle -CMName $CMName -Title $title
         })
+    if ($named.Count -gt 0) {
+        $newer = @($titled | Where-Object {
+                $title = Get-MecmAppTitle -App $_
+                $title -ne $CMName -and (Get-MecmTitleExtraWordCount -CMName $CMName -Title $title) -eq 0
+            })
+        return [pscustomobject]@{ Apps = @($named + $newer); Tier = 'name' }
+    }
+    $apps = $titled
     if ($apps.Count -gt 0) { return [pscustomobject]@{ Apps = $apps; Tier = 'rule' } }
     $apps = @(Get-CMApplication -Name ($CMName.Trim() + '*') -ErrorAction SilentlyContinue | Where-Object {
             $title = Get-MecmAppTitle -App $_
@@ -871,5 +919,6 @@ function Find-MecmApplicationByName {
 Export-ModuleMember -Function @(
     'Resolve-CMDatabaseTarget', 'Split-CMSqlServerName', 'Join-CMSqlServerName', 'Get-CMInventorySnapshot', 'Find-DiscoveryCandidate', 'Get-DiscoveryStatusText',
     'Test-MecmApplicationTitle', 'Get-MecmApplicationNamePattern',
-    'Get-MecmAppTitle', 'Get-MecmTitleExtraWordCount', 'Select-MecmApplicationMatch', 'Test-MecmTitleStartsWith', 'Find-MecmApplicationByName'
+    'Get-MecmAppTitle', 'Get-MecmTitleExtraWordCount', 'Select-MecmApplicationMatch', 'Test-MecmTitleStartsWith', 'Find-MecmApplicationByName',
+    'Get-VersionOrderKey'
 )

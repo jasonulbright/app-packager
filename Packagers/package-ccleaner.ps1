@@ -230,7 +230,7 @@ exit $proc.ExitCode
 $entry = Get-ChildItem -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue |
     Where-Object { $_.PSChildName -match '^CCleaner( \d+)?$' } |
     ForEach-Object { Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction SilentlyContinue } |
-    Where-Object { $_.UninstallString } | Sort-Object -Property PSChildName -Descending | Select-Object -First 1
+    Where-Object { $_.UninstallString } | Sort-Object -Property { [int]('0' + ($_.PSChildName -replace '\D')) } -Descending | Select-Object -First 1
 if (-not $entry) { exit 0 }
 $cmd = [string]$entry.UninstallString
 if ($cmd -match '^"([^"]+)"\s*(.*)$') { $exe = $matches[1]; $rest = $matches[2].Trim() }

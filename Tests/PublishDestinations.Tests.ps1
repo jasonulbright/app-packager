@@ -263,3 +263,66 @@ Describe 'Intune publish cloud forwarding' {
         $global:pubCloudSeen['Supersedence'] | Should -BeExactly 'USGov'
     }
 }
+
+Describe 'The Intune settings reach every target that names Intune' {
+    BeforeAll {
+        foreach ($name in 'Get-IntunePublishConfigForContext', 'Get-WsusPublishConfigForContext', 'New-WorkbenchPipelineContext', 'Invoke-WorkbenchRun') {
+            $node = $script:Ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $false)
+            if (-not $node) { throw "start-apppackager.ps1 no longer defines $name." }
+            # A function made from text has no script root; the repository folder stands in for it.
+            . ([scriptblock]::Create($node.Extent.Text.Replace('$PSScriptRoot', '$script:RepoRoot')))
+        }
+        function New-IntunePrefs {
+            param([string]$DeploymentTarget = 'ConfigMgr', [bool]$Toggle = $false)
+            [pscustomobject]@{ Intune = [pscustomobject]@{
+                    DeploymentTarget = $DeploymentTarget; PublishToIntune = $Toggle; TenantId = 't'; ClientId = 'c'; ClientSecretProtected = 'enc'
+                    Cloud = 'Commercial'; MinimumWindowsRelease = ''; AcceptedRequirementDrops = @() } }
+        }
+        $script:Names = @(Get-DeploymentPublishTargetNames)
+        $script:IntuneNames = @($script:Names | Where-Object { Test-DeploymentTargetPublishesToIntune -DeploymentTarget $_ })
+    }
+
+    BeforeEach {
+        Mock ConvertTo-SecureString { [System.Net.NetworkCredential]::new('', 'plain-secret').SecurePassword }
+    }
+
+    It 'covers every publish target name' -ForEach @(@{ Listed = @($script:Combinations.Target) }) {
+        @($script:Names | Sort-Object) | Should -Be @($Listed | Sort-Object)
+        $script:IntuneNames | Should -Contain 'IntuneAndWSUS'
+        $script:IntuneNames | Should -Contain 'ConfigMgrAndIntuneAndWSUS'
+    }
+
+    It 'hands out the settings for <Target> only when it names Intune' -ForEach $Combinations {
+        foreach ($toggle in $false, $true) {
+            $cfg = Get-IntunePublishConfigForContext -Prefs (New-IntunePrefs -Toggle $toggle) -Target $Target
+            if ($Intune) { $cfg.ClientSecret | Should -BeExactly 'plain-secret' }
+            elseif ($Wsus -or -not $toggle) { $cfg | Should -BeNullOrEmpty }
+        }
+        $saved = Get-IntunePublishConfigForContext -Prefs (New-IntunePrefs -DeploymentTarget $Target)
+        [bool]$saved | Should -Be $Intune
+    }
+
+    It 'puts the settings of <Target> in a Workbench publish' -ForEach $Combinations {
+        $script:Prefs = New-IntunePrefs
+        $txtComment = [pscustomobject]@{ Text = '' }
+        foreach ($stub in 'Get-RequirementsMapForContext', 'Get-VariantsMapForContext', 'Get-CommandsMapForContext', 'Get-InstallModesMapForContext', 'Get-InstallerTypesMapForContext',
+            'Get-TitleModesMapForContext', 'Get-DefaultTitleModeForContext', 'Get-IntuneWinToolPathForContext', 'Get-SevenZipPathForContext', 'Get-WorkbenchRunPlanForContext',
+            'Get-WorkbenchSigningPolicyJson', 'Get-WorkbenchSigningPolicyDigest') {
+            Set-Item -Path "function:$stub" -Value { param([Parameter(ValueFromRemainingArguments)]$Rest) '' }
+        }
+        $context = New-WorkbenchPipelineContext -Operation Package -Rows @([pscustomobject]@{}) -Target $Target
+        [bool]$context.IntunePublishConfig | Should -Be $Intune
+    }
+
+    It 'stops a Workbench publish to <Target> without saved credentials only when it names Intune' -ForEach $Combinations {
+        $script:Prefs = New-IntunePrefs
+        $script:Prefs.Intune.ClientSecretProtected = ''
+        $script:Ran = $false
+        function Add-LogLine { param($Message) }
+        function Confirm-WsusPublishPrerequisites { param($Target) $true }
+        function New-WorkbenchPipelineContext { param($Operation, $Rows, $BuildId, $Target) @{} }
+        function Invoke-MultiAppPipeline { param($Operation, $Rows, $Context) $script:Ran = $true }
+        Invoke-WorkbenchRun -Operation Package -Rows @([pscustomobject]@{}) -Target $Target
+        $script:Ran | Should -Be (-not $Intune)
+    }
+}

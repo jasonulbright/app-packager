@@ -48,8 +48,11 @@ Describe 'CCleaner packager' {
     }
 
     It 'prefers the entry with the version number in its key name' {
-        $script:Uninstall | Should -Match 'Sort-Object -Property PSChildName -Descending'
-        @('CCleaner', 'CCleaner 7' | Sort-Object -Descending)[0] | Should -Be 'CCleaner 7'
+        $order = "Sort-Object -Property { [int]('0' + (`$_.PSChildName -replace '\D')) } -Descending".Replace('`', '')
+        $script:Uninstall.Contains($order) | Should -BeTrue
+        $key = [scriptblock]::Create("[int]('0' + (`$_.PSChildName -replace '\D'))")
+        $names = 'CCleaner', 'CCleaner 7', 'CCleaner 10' | ForEach-Object { [pscustomobject]@{ PSChildName = $_ } }
+        @($names | Sort-Object -Property $key -Descending).PSChildName | Should -Be 'CCleaner 10', 'CCleaner 7', 'CCleaner'
     }
 
     It 'fails when the registered uninstaller is missing' {

@@ -114,9 +114,9 @@ function Get-LatestAnacondaVersion {
             throw "Could not locate any Windows x86_64 installer entries on the archive index."
         }
 
-        # Archive names sort chronologically as text: YYYY.MM-N.
+        # YYYY.MM-N: the three numbers order the releases; as text "-10" would sort before "-2".
         $version = ($rxMatches | ForEach-Object { $_.Groups['ver'].Value } |
-                    Sort-Object -Unique | Select-Object -Last 1)
+                    Sort-Object -Unique { [version]($_ -replace '-', '.') } | Select-Object -Last 1)
         if ([string]::IsNullOrWhiteSpace($version)) { throw "Version match was empty." }
 
         Write-Log "Latest Anaconda version      : $version" -Quiet:$Quiet
