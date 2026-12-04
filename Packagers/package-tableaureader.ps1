@@ -40,7 +40,7 @@ ArpName: Tableau Reader*
 
 .PARAMETER FileServerPath
     UNC root that contains your Applications folder (example: \\fileserver\sccm$).
-    Content is staged under: <FileServerPath>\Applications\Tableau\Tableau Reader (x64)\<Version>
+    Content is staged under: <FileServerPath>\Applications\Salesforce\Tableau Reader (x64)\<Version>
 
 .PARAMETER DownloadRoot
     Local root folder for staging.
@@ -115,7 +115,7 @@ $ReleasePageUrl     = "https://www.tableau.com/support/releases"
 $DownloadUrlTemplate = "https://downloads.tableau.com/esdalt/{1}/TableauReader-64bit-{0}.exe"
 $FallbackUrlTemplate = "https://downloads.tableau.com/tssoftware/TableauReader-64bit-{0}.exe"
 
-$VendorFolder = "Tableau"
+$VendorFolder = "Salesforce"
 $AppFolder    = "Tableau Reader (x64)"
 
 $BaseDownloadRoot = Join-Path $DownloadRoot "TableauReader"

@@ -40,7 +40,7 @@ ArpName: Tableau Prep*
 
 .PARAMETER FileServerPath
     UNC root that contains your Applications folder (example: \\fileserver\sccm$).
-    Content is staged under: <FileServerPath>\Applications\Tableau\Tableau Prep Builder (x64)\<Version>
+    Content is staged under: <FileServerPath>\Applications\Salesforce\Tableau Prep Builder (x64)\<Version>
 
 .PARAMETER DownloadRoot
     Local root folder for staging.
@@ -115,7 +115,7 @@ $ReleasePageUrl     = "https://www.tableau.com/support/releases/prep"
 $DownloadUrlTemplate = "https://downloads.tableau.com/esdalt/tableau_prep/{1}/TableauPrep-{0}.exe"
 $FallbackUrlTemplate = "https://downloads.tableau.com/tssoftware/TableauPrep-{0}.exe"
 
-$VendorFolder = "Tableau"
+$VendorFolder = "Salesforce"
 $AppFolder    = "Tableau Prep Builder (x64)"
 
 $BaseDownloadRoot = Join-Path $DownloadRoot "TableauPrep"

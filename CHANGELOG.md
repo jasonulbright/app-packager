@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Put the content of the three Tableau applications in the Salesforce share folder.
+
 ## [2026.12.02.0174] - 2026-12-02
 
 ### Added
