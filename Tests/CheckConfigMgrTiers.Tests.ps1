@@ -51,9 +51,37 @@ Describe 'Find-MecmApplicationByName' {
 }
 
 Describe 'Select-MecmApplicationMatch' {
-    It 'prefers the exact title' {
-        $apps = @((New-App 'Audacity - 3.7.9' '3.7.9'), (New-App 'Audacity' '3.7.1'))
+    It 'prefers the exact title at the same or a higher version (<Named>)' -ForEach @(@{ Named = '3.7.9' }, @{ Named = '3.8' }) {
+        $apps = @((New-App 'Audacity - 3.7.9' '3.7.9'), (New-App 'Audacity' $Named))
         (Select-MecmApplicationMatch -Apps $apps -CMName 'Audacity').LocalizedDisplayName | Should -Be 'Audacity'
+    }
+    It 'does not let the exact title hide a newer versioned title' {
+        $global:TierApps = @((New-App 'Python' '3.7.4'), (New-App 'Python 3.9.13 (64-bit)' '3.9.13'), (New-App 'Python 3.15.2 (64-bit)' '3.15.2-x64'), (New-App 'Python Launcher' '9.0'))
+        $hit = Find-MecmApplicationByName -CMName 'Python' -ArpName ''
+        $hit.Tier | Should -Be 'name'
+        @($hit.Apps).Count | Should -Be 3
+        (Select-MecmApplicationMatch -Apps $hit.Apps -CMName 'Python').SoftwareVersion | Should -Be '3.15.2-x64'
+    }
+    It 'reads <Newest> as the newest of <A>, <B> and <Newest>' -ForEach @(
+        @{ A = '3.7.4'; B = '3.9.13'; Newest = '3.15.2' }
+        @{ A = '3.7.4'; B = '3.9.13'; Newest = '3.15.2-x64' }
+        @{ A = '3.7.4'; B = '3.9.13'; Newest = '3.15.2.0.1' }
+        @{ A = '3.15'; B = '3.7.4.9'; Newest = '3.15.0.1' }
+        @{ A = '3.7.4'; B = '3.9.13esr'; Newest = '3.15.2+7' }
+        @{ A = 'v3.7.4'; B = 'v3.9.13'; Newest = 'v3.15.2' }
+        @{ A = '20240101000000'; B = '9'; Newest = '20250101000000' }
+        @{ A = '3.15.2-beta'; B = '3.9.13'; Newest = '3.15.2' }
+        @{ A = 'unknown'; B = ''; Newest = '0.1' }
+        @{ A = '2024.10-2'; B = '2024.10-9'; Newest = '2024.10-10' }
+    ) {
+        foreach ($order in @(@($A, $B, $Newest), @($Newest, $A, $B), @($B, $Newest, $A))) {
+            $apps = @(0..2 | ForEach-Object { New-App ('Python (x64) ' + $_) $order[$_] })
+            (Select-MecmApplicationMatch -Apps $apps -CMName 'Python').SoftwareVersion | Should -Be $Newest
+        }
+    }
+    It 'orders titles of one version by their numbers' {
+        $apps = @((New-App 'Python - 9' '1.0'), (New-App 'Python - 10' '1.0'))
+        (Select-MecmApplicationMatch -Apps $apps -CMName 'Python').LocalizedDisplayName | Should -Be 'Python - 10'
     }
     It 'prefers PowerShell 7-x64 to PowerShell 7 (Devolutions) although the other is newer' {
         $apps = @((New-App 'PowerShell 7 (Devolutions)' '7.6.2'), (New-App 'PowerShell 7-x64' '7.6.1'))

@@ -5,7 +5,7 @@ BeforeAll {
     if ($e) { throw ($e.Message -join '; ') }
     # The grid refresh calls the CVE cell helpers; a helper that is not lifted
     # fails the refresh with "The term ... is not recognized".
-    foreach ($name in 'Invoke-RefreshGrid', 'Get-SiteIdentityKey', 'Clear-SucceededSelection', 'Get-CveGridCells', 'ConvertTo-CveVersionKey', 'ConvertTo-CvePairKey', 'Set-CveCellsPair', 'Clear-StaleCveCells', 'Select-OnlyUpdateAvailable', 'Compare-SemVer') {
+    foreach ($name in 'Invoke-RefreshGrid', 'Get-SiteIdentityKey', 'Clear-SucceededSelection', 'Get-CveGridCells', 'ConvertTo-CveVersionKey', 'ConvertTo-CvePairKey', 'Set-CveCellsPair', 'Clear-StaleCveCells', 'Select-OnlyUpdateAvailable', 'Compare-SemVer', 'Add-VersionSortProperty') {
         $fn = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }.GetNewClosure(), $false)
         if (-not $fn) { throw "function $name not found" }
         . ([scriptblock]::Create($fn.Extent.Text))

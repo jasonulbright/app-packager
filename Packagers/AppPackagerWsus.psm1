@@ -243,8 +243,10 @@ function Compare-WsusVersion {
     # and 2026.08.2-200 follows 2026.08.2-199; a missing run counts as zero.
     # $null when either version carries no digits.
     param([AllowEmptyString()][string]$Left, [AllowEmptyString()][string]$Right)
-    $a = @([regex]::Matches([string]$Left, '\d+') | ForEach-Object { $_.Value.TrimStart('0') })
-    $b = @([regex]::Matches([string]$Right, '\d+') | ForEach-Object { $_.Value.TrimStart('0') })
+    # The digits of an architecture name ("3.15.2-x64") are no part of the version.
+    $arch = '(?i)(?<![A-Za-z0-9])(x64|x86|amd64|arm64)(?![A-Za-z0-9])'
+    $a = @([regex]::Matches(([string]$Left -replace $arch, ''), '\d+') | ForEach-Object { $_.Value.TrimStart('0') })
+    $b = @([regex]::Matches(([string]$Right -replace $arch, ''), '\d+') | ForEach-Object { $_.Value.TrimStart('0') })
     if ($a.Count -eq 0 -or $b.Count -eq 0) { return $null }
     for ($i = 0; $i -lt [Math]::Max($a.Count, $b.Count); $i++) {
         $x = if ($i -lt $a.Count) { [string]$a[$i] } else { '' }

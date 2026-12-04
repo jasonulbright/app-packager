@@ -464,8 +464,8 @@
                          star width also fails to recover when they hide. -->
                     <DataGridTextColumn Header="Application" Width="*" MinWidth="160" Binding="{Binding Application}" IsReadOnly="True"/>
                     <DataGridTextColumn Header="Vendor" Width="150" MinWidth="110" Binding="{Binding Vendor}" IsReadOnly="True"/>
-                    <DataGridTextColumn Header="Current (ConfigMgr)" Width="210" MinWidth="210" Binding="{Binding CurrentVersion}" IsReadOnly="True"/>
-                    <DataGridTextColumn Header="Latest" Width="130" MinWidth="100" Binding="{Binding LatestVersion}" IsReadOnly="True"/>
+                    <DataGridTextColumn Header="Current (ConfigMgr)" Width="210" MinWidth="210" Binding="{Binding CurrentVersion}" SortMemberPath="CurrentVersionOrder" IsReadOnly="True"/>
+                    <DataGridTextColumn Header="Latest" Width="130" MinWidth="100" Binding="{Binding LatestVersion}" SortMemberPath="LatestVersionOrder" IsReadOnly="True"/>
                     <DataGridTextColumn Header="Status" Width="250" MinWidth="105" Binding="{Binding Status}" IsReadOnly="True"/>
                     <DataGridTemplateColumn x:Name="colCves" Header="CVEs" Width="120" MinWidth="90" SortMemberPath="CveCount">
                         <DataGridTemplateColumn.CellTemplate>

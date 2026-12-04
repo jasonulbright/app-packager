@@ -4404,28 +4404,29 @@ function ConvertTo-SupersedenceVersionText {
 }
 
 function ConvertTo-SupersedenceVersion {
-    # The [version] of a text, or $null when it cannot be read.
+    # The four numbers of a version text, or $null when it cannot be read. The numbers are decimal: a build
+    # stamp such as 20250101000000 is above the Int32 that [version] holds.
     param([AllowNull()][string]$Value)
-    $parsed = $null
-    if ([version]::TryParse((ConvertTo-SupersedenceVersionText -Value $Value), [ref]$parsed)) { return $parsed }
-    return $null
+    $text = ConvertTo-SupersedenceVersionText -Value $Value
+    if ($text -notmatch '^\d+(\.\d+){1,3}$') { return $null }
+    $parts = @($text.Split('.') | ForEach-Object { [decimal]$_ })
+    while ($parts.Count -lt 4) { $parts += [decimal]0 }
+    return ,$parts
 }
 
 function Compare-SupersedenceVersion {
     # -1, 0 or 1 over all four parts of both sides. Either side unparsable compares as equal.
     param([AllowNull()][string]$A, [AllowNull()][string]$B)
-    $va = ConvertTo-SupersedenceVersion -Value $A
-    $vb = ConvertTo-SupersedenceVersion -Value $B
-    if ($null -eq $va -or $null -eq $vb) { return 0 }
-    $partsA = @($va.Major, $va.Minor, [Math]::Max($va.Build, 0), [Math]::Max($va.Revision, 0))
-    $partsB = @($vb.Major, $vb.Minor, [Math]::Max($vb.Build, 0), [Math]::Max($vb.Revision, 0))
+    $partsA = ConvertTo-SupersedenceVersion -Value $A
+    $partsB = ConvertTo-SupersedenceVersion -Value $B
+    if ($null -eq $partsA -or $null -eq $partsB) { return 0 }
     for ($i = 0; $i -lt 4; $i++) {
         if ($partsA[$i] -lt $partsB[$i]) { return -1 }
         if ($partsA[$i] -gt $partsB[$i]) { return 1 }
     }
     # The same numbers: a pre-release (1.2.3-beta) is older than the release (1.2.3).
-    $preA = ([string]$A).Trim() -match '-[A-Za-z]'
-    $preB = ([string]$B).Trim() -match '-[A-Za-z]'
+    $preA = ([string]$A).Trim() -match '-(?!(x64|x86|amd64|arm64)(?![A-Za-z]))[A-Za-z]'
+    $preB = ([string]$B).Trim() -match '-(?!(x64|x86|amd64|arm64)(?![A-Za-z]))[A-Za-z]'
     if ($preA -and -not $preB) { return -1 }
     if ($preB -and -not $preA) { return 1 }
     return 0
@@ -4466,7 +4467,8 @@ function Select-SupersedenceOldApplication {
     }
     if ($null -eq (ConvertTo-SupersedenceVersion -Value $NewVersion)) { return (& $result $null ([string[]]@("The packaged version '$NewVersion' cannot be read."))) }
     if ($candidates.Count -eq 0) { return (& $result $null $notes) }
-    $ordered = @($candidates | Sort-Object -Descending -Property @{ Expression = { ConvertTo-SupersedenceVersion -Value $_.SoftwareVersion } }, @{ Expression = { if ([string]$_.SoftwareVersion -match '-[A-Za-z]') { 0 } else { 1 } } })
+    Import-SupersedenceTitleRule
+    $ordered = @($candidates | Sort-Object -Descending -Property @{ Expression = { Get-VersionOrderKey -Version ([string]$_.SoftwareVersion) } })
     foreach ($other in ($ordered | Select-Object -Skip 1)) { $notes.Add("'$($other.Title)' $($other.SoftwareVersion) is also older and is not superseded by this publish.") }
     if ($ordered[0].IsExpired) {
         $notes.Add("'$($ordered[0].Title)' $($ordered[0].SoftwareVersion) is the highest older version and it is retired, so nothing is superseded.")
@@ -7307,13 +7309,11 @@ function Resolve-LocalSourceInstaller {
         throw "No installer matching '$Filter' found in $folder.$what$zipNote"
     }
 
+    Import-SupersedenceTitleRule
     $ranked = foreach ($c in $candidates) {
-        $v = $null
-        # The version may carry a build label after the number ("10.0.1 (WinBuild...)").
-        $raw = (Get-InstallerFileVersion -Path $c.FullName).Trim()
-        if ($raw -match '^\d+(\.\d+){1,3}') { [void][version]::TryParse($Matches[0], [ref]$v) }
-        if (-not $v) { $v = [version]'0.0' }
-        [pscustomobject]@{ File = $c; Version = $v }
+        # The version may carry a build label after the number ("10.0.1 (WinBuild...)"); the numbers rank the files.
+        $key = Get-VersionOrderKey -Version (Get-InstallerFileVersion -Path $c.FullName) -NumbersOnly
+        [pscustomobject]@{ File = $c; Version = $key }
     }
     $best = $ranked | Sort-Object -Property @{ Expression = 'Version'; Descending = $true }, @{ Expression = { $_.File.LastWriteTimeUtc }; Descending = $true } |
         Select-Object -First 1

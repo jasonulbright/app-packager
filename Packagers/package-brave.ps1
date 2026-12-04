@@ -207,7 +207,7 @@ function Invoke-StageBrave {
     ) -join "`r`n"
 
     $uninstallWrapper = (
-        ('$setup = Get-ChildItem -Path ''{0}\*\Installer\setup.exe'' -ErrorAction SilentlyContinue | Sort-Object -Property FullName -Descending | Select-Object -First 1' -f $InstallRoot),
+        ('$setup = Get-ChildItem -Path ''{0}\*\Installer\setup.exe'' -ErrorAction SilentlyContinue | Sort-Object -Property {{ $_.Directory.Parent.Name -as [version] }} -Descending | Select-Object -First 1' -f $InstallRoot),
         'if (-not $setup) { exit 0 }',
         '$proc = Start-Process -FilePath $setup.FullName -ArgumentList @(''--uninstall'', ''--system-level'', ''--force-uninstall'') -Wait -PassThru -NoNewWindow',
         'if ($proc.ExitCode -eq 19) { exit 0 }',
