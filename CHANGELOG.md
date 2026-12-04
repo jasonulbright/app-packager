@@ -26,6 +26,9 @@
 - Connect to ConfigMgr when the console saved one site twice.
 - Show the newest ConfigMgr version and sort version columns by number.
 - Retry the lint of a file when the analyzer itself stops.
+- Package Unity Hub from the vendor MSIX, with a signature check and script detection.
+- Package AxCrypt from the vendor MSIX, together with Windows App Runtime 1.7.
+- Remove every provisioned package of an identity when an MSIX application uninstalls.
 
 ## [2026.12.04.0176] - 2026-12-04
 

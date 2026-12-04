@@ -3554,6 +3554,11 @@ function New-MsixWrapperContent {
                          (including new accounts) get the app. Uninstall
                          uses Remove-AppxProvisionedPackage.
                          When false, installs per-user through Add-AppxPackage.
+        -DependencyFileName : framework packages in the content folder, as
+                         paths below it. The install hands them to the one
+                         call that installs the package.
+        -PublisherId   : optional publisher id of the package. The uninstall
+                         then removes only packages of that publisher.
         -SignatureSha1 : optional SHA1 thumbprint of the expected signing
                          certificate. When set, install.ps1 verifies the
                          MSIX is signed by that cert before invoking the
@@ -3563,7 +3568,9 @@ function New-MsixWrapperContent {
     param(
         [Parameter(Mandatory)][string]$MsixFileName,
         [bool]$Provisioned = $true,
-        [string]$SignatureSha1 = ''
+        [string]$SignatureSha1 = '',
+        [string[]]$DependencyFileName = @(),
+        [string]$PublisherId = ''
     )
 
     # The file name lands inside single-quoted literals in the generated scripts.
@@ -3579,51 +3586,67 @@ function New-MsixWrapperContent {
         )
     }
 
-    if ($Provisioned) {
-        $installBody = @(
-            'try { Add-AppxProvisionedPackage -Online -PackagePath $msixPath -SkipLicense -ErrorAction Stop | Out-Null } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }'
+    $dependencyLines = @()
+    $dependencyArgument = ''
+    if ($DependencyFileName.Count -gt 0) {
+        $list = ($DependencyFileName | ForEach-Object { "(Join-Path `$PSScriptRoot '" + (ConvertTo-SingleQuotedContent $_) + "')" }) -join ', '
+        $dependencyLines = @(
+            ('$dependencies = @({0})' -f $list),
+            'foreach ($dependency in $dependencies) { if (-not (Test-Path -LiteralPath $dependency)) { [Console]::Error.WriteLine("Dependency package not found: $dependency"); exit 1 } }'
         )
-        $uninstallBody = @(
-            'Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem',
-            ('$msixPath = Join-Path $PSScriptRoot ''{0}''' -f $MsixFileName),
-            'if (-not (Test-Path -LiteralPath $msixPath)) { exit 0 }',
-            '# Provisioned-package removal needs the PackageName, which is stored',
-            '# inside the MSIX AppxManifest. Import-Metadata pattern: read the',
-            '# manifest during install and stash the name; for the uninstall path',
-            '# re-read the manifest on the client.',
-            '$zip = [System.IO.Compression.ZipFile]::OpenRead($msixPath)',
+        $dependencyArgument = if ($Provisioned) { ' -DependencyPackagePath $dependencies' } else { ' -DependencyPath $dependencies' }
+    }
+
+    $readManifest = @(
+        'Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem',
+        ('$msixPath = Join-Path $PSScriptRoot ''{0}''' -f $MsixFileName),
+        'if (-not (Test-Path -LiteralPath $msixPath)) { exit 0 }',
+        '$zip = [System.IO.Compression.ZipFile]::OpenRead($msixPath)',
+        'try {',
+        '    $entry = $zip.GetEntry(''AppxManifest.xml'')',
+        '    if (-not $entry) { Write-Error ''AppxManifest.xml not found in MSIX''; exit 4 }',
+        '    $reader = New-Object System.IO.StreamReader($entry.Open())',
+        '    try { [xml]$manifest = $reader.ReadToEnd() } finally { $reader.Dispose() }',
+        '} finally { $zip.Dispose() }',
+        '$name = $manifest.Package.Identity.Name'
+    )
+
+    $publisherFilter = ''
+    $installedFilter = ''
+    if (-not [string]::IsNullOrWhiteSpace($PublisherId)) {
+        $publisher = ConvertTo-SingleQuotedContent $PublisherId
+        $publisherFilter = " -and `$_.PackageName -like '*_$publisher'"
+        $installedFilter = " | Where-Object { `$_.PublisherId -eq '$publisher' }"
+    }
+
+    if ($Provisioned) {
+        $installBody = $dependencyLines + @(
+            ('try {{ Add-AppxProvisionedPackage -Online -PackagePath $msixPath{0} -SkipLicense -ErrorAction Stop | Out-Null }} catch {{ [Console]::Error.WriteLine($_.Exception.Message); exit 1 }}' -f $dependencyArgument)
+        )
+        # Both removals run even when the first one fails: a user copy that is newer than the provisioned
+        # package refuses the deprovision, while the removal for all users then takes the provisioning
+        # entry away. The result is the provisioning entry that is left, judged only after a failure.
+        $uninstallBody = $readManifest + @(
+            ('$mine = {{ @(Get-AppxProvisionedPackage -Online -ErrorAction Stop | Where-Object {{ $_.DisplayName -eq $name{0} }}) }}' -f $publisherFilter),
+            '$failure = $null',
             'try {',
-            '    $entry = $zip.GetEntry(''AppxManifest.xml'')',
-            '    if (-not $entry) { Write-Error ''AppxManifest.xml not found in MSIX''; exit 4 }',
-            '    $reader = New-Object System.IO.StreamReader($entry.Open())',
-            '    try { [xml]$manifest = $reader.ReadToEnd() } finally { $reader.Dispose() }',
-            '} finally { $zip.Dispose() }',
-            '$identity = $manifest.Package.Identity',
-            '$pkgFullName = ''{0}_{1}_{2}__{3}'' -f $identity.Name, $identity.Version, $identity.ProcessorArchitecture, $identity.PublisherId',
-            '$prov = Get-AppxProvisionedPackage -Online -ErrorAction Stop | Where-Object { $_.PackageName -eq $pkgFullName -or $_.DisplayName -eq $identity.Name }',
+            '    foreach ($package in (& $mine)) { Remove-AppxProvisionedPackage -Online -PackageName $package.PackageName -ErrorAction Stop | Out-Null }',
+            '} catch { $failure = $_.Exception.Message }',
             'try {',
-            '    if ($prov) { Remove-AppxProvisionedPackage -Online -PackageName $prov.PackageName -ErrorAction Stop | Out-Null }',
-            '    Get-AppxPackage -AllUsers -Name $identity.Name -ErrorAction Stop | ForEach-Object { Remove-AppxPackage -Package $_.PackageFullName -AllUsers -ErrorAction Stop }',
-            '} catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }',
+            ('    Get-AppxPackage -AllUsers -Name $name -ErrorAction Stop{0} | ForEach-Object {{ Remove-AppxPackage -Package $_.PackageFullName -AllUsers -ErrorAction Stop }}' -f $installedFilter),
+            '} catch { if (-not $failure) { $failure = $_.Exception.Message } }',
+            'if ($failure) {',
+            '    try { $left = @(& $mine) } catch { [Console]::Error.WriteLine($failure); exit 1 }',
+            '    if ($left.Count -gt 0) { [Console]::Error.WriteLine($failure); exit 1 }',
+            '}',
             'exit 0'
         )
     } else {
-        $installBody = @(
-            'try { Add-AppxPackage -Path $msixPath -ErrorAction Stop } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }'
+        $installBody = $dependencyLines + @(
+            ('try {{ Add-AppxPackage -Path $msixPath{0} -ErrorAction Stop }} catch {{ [Console]::Error.WriteLine($_.Exception.Message); exit 1 }}' -f $dependencyArgument)
         )
-        $uninstallBody = @(
-            'Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem',
-            ('$msixPath = Join-Path $PSScriptRoot ''{0}''' -f $MsixFileName),
-            'if (-not (Test-Path -LiteralPath $msixPath)) { exit 0 }',
-            '$zip = [System.IO.Compression.ZipFile]::OpenRead($msixPath)',
-            'try {',
-            '    $entry = $zip.GetEntry(''AppxManifest.xml'')',
-            '    if (-not $entry) { Write-Error ''AppxManifest.xml not found in MSIX''; exit 4 }',
-            '    $reader = New-Object System.IO.StreamReader($entry.Open())',
-            '    try { [xml]$manifest = $reader.ReadToEnd() } finally { $reader.Dispose() }',
-            '} finally { $zip.Dispose() }',
-            '$name = $manifest.Package.Identity.Name',
-            'try { Get-AppxPackage -Name $name -ErrorAction Stop | Remove-AppxPackage -ErrorAction Stop } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }',
+        $uninstallBody = $readManifest + @(
+            ('try {{ Get-AppxPackage -Name $name -ErrorAction Stop{0} | Remove-AppxPackage -ErrorAction Stop }} catch {{ [Console]::Error.WriteLine($_.Exception.Message); exit 1 }}' -f $installedFilter),
             'exit 0'
         )
     }
@@ -3638,6 +3661,86 @@ function New-MsixWrapperContent {
         Install   = ($installLines -join "`r`n")
         Uninstall = ($uninstallBody -join "`r`n")
     }
+}
+
+function Get-MsixManifestDocument {
+    <#
+    .SYNOPSIS
+        Returns AppxManifest.xml of an MSIX or APPX package as an XML document.
+    #>
+    param([Parameter(Mandatory)][string]$Path)
+
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($Path)
+    try {
+        $entry = $zip.GetEntry('AppxManifest.xml')
+        if (-not $entry) { throw "AppxManifest.xml not found in the package: $Path" }
+        $reader = New-Object System.IO.StreamReader($entry.Open())
+        try { [xml]$manifest = $reader.ReadToEnd() } finally { $reader.Dispose() }
+    }
+    finally { $zip.Dispose() }
+
+    return $manifest
+}
+
+function Get-MsixPublisherId {
+    <#
+    .SYNOPSIS
+        Returns the 13-character publisher id that completes a package full name.
+
+    .DESCRIPTION
+        The first 64 bits of the SHA-256 of the UTF-16LE publisher string, padded
+        with one zero bit and written in 5-bit groups over the Crockford base32
+        alphabet.
+    #>
+    param([Parameter(Mandatory)][string]$Publisher)
+
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { $digest = $sha.ComputeHash([System.Text.Encoding]::Unicode.GetBytes($Publisher)) }
+    finally { $sha.Dispose() }
+
+    $bits = ''
+    foreach ($byte in $digest[0..7]) { $bits += [Convert]::ToString($byte, 2).PadLeft(8, '0') }
+    $bits += '0'
+
+    $alphabet = '0123456789abcdefghjkmnpqrstvwxyz'
+    $id = ''
+    for ($i = 0; $i -lt 65; $i += 5) { $id += $alphabet[[Convert]::ToInt32($bits.Substring($i, 5), 2)] }
+    return $id
+}
+
+function New-MsixDetectionScript {
+    <#
+    .SYNOPSIS
+        Returns a detection script: the provisioned package at the packaged
+        version or newer.
+
+    .DESCRIPTION
+        Provisioning writes one key per package full name under the all-user
+        store, and removing the provisioning removes the key. The script reads
+        the 64-bit view, so it needs no elevation and gives the same answer from
+        a 32-bit host.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$PackageIdentity,
+        [Parameter(Mandatory)][string]$PublisherId,
+        [Parameter(Mandatory)][string]$MinimumVersion
+    )
+
+    return (@(
+        ('$minimum = [version]''{0}''' -f ([version]$MinimumVersion)),
+        '$base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)',
+        '$store = $base.OpenSubKey(''SOFTWARE\Microsoft\Windows\CurrentVersion\Appx\AppxAllUserStore\Applications'')',
+        'if ($store) {',
+        '    foreach ($key in $store.GetSubKeyNames()) {',
+        ('        if ($key -match (''^'' + [regex]::Escape(''{0}'') + ''_(?<v>\d+(\.\d+){{1,3}})_[^_]+_[^_]*_'' + [regex]::Escape(''{1}'') + ''$'')) {{' -f (ConvertTo-SingleQuotedContent $PackageIdentity), (ConvertTo-SingleQuotedContent $PublisherId)),
+        '            if ([version]$Matches[''v''] -ge $minimum) { Write-Output ''Installed''; break }',
+        '        }',
+        '    }',
+        '}',
+        'exit 0'
+    ) -join "`r`n")
 }
 
 function New-ExeWrapperContent {

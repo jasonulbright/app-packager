@@ -609,7 +609,7 @@ The catalog grew from 108 to 284 across releases 1.4.0.16-1.4.0.24 by porting ev
 | package-awsssmplugin.ps1 | Amazon Web Services | Session Manager Plugin | File existence |
 | package-awstools.ps1 | Amazon | Amazon AWS Tools for Windows | RegistryKeyValue |
 | package-awsvpnclient.ps1 | Amazon | AWS VPN Client | RegistryKeyValue |
-| package-axcrypt.ps1 | AxCrypt | AxCrypt | RegistryKeyValue |
+| package-axcrypt.ps1 | AxCrypt | AxCrypt | Script |
 | package-azurecli.ps1 | Microsoft | Azure CLI (x64) | RegistryKeyValue |
 | package-azurefunctionscore.ps1 | Microsoft | Azure Functions Core Tools | RegistryKeyValue |
 | package-azurepowershell.ps1 | Microsoft | Azure PowerShell (Az module, x64) | RegistryKeyValue |
@@ -865,7 +865,7 @@ The catalog grew from 108 to 284 across releases 1.4.0.16-1.4.0.24 by porting ev
 | package-turbovnc.ps1 | The VirtualGL Project | TurboVNC | RegistryKeyValue |
 | package-typora.ps1 | Typora | Typora | File version |
 | package-ultravnc.ps1 | uvnc bvba | UltraVNC | RegistryKeyValue |
-| package-unityhub.ps1 | Unity Technologies | Unity Hub | File version |
+| package-unityhub.ps1 | Unity Technologies | Unity Hub | Script |
 | package-urbackupclient.ps1 | UrBackup | UrBackup Client | RegistryKeyValue |
 | package-vagrant.ps1 | HashiCorp | Vagrant | RegistryKeyValue |
 | package-veracrypt.ps1 | AM Crypto | VeraCrypt | RegistryKeyValue |

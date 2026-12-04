@@ -6006,6 +6006,9 @@ Describe 'Quote characters in generated scripts' {
         @{ Name = 'New-MsixWrapperContent file name'; Make = { (New-MsixWrapperContent -MsixFileName ($script:Hostile + '.msix')).Install } }
         @{ Name = 'New-MsixWrapperContent uninstall'; Make = { (New-MsixWrapperContent -MsixFileName ($script:Hostile + '.msix')).Uninstall } }
         @{ Name = 'New-MsixWrapperContent signature'; Make = { (New-MsixWrapperContent -MsixFileName 'a.msix' -SignatureSha1 $script:Hostile).Install } }
+        @{ Name = 'New-MsixWrapperContent dependency'; Make = { (New-MsixWrapperContent -MsixFileName 'a.msix' -DependencyFileName ($script:Hostile + '.msix')).Install } }
+        @{ Name = 'New-MsixWrapperContent publisher'; Make = { (New-MsixWrapperContent -MsixFileName 'a.msix' -PublisherId $script:Hostile).Uninstall } }
+        @{ Name = 'New-MsixDetectionScript identity'; Make = { New-MsixDetectionScript -PackageIdentity $script:Hostile -PublisherId $script:Hostile -MinimumVersion '1.0' } }
         @{ Name = 'New-VpnConditionScriptText'; Make = { New-VpnConditionScriptText -AdapterPatterns @($script:Hostile) } }
     ) {
         $findings = Get-ScriptFindings (& $Make)

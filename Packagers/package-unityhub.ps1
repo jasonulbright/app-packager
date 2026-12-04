@@ -6,22 +6,29 @@ VendorUrl: https://unity.com/
 CPE: cpe:2.3:a:unity:unity_hub:*:*:*:*:*:*:*:*
 ReleaseNotesUrl: https://unity.com/unity-hub/release-notes
 DownloadPageUrl: https://unity.com/download
-IconSource: Installer
+IconSource: External
 UpdateCadenceDays: 60
-WsusSupport: Yes
-ArpName: Unity Hub*
+WsusSupport: No (InstallerTypeUnsupported|CustomInstall)
+ArpName: none
 
 .SYNOPSIS
-    Packages Unity Hub (x64) for ConfigMgr.
+    Packages Unity Hub (x64) MSIX for ConfigMgr.
 
 .DESCRIPTION
-    Resolves the current Unity Hub release from the vendor update feed at
-    public-cdn.cloud.unity3d.com, downloads the machine-wide NSIS installer,
-    stages content to a versioned local folder, and creates a ConfigMgr Application
-    with file-version-based detection on the installed Unity Hub.exe.
+    Resolves the current Unity Hub version from the vendor update feed at
+    public-cdn.cloud.unity3d.com, downloads the vendor MSIX, checks its identity
+    and signature, stages content to a versioned local folder, and creates a
+    ConfigMgr Application that provisions the package for every user
+    (Add-AppxProvisionedPackage) with script detection.
+
+    The package needs Windows 10 build 19043 or later. The Hub updates itself
+    through the .appinstaller file inside the package. This package does not
+    remove Unity Hub 3. The uninstall of Unity Hub 3 deletes its whole
+    installation folder, with anything else stored there
+    (https://docs.unity.com/en-us/hub/install-hub-win-mac).
 
     Supports two-phase operation:
-      -StageOnly    Download, generate content wrappers, write manifest
+      -StageOnly    Download, verify identity and signature, write manifest
       -PackageOnly  Read manifest, copy to network, create ConfigMgr application
 
     Unity Hub is a launcher: Unity Editor versions are downloaded separately by
@@ -52,12 +59,12 @@ ArpName: Unity Hub*
     Default: 30
 
 .PARAMETER StageOnly
-    Runs only the Stage phase: download installer, generate content wrappers
-    and stage manifest.
+    Runs only the Stage phase: download the package, check it, generate content
+    wrappers and the stage manifest.
 
 .PARAMETER PackageOnly
     Runs only the Package phase: read stage manifest, copy content to network,
-    create ConfigMgr application with file-based detection.
+    create ConfigMgr application with script detection.
 
 .PARAMETER GetLatestVersionOnly
     Outputs only the latest available Unity Hub version string and exits.
@@ -95,46 +102,27 @@ if ($StageOnly -and $PackageOnly) {
 }
 
 # --- Configuration ---
-$HubCdnRoot   = "https://public-cdn.cloud.unity3d.com/hub/prod/"
-$LatestYmlUrl = $HubCdnRoot + "latest.yml"
+$HubCdnRoot      = "https://public-cdn.cloud.unity3d.com/hub/prod/"
+$LatestYmlUrl    = $HubCdnRoot + "latest.yml"
+$PackageIdentity = "UnityTechnologies.UnityHub"
+$SignerName      = "Unity Technologies SF"
 
 $VendorFolder = "Unity Technologies"
 $AppFolder    = "Unity Hub"
 
 $BaseDownloadRoot = Join-Path $DownloadRoot "UnityHub"
 
-$InstallDir = "{0}\Unity Hub" -f $env:ProgramFiles
-
 # --- Functions ---
-
-
-function Assert-PayloadIsExecutable {
-    <#
-    .SYNOPSIS
-        Throws unless the downloaded file starts with the PE 'MZ' signature.
-    .DESCRIPTION
-        A CDN edge that answers 200 with an HTML error body would otherwise
-        stage as a valid-looking EXE and fail only at install time.
-    #>
-    param([Parameter(Mandatory)][string]$Path)
-
-    $bytes = Get-FileHeaderBytes -Path $Path -Count 2
-    if ($bytes.Count -lt 2 -or $bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) {
-        throw "Downloaded payload is not a Windows executable (no MZ header): $Path"
-    }
-}
 
 
 function Get-LatestUnityHubRelease {
     <#
     .SYNOPSIS
-        Returns the current Unity Hub version and its x64 installer URL.
+        Returns the current Unity Hub version and the address of its x64 MSIX.
     .DESCRIPTION
-        The feed is an electron-updater YAML document whose installer entries
-        are relative to the feed's own directory. It is parsed line-wise rather
-        than with a YAML reader so the packager keeps no extra dependency;
-        a version and an x64 installer entry must be present or the release
-        is rejected.
+        The version is the version line of the update feed. The files that the
+        feed lists are update programs of Unity Hub 3 that fail for the system
+        account, so the MSIX address is built from the version.
     #>
     param([switch]$Quiet)
 
@@ -144,35 +132,58 @@ function Get-LatestUnityHubRelease {
         $lines = curl.exe -L --fail --silent --show-error $LatestYmlUrl
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch Unity Hub update feed: $LatestYmlUrl" }
 
-        $text = ($lines -join "`n")
-
-        $verMatch = [regex]::Match($text, '(?m)^version:\s*(?<ver>\d+(\.\d+)+)\s*$')
+        $verMatch = [regex]::Match(($lines -join "`n"), '(?m)^version:\s*(?<ver>\d+(\.\d+)+)\s*$')
         if (-not $verMatch.Success) { throw "Could not parse a version from the Unity Hub update feed." }
         $version = $verMatch.Groups['ver'].Value
 
-        # The feed names the installers under files: as url entries, one per
-        # architecture; older feeds carry a single top-level path entry.
-        $pathMatch = [regex]::Match($text, '(?m)^\s*-?\s*url:\s*(?<path>\S+x64\.exe)\s*$')
-        if (-not $pathMatch.Success) { $pathMatch = [regex]::Match($text, '(?m)^path:\s*(?<path>\S+\.exe)\s*$') }
-        if (-not $pathMatch.Success) { throw "Could not parse an installer path from the Unity Hub update feed." }
-        $relPath = $pathMatch.Groups['path'].Value
-
-        $fileName = Split-Path -Leaf $relPath
-        if ($fileName -notmatch 'x64\.exe$') {
-            throw "Unity Hub update feed does not point at an x64 installer: $relPath"
-        }
-
         Write-Log "Latest Unity Hub version     : $version" -Quiet:$Quiet
 
+        $fileName = "UnityHubSetup-$version-x64.msix"
         return [pscustomobject]@{
             Version     = $version
-            DownloadUrl = $HubCdnRoot + $relPath
             FileName    = $fileName
+            DownloadUrl = "$HubCdnRoot$version/$fileName"
         }
     }
     catch {
         Write-Log "Failed to get Unity Hub version: $($_.Exception.Message)" -Level ERROR
         return $null
+    }
+}
+
+
+function Get-VerifiedUnityHubPackage {
+    <#
+    .SYNOPSIS
+        Checks the identity and the signature of the MSIX and returns what the
+        wrappers and the detection need.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$Version
+    )
+
+    $identity = (Get-MsixManifestDocument -Path $Path).Package.Identity
+    if ([string]$identity.Name -ne $PackageIdentity) {
+        throw "MSIX identity is '$($identity.Name)' but '$PackageIdentity' was expected; refusing to stage an unexpected package."
+    }
+    if ([string]$identity.ProcessorArchitecture -ne 'x64') {
+        throw "MSIX architecture is '$($identity.ProcessorArchitecture)' but x64 was expected."
+    }
+    if (-not ([string]$identity.Version).StartsWith("$Version.")) {
+        throw "MSIX identity version '$($identity.Version)' does not match the feed version '$Version'."
+    }
+
+    $signature = Get-AuthenticodeSignature -LiteralPath $Path
+    $subject = if ($signature.SignerCertificate) { [string]$signature.SignerCertificate.Subject } else { '' }
+    if ($signature.Status -ne 'Valid' -or $subject -notmatch ('^CN=' + [regex]::Escape($SignerName) + '(,|$)')) {
+        throw "The package signature is not a valid $SignerName signature (status: $($signature.Status), signer: $subject)."
+    }
+
+    return [pscustomobject]@{
+        IdentityVersion = [string]$identity.Version
+        PublisherId     = Get-MsixPublisherId -Publisher ([string]$identity.Publisher)
+        Thumbprint      = [string]$signature.SignerCertificate.Thumbprint
     }
 }
 
@@ -184,97 +195,68 @@ function Get-LatestUnityHubRelease {
 function Invoke-StageUnityHub {
     Write-Log ""
     Write-Log ("=" * 60)
-    Write-Log "Unity Hub (x64) - STAGE phase"
+    Write-Log "Unity Hub (x64 MSIX) - STAGE phase"
     Write-Log ("=" * 60)
     Write-Log ""
 
     Initialize-Folder -Path $BaseDownloadRoot
 
     # --- Get version ---
-    $releaseInfo = Get-LatestUnityHubRelease
-    if (-not $releaseInfo) { throw "Could not resolve Unity Hub version." }
+    $release = Get-LatestUnityHubRelease
+    if (-not $release) { throw "Could not resolve Unity Hub version." }
 
-    $version           = $releaseInfo.Version
-    $installerFileName = $releaseInfo.FileName
+    $version  = $release.Version
+    $fileName = $release.FileName
 
     Write-Log "Version                      : $version"
-    Write-Log "Installer filename           : $installerFileName"
+    Write-Log "Package filename             : $fileName"
     Write-Log ""
 
     # --- Download ---
-    $localExe = Join-Path $BaseDownloadRoot $installerFileName
-    Write-Log "Local installer path         : $localExe"
-
-    if (-not (Test-Path -LiteralPath $localExe)) {
-        Write-Log "Download URL                 : $($releaseInfo.DownloadUrl)"
-        Write-Log ""
-        Write-Log "Downloading installer..."
-        Invoke-DownloadWithRetry -Url $releaseInfo.DownloadUrl -OutFile $localExe
+    $localMsix = Join-Path $BaseDownloadRoot $fileName
+    if (-not (Test-Path -LiteralPath $localMsix)) {
+        Write-Log "Download URL                 : $($release.DownloadUrl)"
+        Write-Log "Downloading MSIX..."
+        Invoke-DownloadWithRetry -Url $release.DownloadUrl -OutFile $localMsix
     }
     else {
-        Write-Log "Local installer exists. Skipping download."
+        Write-Log "Local MSIX exists. Skipping download."
     }
 
-    Assert-PayloadIsExecutable -Path $localExe
+    # --- Identity and signature ---
+    $package = Get-VerifiedUnityHubPackage -Path $localMsix -Version $version
 
-    $fileVersion = (Get-Item -LiteralPath $localExe).VersionInfo.FileVersion
-    if ($fileVersion) { $fileVersion = $fileVersion.Trim() }
-    if ($fileVersion -and $fileVersion -ne $version) {
-        throw "Installer file version ($fileVersion) does not match the feed version ($version)."
-    }
+    Write-Log "MSIX identity version        : $($package.IdentityVersion)"
+    Write-Log "MSIX publisher id            : $($package.PublisherId)"
+    Write-Log "MSIX signer thumbprint       : $($package.Thumbprint)"
+    Write-Log ""
 
     # --- Versioned local content folder ---
     $localContentPath = Join-Path $BaseDownloadRoot $version
     Initialize-Folder -Path $localContentPath
+    Copy-Item -LiteralPath $localMsix -Destination (Join-Path $localContentPath $fileName) -Force -ErrorAction Stop
 
-    $stagedExe = Join-Path $localContentPath $installerFileName
-    if (-not (Test-Path -LiteralPath $stagedExe)) {
-        Copy-Item -LiteralPath $localExe -Destination $stagedExe -Force -ErrorAction Stop
-        Write-Log "Copied EXE to staged folder  : $stagedExe"
-    }
-    else {
-        Write-Log "Staged EXE exists. Skipping copy."
-    }
-
-    # --- Generate content wrappers ---
-    $uninstallExe = Join-Path $InstallDir "Uninstall Unity Hub.exe"
-    $wrappers = New-ExeWrapperContent -InstallerFileName $installerFileName `
-        -InstallArgs "'/S'" `
-        -UninstallCommand $uninstallExe -UninstallArgs "'/S'"
-
+    # --- Content wrappers ---
+    $wrappers = New-MsixWrapperContent -MsixFileName $fileName -SignatureSha1 $package.Thumbprint -PublisherId $package.PublisherId
     Write-ContentWrappers -OutputPath $localContentPath `
         -InstallPs1Content $wrappers.Install `
         -UninstallPs1Content $wrappers.Uninstall
 
     # --- Write stage manifest ---
-    # The electron-builder payload registers its ARP entry under a generated
-    # key name, so detection reads the installed binary's file version instead
-    # of an uninstall key whose name is not stated by the vendor.
-    Write-Log ""
-    Write-Log "Detection path               : $InstallDir"
-    Write-Log "Detection file               : Unity Hub.exe"
-    Write-Log "Detection version            : $version"
-    Write-Log ""
-
     $manifestPath = Join-Path $localContentPath "stage-manifest.json"
     Write-StageManifest -Path $manifestPath -ManifestData @{
-        AppName          = "Unity Hub"
-        Publisher        = "Unity Technologies"
-        SoftwareVersion  = $version
-        InstallerFile    = $installerFileName
-        InstallerType    = "EXE"
-        InstallArgs      = "/S"
-        UninstallArgs    = "/S"
-        UninstallCommand = $uninstallExe
-        RunningProcess   = @("Unity Hub")
-        Detection        = @{
-            Type          = "File"
-            FilePath      = $InstallDir
-            FileName      = "Unity Hub.exe"
-            PropertyType  = "Version"
-            Operator      = "GreaterEquals"
-            ExpectedValue = $version
-            Is64Bit       = $true
+        AppName         = "Unity Hub"
+        Publisher       = "Unity Technologies"
+        SoftwareVersion = $version
+        InstallerFile   = $fileName
+        InstallerType   = "MSIX"
+        InstallArgs     = ""
+        UninstallArgs   = ""
+        RunningProcess  = @("Unity Hub")
+        Detection       = @{
+            Type           = "Script"
+            ScriptLanguage = "PowerShell"
+            ScriptText     = (New-MsixDetectionScript -PackageIdentity $PackageIdentity -PublisherId $package.PublisherId -MinimumVersion $package.IdentityVersion)
         }
     }
 
@@ -282,6 +264,7 @@ function Invoke-StageUnityHub {
     Set-Content -LiteralPath (Join-Path $BaseDownloadRoot "staged-version.txt") -Value $version -Encoding ASCII -ErrorAction Stop
 
     Write-Log ""
+    Write-Log "Detection                    : provisioned $PackageIdentity version $($package.IdentityVersion) or newer"
     Write-Log "Stage complete               : $localContentPath"
 
     return $localContentPath
@@ -295,7 +278,7 @@ function Invoke-StageUnityHub {
 function Invoke-PackageUnityHub {
     Write-Log ""
     Write-Log ("=" * 60)
-    Write-Log "Unity Hub (x64) - PACKAGE phase"
+    Write-Log "Unity Hub (x64 MSIX) - PACKAGE phase"
     Write-Log ("=" * 60)
     Write-Log ""
 
@@ -317,8 +300,7 @@ function Invoke-PackageUnityHub {
     Write-Log "AppName                      : $($manifest.AppName)"
     Write-Log "Publisher                    : $($manifest.Publisher)"
     Write-Log "SoftwareVersion              : $($manifest.SoftwareVersion)"
-    Write-Log "Detection Path               : $($manifest.Detection.FilePath)"
-    Write-Log "Detection File               : $($manifest.Detection.FileName)"
+    Write-Log "Detection type               : $($manifest.Detection.Type)"
     Write-Log ""
 
     # --- Network share ---
@@ -366,7 +348,7 @@ try {
 
     Write-Log ""
     Write-Log ("=" * 60)
-    Write-Log "Unity Hub (x64) Auto-Packager starting"
+    Write-Log "Unity Hub (x64 MSIX) Auto-Packager starting"
     Write-Log ("=" * 60)
     Write-Log ""
     Write-Log ("RunAsUser                    : {0}\{1}" -f $env:USERDOMAIN,$env:USERNAME)

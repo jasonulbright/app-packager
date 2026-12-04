@@ -83,6 +83,46 @@ Describe 'AppX wrappers' {
         (Invoke-Wrapper -Script $uninstall -Stubs (& $script:AppxStubs 'Pass') -Folder $folder).ExitCode | Should -Be 0
     }
 
+    It 'removes every provisioned package of the identity, one call for each, and leaves other publishers' {
+        $folder = Join-Path $TestDrive 'many'
+        New-Item -ItemType Directory -Path $folder -Force | Out-Null
+        Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+        $zip = [System.IO.Compression.ZipFile]::Open((Join-Path $folder 'a.msix'), 'Create')
+        try {
+            $writer = New-Object System.IO.StreamWriter($zip.CreateEntry('AppxManifest.xml').Open())
+            $writer.Write('<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"><Identity Name="Fixture.App" Version="2.0.0.0" /></Package>')
+            $writer.Dispose()
+        } finally { $zip.Dispose() }
+        $removed = Join-Path $folder 'removed.txt'
+        $stubs = @(
+            ('$removed = ''{0}''' -f $removed),
+            'function Get-AppxProvisionedPackage { [CmdletBinding()] param([switch]$Online) $gone = if (Test-Path -LiteralPath $removed) { @(Get-Content -LiteralPath $removed) } else { @() }; foreach ($full in ''Fixture.App_1.0.0.0_x64__abc'', ''Fixture.App_2.0.0.0_x64__abc'', ''Fixture.App_2.0.0.0_x64__zzz'') { if ($gone -notcontains $full) { [pscustomobject]@{ DisplayName = ''Fixture.App''; PackageName = $full } } } }',
+            'function Remove-AppxProvisionedPackage { [CmdletBinding()] param([switch]$Online, [string]$PackageName) Add-Content -LiteralPath $removed -Value $PackageName }',
+            'function Get-AppxPackage { [CmdletBinding()] param([switch]$AllUsers, $Name) }',
+            'function Remove-AppxPackage { [CmdletBinding()] param($Package, [switch]$AllUsers) }'
+        ) -join "`r`n"
+
+        $uninstall = (New-MsixWrapperContent -MsixFileName 'a.msix' -PublisherId 'abc').Uninstall
+        $run = Invoke-Wrapper -Script $uninstall -Stubs $stubs -Folder $folder
+
+        $run.ExitCode | Should -Be 0 -Because $run.Output
+        @(Get-Content -LiteralPath $removed) | Should -Be @('Fixture.App_1.0.0.0_x64__abc', 'Fixture.App_2.0.0.0_x64__abc')
+    }
+
+    It 'hands the dependency packages to the one provisioning call and fails when one is missing' {
+        $folder = Join-Path $TestDrive 'deps'
+        New-Item -ItemType Directory -Path (Join-Path $folder 'Dependencies\x64') -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $folder 'a.msix') -Value 'x'
+        $install = (New-MsixWrapperContent -MsixFileName 'a.msix' -DependencyFileName 'Dependencies\x64\runtime.msix').Install
+        $stubs = 'function Add-AppxProvisionedPackage { [CmdletBinding()] param([switch]$Online, $PackagePath, [string[]]$DependencyPackagePath, [switch]$SkipLicense) [Console]::Out.WriteLine("dependency=" + ($DependencyPackagePath -join "|")) }'
+
+        (Invoke-Wrapper -Script $install -Stubs $stubs -Folder $folder).ExitCode | Should -Be 1
+        Set-Content -LiteralPath (Join-Path $folder 'Dependencies\x64\runtime.msix') -Value 'x'
+        $run = Invoke-Wrapper -Script $install -Stubs $stubs -Folder $folder
+        $run.ExitCode | Should -Be 0 -Because $run.Output
+        $run.Output | Should -BeLike '*dependency=*Dependencies\x64\runtime.msix*'
+    }
+
     It 'fails the shared provisioned MSIX install when the cmdlet fails' {
         $folder = Join-Path $TestDrive 'msix'
         New-Item -ItemType Directory -Path $folder -Force | Out-Null
