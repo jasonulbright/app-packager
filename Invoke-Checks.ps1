@@ -42,6 +42,23 @@ function Test-GroupSelected {
     return ($Group -eq 'All' -or $Group -eq $Name)
 }
 
+function Invoke-AnalyzerWithRetry {
+    # PSScriptAnalyzer sometimes stops itself ("Object reference not set to an instance of an object", "You cannot have more
+    # than one dynamic module in each dynamic assembly"). The same file is then read again, up to Attempts times in all.
+    # Findings are results, not a stop: they come back at once. The error of the last attempt goes to the caller.
+    param([Parameter(Mandatory)][string]$Path, [hashtable]$Arguments = @{}, [int]$Attempts = 3)
+    for ($attempt = 1; ; $attempt++) {
+        try {
+            $found = @(Invoke-ScriptAnalyzer -Path $Path @Arguments)
+            return $found
+        }
+        catch {
+            if ($attempt -ge $Attempts) { throw }
+            Write-Host ('Lint: the analyzer stopped on {0}: {1} Retry {2} of {3}.' -f $Path, $_.Exception.Message, $attempt, ($Attempts - 1))
+        }
+    }
+}
+
 # ---- Lint ------------------------------------------------------------------
 if (Test-GroupSelected 'Lint') {
     Import-Module PSScriptAnalyzer -ErrorAction Stop
@@ -57,12 +74,14 @@ if (Test-GroupSelected 'Lint') {
     # Test files pass state to mock bodies through a global variable, and they define variables in BeforeAll that the It blocks read. Both are intended.
     # The tests also build a throwaway password as a SecureString from plain text.
     $testOnlyExclude = 'PSAvoidGlobalVars', 'PSUseDeclaredVarsMoreThanAssignments', 'PSAvoidUsingConvertToSecureStringWithPlainText'
-    # Each file is timed. A file that takes more than 20 seconds, or that stops the analyzer, is named in the log.
+    # Each file is timed. A file that takes more than 20 seconds, or that stops the analyzer, is named in the log. The
+    # analyzer is tried again on a file that stops it; the run fails when every attempt stops.
     $findings = @(foreach ($t in $targets) {
             $watch = [System.Diagnostics.Stopwatch]::StartNew()
             try {
-                if ($t.Name -like '*.Tests.ps1' -or $t.FullName.Substring($root.Length).TrimStart('\', '/') -like 'Tests[\/]*') { Invoke-ScriptAnalyzer -Path $t.FullName -Settings $settings -ExcludeRule $testOnlyExclude }
-                else { Invoke-ScriptAnalyzer -Path $t.FullName -Settings $settings }
+                $arguments = @{ Settings = $settings }
+                if ($t.Name -like '*.Tests.ps1' -or $t.FullName.Substring($root.Length).TrimStart('\', '/') -like 'Tests[\/]*') { $arguments.ExcludeRule = $testOnlyExclude }
+                Invoke-AnalyzerWithRetry -Path $t.FullName -Arguments $arguments
             }
             catch { Write-Host ('Lint: the analyzer stopped on {0} after {1} seconds: {2}' -f $t.FullName, [int]$watch.Elapsed.TotalSeconds, $_.Exception.Message); $failed = $true }
             if ($watch.Elapsed.TotalSeconds -gt 20) { Write-Host ('Lint: slow file {0} ({1} seconds)' -f $t.FullName, [int]$watch.Elapsed.TotalSeconds) }
