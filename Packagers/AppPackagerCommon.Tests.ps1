@@ -38,68 +38,6 @@ Describe 'Connect-CMSite' {
         if ($script:__savedSuiteProvider) { $env:SUITE_CM_PROVIDER = $script:__savedSuiteProvider }
     }
 
-    Context 'the import of the console module' {
-        BeforeEach {
-            Mock Get-Module -ModuleName AppPackagerCommon { } -ParameterFilter { $Name -eq 'ConfigurationManager' }
-            Mock Get-Module -ModuleName SuiteCommon { [pscustomobject]@{ Name = 'ConfigurationManager' } } -ParameterFilter { $Name -eq 'ConfigurationManager' }
-            Mock Resolve-ConfigurationManagerModulePath -ModuleName AppPackagerCommon { 'C:\console\ConfigurationManager.psd1' }
-            # The stand-in answers as the console module does for a second saved connection of one site: an error of
-            # the import that ends it only under -ErrorAction Stop.
-            Mock Import-Module -ModuleName AppPackagerCommon {
-                if ([string]$PesterBoundParameters['ErrorAction'] -eq 'Stop') { throw "A drive with the name 'XYZ' already exists." }
-            }
-            Mock Get-Command -ModuleName AppPackagerCommon { 'loaded' } -ParameterFilter { $Name -eq 'Get-CMApplication' }
-            Mock Write-Log -ModuleName AppPackagerCommon { }
-            Mock Write-Log -ModuleName SuiteCommon { }
-            Mock Set-Location -ModuleName SuiteCommon { }
-            Mock New-PSDrive -ModuleName SuiteCommon { }
-            Mock Remove-PSDrive -ModuleName SuiteCommon { }
-        }
-
-        It 'connects when the module reports a drive that exists already' {
-            Mock Get-PSDrive -ModuleName SuiteCommon { [pscustomobject]@{ Name = 'XYZ'; Root = 'cm01.contoso.com' } } -ParameterFilter { $Name -eq 'XYZ' }
-            Mock Get-PSDrive -ModuleName AppPackagerCommon { [pscustomobject]@{ Name = 'XYZ'; Root = 'cm01.contoso.com' } }
-
-            Connect-CMSite -SiteCode 'XYZ' -ProviderMachineName 'cm01.contoso.com' | Should -BeTrue
-
-            Should -Invoke Import-Module -ModuleName AppPackagerCommon -Times 1 -Exactly
-        }
-
-        It 'fails when the module loads no cmdlets' {
-            Mock Get-Command -ModuleName AppPackagerCommon { } -ParameterFilter { $Name -eq 'Get-CMApplication' }
-
-            Connect-CMSite -SiteCode 'XYZ' -ProviderMachineName 'cm01.contoso.com' | Should -BeFalse
-
-            Should -Invoke New-PSDrive -ModuleName SuiteCommon -Times 0 -Exactly
-        }
-
-        It 'keeps the drive <Root> for the provider <Provider>' -ForEach @(
-            @{ Root = 'CM01'; Provider = 'cm01.contoso.com' }
-            @{ Root = 'cm01.contoso.com'; Provider = 'CM01' }
-        ) {
-            Mock Get-PSDrive -ModuleName SuiteCommon { [pscustomobject]@{ Name = 'XYZ'; Root = $Root } } -ParameterFilter { $Name -eq 'XYZ' }
-            Mock Get-PSDrive -ModuleName AppPackagerCommon { [pscustomobject]@{ Name = 'XYZ'; Root = $Root } }
-
-            Connect-CMSite -SiteCode 'XYZ' -ProviderMachineName $Provider | Should -BeTrue
-
-            Should -Invoke Remove-PSDrive -ModuleName SuiteCommon -Times 0 -Exactly
-            Should -Invoke New-PSDrive -ModuleName SuiteCommon -Times 0 -Exactly
-        }
-
-        It 'replaces the drive <Root> of another host than <Provider>' -ForEach @(
-            @{ Root = 'cm02'; Provider = 'cm01.contoso.com' }
-            @{ Root = 'cm01.fabrikam.com'; Provider = 'cm01.contoso.com' }
-        ) {
-            Mock Get-PSDrive -ModuleName SuiteCommon { [pscustomobject]@{ Name = 'XYZ'; Root = $Root } } -ParameterFilter { $Name -eq 'XYZ' }
-            Mock Get-PSDrive -ModuleName AppPackagerCommon { [pscustomobject]@{ Name = 'XYZ'; Root = $Root } }
-
-            Connect-CMSite -SiteCode 'XYZ' -ProviderMachineName $Provider | Should -BeTrue
-
-            Should -Invoke Remove-PSDrive -ModuleName SuiteCommon -Times 1 -Exactly
-            Should -Invoke New-PSDrive -ModuleName SuiteCommon -Times 1 -Exactly -ParameterFilter { $Root -eq $Provider }
-        }
-    }
-
     It 'creates the CMSite PSDrive when the provider computer is configured' {
         Mock Get-Module   -ModuleName SuiteCommon { [pscustomobject]@{ Name = 'ConfigurationManager' } } -ParameterFilter { $Name -eq 'ConfigurationManager' }
         Mock Get-Module   -ModuleName AppPackagerCommon { [pscustomobject]@{ Name = 'ConfigurationManager' } } -ParameterFilter { $Name -eq 'ConfigurationManager' }

@@ -1,5 +1,13 @@
 # Changelog
 
+## [2026.12.05.0178] - 2026-12-05
+
+### Fixed
+
+- Compare WSUS versions without the digits of x86_64 and bit widths.
+- Keep the site drive only when DNS confirms a short or full server name.
+- Name the site server in the connection log line.
+
 ## [2026.12.04.0177] - 2026-12-04
 
 ### Fixed
@@ -7,7 +15,6 @@
 - Publish to Intune when the target also names WSUS, from grid and Workbench.
 - Connect to ConfigMgr when the console saved one site twice.
 - Show the newest ConfigMgr version and sort version columns by number.
-- Compare WSUS versions without the digits of x86_64 and bit widths.
 - Retry the lint of a file when the analyzer itself stops.
 
 ## [2026.12.04.0176] - 2026-12-04
