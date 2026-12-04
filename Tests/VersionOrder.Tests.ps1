@@ -62,6 +62,21 @@ Describe 'The other picks of a version' {
         }
     }
 
+    It 'counts no digit of the architecture name <Name> in a WSUS version' -ForEach @(
+        @{ Name = 'x86_64' }
+        @{ Name = 'x86-64' }
+        @{ Name = 'X86_64' }
+        @{ Name = '64-bit' }
+        @{ Name = '32bit' }
+    ) {
+        InModuleScope AppPackagerWsus -Parameters @{ Name = $Name } {
+            param($Name)
+            Compare-WsusVersion -Left "3.15.2-$Name" -Right '3.15.2' | Should -Be 0
+            Compare-WsusVersion -Left '3.15.2' -Right "3.15.2 ($Name)" | Should -Be 0
+            Compare-WsusVersion -Left "3.15.2-$Name" -Right '3.15.2.1' | Should -Be -1
+        }
+    }
+
     It 'orders the Anaconda releases by their three numbers' {
         $source = Get-Content -LiteralPath (Join-Path $script:Root 'Packagers\package-anaconda.ps1') -Raw
         $source.Contains("Sort-Object -Unique { [version](`$_ -replace '-', '.') }") | Should -BeTrue

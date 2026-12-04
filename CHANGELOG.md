@@ -7,6 +7,7 @@
 - Publish to Intune when the target also names WSUS, from grid and Workbench.
 - Connect to ConfigMgr when the console saved one site twice.
 - Show the newest ConfigMgr version and sort version columns by number.
+- Compare WSUS versions without the digits of x86_64 and bit widths.
 - Retry the lint of a file when the analyzer itself stops.
 
 ## [2026.12.04.0176] - 2026-12-04
