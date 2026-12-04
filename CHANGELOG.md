@@ -1,5 +1,15 @@
 # Changelog
 
+## [2026.12.04.0176] - 2026-12-04
+
+### Added
+
+- Add a cloud choice for GCC High and DoD Intune tenants (thanks bignem).
+
+### Fixed
+
+- Stop IntuneOnly publishes from copying the package to the content share (thanks bignem).
+
 ## [2026.12.04.0175] - 2026-12-04
 
 ### Changed
