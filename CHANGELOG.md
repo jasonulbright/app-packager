@@ -9,6 +9,16 @@
 - Show the newest ConfigMgr version and sort version columns by number.
 - Retry the lint of a file when the analyzer itself stops.
 
+## [2026.12.04.0176] - 2026-12-04
+
+### Added
+
+- Add a cloud choice for GCC High and DoD Intune tenants (thanks bignem).
+
+### Fixed
+
+- Stop IntuneOnly publishes from copying the package to the content share (thanks bignem).
+
 ## [2026.12.04.0175] - 2026-12-04
 
 ### Changed
