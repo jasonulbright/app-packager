@@ -79,6 +79,14 @@ Describe 'Select-MecmApplicationMatch' {
             (Select-MecmApplicationMatch -Apps $apps -CMName 'Python').SoftwareVersion | Should -Be $Newest
         }
     }
+    It 'does not let the exact title hide a newer release of the same numbers' {
+        $apps = @((New-App 'Python' '2024.10-9'), (New-App 'Python - 2024.10-10' '2024.10-10'))
+        (Select-MecmApplicationMatch -Apps $apps -CMName 'Python').SoftwareVersion | Should -Be '2024.10-10'
+    }
+    It 'keeps the exact title when the versions differ only by the architecture label' {
+        $apps = @((New-App 'Python' '3.15.2'), (New-App 'Python - 3.15.2' '3.15.2-x64'))
+        (Select-MecmApplicationMatch -Apps $apps -CMName 'Python').LocalizedDisplayName | Should -Be 'Python'
+    }
     It 'orders titles of one version by their numbers' {
         $apps = @((New-App 'Python - 9' '1.0'), (New-App 'Python - 10' '1.0'))
         (Select-MecmApplicationMatch -Apps $apps -CMName 'Python').LocalizedDisplayName | Should -Be 'Python - 10'

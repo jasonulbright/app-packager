@@ -837,7 +837,7 @@ function Select-MecmApplicationMatch {
         Picks one application from the applications that match a CMName.
     .DESCRIPTION
         The title with the fewest words after CMName that are not release details wins ("PowerShell 7-x64" before
-        "PowerShell 7 (Devolutions)"), then the newest version, read by number; at the same version the title that equals CMName.
+        "PowerShell 7 (Devolutions)"), then the newest version and release, read by number; at the same release the title that equals CMName.
         The caller logs the other matches.
     #>
     param([Parameter(Mandatory)][object[]]$Apps, [Parameter(Mandatory)][string]$CMName)
@@ -848,12 +848,14 @@ function Select-MecmApplicationMatch {
             App = $a; Exact = [int]$exact
             Extra = $(if ($exact) { 0 } else { Get-MecmTitleExtraWordCount -CMName $CMName -Title $title })
             Version = (Get-VersionOrderKey -Version ([string]$a.SoftwareVersion) -NumbersOnly)
+            # The release details without the architecture label: "2024.10-10" is newer than "2024.10-9", "3.15.2-x64" is "3.15.2".
+            ReleaseText = (Get-NaturalOrderKey -Text (([string]$a.SoftwareVersion).Trim() -replace '(?i)[-_ ]\(?(x86_64|x64|x86|amd64|arm64|64-bit|32-bit)\)?(?![A-Za-z0-9])', ''))
             VersionText = (Get-VersionOrderKey -Version ([string]$a.SoftwareVersion))
             Title = (Get-NaturalOrderKey -Text $title)
         }
     }
     return (@($scored | Sort-Object @{ Expression = 'Extra'; Descending = $false }, @{ Expression = 'Version'; Descending = $true },
-                @{ Expression = 'Exact'; Descending = $true }, @{ Expression = 'VersionText'; Descending = $true }, @{ Expression = 'Title'; Descending = $true }) |
+                @{ Expression = 'ReleaseText'; Descending = $true }, @{ Expression = 'Exact'; Descending = $true }, @{ Expression = 'VersionText'; Descending = $true }, @{ Expression = 'Title'; Descending = $true }) |
             Select-Object -First 1).App
 }
 
