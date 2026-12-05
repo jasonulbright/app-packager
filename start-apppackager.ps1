@@ -36,7 +36,7 @@
     ScriptName : start-apppackager.ps1
     Purpose    : Main window of AppPackager
     Owner      : CM Engineering
-    Version    : 2026.12.05.0178
+    Version    : 2026.12.04.0178
     Updated    : 2026-09-09
 #>
 
@@ -2599,14 +2599,25 @@ function Invoke-PackagerGetLatestVersion {
 }
 
 function Test-MecmDriveRoot {
-    # True when the root of a site drive is the provider that was asked for.
-    # A short name and its fully qualified name are the same machine. With no
-    # provider asked for, any root passes.
-    param([AllowNull()][AllowEmptyString()][string]$Root, [AllowNull()][AllowEmptyString()][string]$Provider)
+    # True when the root of a site drive names the provider that was asked for: the same text, or one side in the short
+    # form that DNS resolves to the full name on the other side. The same first label does not prove the same host: the
+    # DNS suffix of this computer can complete the short name with another domain. A failed lookup is not a match. With
+    # no provider asked for, any root passes. The function calls no other function: background runspaces get its text.
+    param(
+        [AllowNull()][AllowEmptyString()][string]$Root,
+        [AllowNull()][AllowEmptyString()][string]$Provider,
+        # Gives the full DNS name of a computer name; a test replaces it.
+        [scriptblock]$Resolver = { param($Name) [System.Net.Dns]::GetHostEntry($Name).HostName }
+    )
     if ([string]::IsNullOrWhiteSpace($Provider)) { return $true }
-    $a = ([string]$Root).Trim().TrimEnd('\').ToLowerInvariant()
-    $b = $Provider.Trim().TrimEnd('\').ToLowerInvariant()
-    return ($a -eq $b -or $a.StartsWith($b + '.') -or $b.StartsWith($a + '.'))
+    $have = ([string]$Root).Trim().TrimEnd('\').TrimEnd('.')
+    $want = $Provider.Trim().TrimEnd('\').TrimEnd('.')
+    if ($have -eq $want) { return $true }
+    if ($have.Contains('.') -eq $want.Contains('.') -or ($have -split '\.')[0] -ne ($want -split '\.')[0]) { return $false }
+    if ($have.Contains('.')) { $full = $have; $short = $want } else { $full = $want; $short = $have }
+    try { $resolved = [string](& $Resolver $short) }
+    catch { return $false }
+    return ($resolved.TrimEnd('.') -eq $full)
 }
 
 function Get-OneClickObservedSkipReason {

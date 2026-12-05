@@ -55,12 +55,36 @@ Describe 'The site query connects to the provider that was asked for' {
     }
 
     It 'compares the drive root with the provider' {
-        Test-MecmDriveRoot -Root 'cm01' -Provider 'cm01' | Should -BeTrue
-        Test-MecmDriveRoot -Root 'CM01.lab.test' -Provider 'cm01' | Should -BeTrue
-        Test-MecmDriveRoot -Root 'cm01' -Provider 'CM01.lab.test' | Should -BeTrue
-        Test-MecmDriveRoot -Root 'cm02' -Provider 'cm01' | Should -BeFalse
-        Test-MecmDriveRoot -Root 'cm01x' -Provider 'cm01' | Should -BeFalse
-        Test-MecmDriveRoot -Root 'anything' -Provider '' | Should -BeTrue
+        $never = { throw 'no lookup expected' }
+        Test-MecmDriveRoot -Root 'cm01' -Provider 'CM01\' -Resolver $never | Should -BeTrue
+        Test-MecmDriveRoot -Root 'CM01.lab.test.' -Provider 'cm01.LAB.test' -Resolver $never | Should -BeTrue
+        Test-MecmDriveRoot -Root 'cm02' -Provider 'cm01' -Resolver $never | Should -BeFalse
+        Test-MecmDriveRoot -Root 'cm01x' -Provider 'cm01' -Resolver $never | Should -BeFalse
+        Test-MecmDriveRoot -Root 'cm02.lab.test' -Provider 'cm01' -Resolver $never | Should -BeFalse
+        Test-MecmDriveRoot -Root 'cm01.lab' -Provider 'cm01.lab.test' -Resolver $never | Should -BeFalse
+        Test-MecmDriveRoot -Root 'anything' -Provider '' -Resolver $never | Should -BeTrue
+    }
+
+    It 'keeps the drive <Root> for <Provider> when DNS gives the full name for the short one' -ForEach @(
+        @{ Root = 'CM01.lab.test'; Provider = 'cm01' }
+        @{ Root = 'cm01'; Provider = 'CM01.lab.test' }
+    ) {
+        $asked = New-Object System.Collections.Generic.List[string]
+        Test-MecmDriveRoot -Root $Root -Provider $Provider -Resolver { param($Name) $asked.Add($Name); 'CM01.lab.test.' } | Should -BeTrue
+        $asked.Count | Should -Be 1
+        $asked[0] | Should -Be 'cm01'
+    }
+
+    It 'does not keep a drive when DNS gives another domain or no answer' {
+        Test-MecmDriveRoot -Root 'cm01.fabrikam.test' -Provider 'cm01' -Resolver { 'cm01.lab.test' } | Should -BeFalse
+        Test-MecmDriveRoot -Root 'cm01' -Provider 'cm01.fabrikam.test' -Resolver { 'cm01.lab.test' } | Should -BeFalse
+        Test-MecmDriveRoot -Root 'cm01.lab.test' -Provider 'cm01' -Resolver { throw 'no such host' } | Should -BeFalse
+    }
+
+    It 'asks DNS when no resolver is given' {
+        Test-MecmDriveRoot -Root 'zzq-no-such-host.invalid' -Provider 'zzq-no-such-host' | Should -BeFalse
+        $full = [string][System.Net.Dns]::GetHostEntry('localhost').HostName
+        Test-MecmDriveRoot -Root $full -Provider ($full -split '\.')[0] | Should -BeTrue
     }
 
     It 'rebuilds an existing site drive that points at another provider' {
