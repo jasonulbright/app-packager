@@ -1073,7 +1073,8 @@ function Resolve-SuiteToolSite {
         With a site, the first start of the tool for that site copies the tool's old site data into
         sites\<SITE>\tools\<tool> (Invoke-SuiteSiteMigration -Tool: copy, verify the SHA-256, keep the old files) and writes
         tools\<tool>\migrated.json. A later start skips the copy. With an open conflict or a linked path there is no
-        tools\<tool>\migrated.json, and a later start tries again. A site that reuses a code (AB1~2) gets no copy.
+        tools\<tool>\migrated.json, and a later start tries again: it copies only what no earlier start copied. A site
+        that reuses a code (AB1~2) gets no copy.
         Returns Active, Tool, SiteFolder, SiteCode, Provider, Source, SiteRoot, ToolFolder, DataRoot, Migration, Reason.
     .PARAMETER Tool
         The tool folder name, for example site-hygiene.
@@ -4587,7 +4588,8 @@ function Invoke-SuiteSiteMigration {
     .DESCRIPTION
         Each copy is accepted only when its SHA-256 equals the source. Old files stay and keep their content. Global items
         stay where they are. Secrets are never copied. A second run changes nothing. A run that stopped resumes where it
-        stopped. A destination with other content is kept and reported (Conflict). -DryRun lists every item with scope,
+        stopped. A file that an earlier run copied is not copied again, also when it was removed or changed since
+        (SourceChanged). Another destination with other content is kept and reported (Conflict). -DryRun lists every item with scope,
         source, destination and hash, and writes nothing. Without a site code nothing is migrated and the report says why.
         Returns a report object. Format-SuiteSiteMigrationReport turns it into text.
     .PARAMETER SuiteRoot
@@ -4865,10 +4867,23 @@ function Invoke-SuiteSiteMigration {
     elseif ($dry) { $outcome = 'DryRun' }
     elseif ($copied -gt 0) { if ($problems) { $outcome = 'MigratedWithConflicts' } else { $outcome = 'Migrated' } }
     else { if ($problems -or $changedSource) { $outcome = 'NothingChangedWithConflicts' } else { $outcome = 'NothingChanged' } }
-    if (-not $dry -and -not $failed -and $problems -eq 0) {
-        Write-SuiteMigrationMarker -SiteFolder $siteFolder -Previous $marker -Done $done.ToArray() -Complete $true -Now $now
+    # With an open problem the marker stays incomplete. It still records what is in place, so a later run does not copy it.
+    if (-not $dry -and -not $failed -and ($problems -eq 0 -or $done.Count -gt 0)) {
+        Write-SuiteMigrationMarker -SiteFolder $siteFolder -Previous $marker -Done $done.ToArray() -Complete ($problems -eq 0) -Now $now
     }
     return [pscustomobject]@{ DryRun = $dry; SiteCode = $siteCode; SiteFolder = $siteFolder; Outcome = $outcome; Reason = ''; Items = $items.ToArray() }
+}
+
+function Test-SuiteMigrationRecorded {
+    # True when the marker records that this source is in place at this destination, from this run or an earlier one.
+    param($Candidate, $Marker)
+    return (@($Marker.Items | Where-Object { $_.destination -ieq $Candidate.Destination -and $_.source -ieq $Candidate.Source }).Count -gt 0)
+}
+
+function New-SuiteMigrationKeptItem {
+    # The destination of an earlier copy is gone or differs. The user or a tool did that, or the old file changed since.
+    param($Candidate, [string]$Sha256)
+    return (New-SuiteMigrationItem $Candidate.Id 'site' $Candidate.Source $Candidate.Destination $Sha256 'SourceChanged' 'copied earlier; kept as it is now')
 }
 
 function Invoke-SuiteMigrationCandidate {
@@ -4878,13 +4893,14 @@ function Invoke-SuiteMigrationCandidate {
         if ($c.Kind -eq 'merge') { return (Invoke-SuiteMigrationMerge -Candidate $c -DryRun:$DryRun -Hook $Hook -Marker $Marker) }
         $srcHash = Get-SuiteMigrationHash -Path $c.Source
         $detail = [string]$c.Detail
+        $recorded = Test-SuiteMigrationRecorded -Candidate $c -Marker $Marker
         if (Test-Path -LiteralPath $c.Destination -PathType Leaf) {
             $destHash = Get-SuiteMigrationHash -Path $c.Destination
             if ($destHash -eq $srcHash) { return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $srcHash 'AlreadyDone' $detail) }
-            $recorded = @($Marker.Items | Where-Object { $_.destination -ieq $c.Destination -and $_.source -ieq $c.Source -and $_.sha256 -eq $destHash }).Count -gt 0
-            if ($recorded) { return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $srcHash 'SourceChanged' 'the source changed after the earlier copy; the copy is kept as it is') }
+            if ($recorded) { return (New-SuiteMigrationKeptItem -Candidate $c -Sha256 $srcHash) }
             return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $srcHash 'Conflict' "the destination exists with different content (SHA-256 $destHash); both are kept")
         }
+        if ($recorded) { return (New-SuiteMigrationKeptItem -Candidate $c -Sha256 $srcHash) }
         if (Test-Path -LiteralPath $c.Destination -PathType Container) { return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $srcHash 'Conflict' 'the destination is a folder; kept') }
         if ($DryRun) { return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $srcHash 'Planned' $detail) }
         Copy-SuiteMigrationVerified -Source $c.Source -Destination $c.Destination -ExpectedHash $srcHash -Hook $Hook
@@ -4903,13 +4919,16 @@ function Invoke-SuiteMigrationMerge {
     $owned = $c.Owned
     $ownedBytes = ConvertTo-SuiteMigrationJsonBytes -Object ([pscustomobject]$owned)
     $ownedHash = Get-SuiteMigrationBytesHash $ownedBytes
+    $recorded = Test-SuiteMigrationRecorded -Candidate $c -Marker $Marker
     if (-not (Test-Path -LiteralPath $c.Destination -PathType Leaf)) {
+        if ($recorded) { return (New-SuiteMigrationKeptItem -Candidate $c -Sha256 $ownedHash) }
         if ($DryRun) { return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $ownedHash 'Planned' ('keys: ' + (@($owned.Keys) -join ', '))) }
         Write-SuiteMigrationVerified -Destination $c.Destination -Bytes $ownedBytes -ExpectedHash $ownedHash -Hook $Hook
         return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $ownedHash 'Copied' ('keys: ' + (@($owned.Keys) -join ', ')))
     }
     $existing = Read-SuiteMigrationJson -Path $c.Destination
     if ($null -eq $existing -or $existing -isnot [pscustomobject]) {
+        if ($recorded) { return (New-SuiteMigrationKeptItem -Candidate $c -Sha256 $ownedHash) }
         return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $ownedHash 'Conflict' 'the destination exists and is not a JSON object; kept')
     }
     $conflicts = @(); $toAdd = @()
@@ -4917,13 +4936,11 @@ function Invoke-SuiteMigrationMerge {
         if (-not $existing.PSObject.Properties[$key]) { $toAdd += $key }
         elseif ((ConvertTo-SuiteMigrationCanonical $existing.$key) -ne (ConvertTo-SuiteMigrationCanonical $owned[$key])) { $conflicts += $key }
     }
+    if (-not $conflicts.Count -and -not $toAdd.Count) { return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination (Get-SuiteMigrationHash -Path $c.Destination) 'AlreadyDone') }
+    if ($recorded) { return (New-SuiteMigrationKeptItem -Candidate $c -Sha256 $ownedHash) }
     if ($conflicts.Count -gt 0) {
-        $destHash = Get-SuiteMigrationHash -Path $c.Destination
-        $recorded = @($Marker.Items | Where-Object { $_.destination -ieq $c.Destination -and $_.source -ieq $c.Source -and $_.sha256 -eq $destHash }).Count -gt 0
-        if ($recorded) { $status = 'SourceChanged'; $lead = 'the source changed after the earlier copy; kept: ' } else { $status = 'Conflict'; $lead = 'the destination has other values for: ' }
-        return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $ownedHash $status ($lead + ($conflicts -join ', ') + '; both are kept'))
+        return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $ownedHash 'Conflict' ('the destination has other values for: ' + ($conflicts -join ', ') + '; both are kept'))
     }
-    if ($toAdd.Count -eq 0) { return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination (Get-SuiteMigrationHash -Path $c.Destination) 'AlreadyDone') }
     foreach ($key in $toAdd) { Add-Member -InputObject $existing -NotePropertyName $key -NotePropertyValue $owned[$key] }
     $bytes = ConvertTo-SuiteMigrationJsonBytes -Object $existing
     $hash = Get-SuiteMigrationBytesHash $bytes

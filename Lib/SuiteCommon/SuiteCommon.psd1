@@ -39,6 +39,8 @@
         'Get-SuiteActiveSite'
         'Get-SuiteSiteList'
         'ConvertTo-SuiteSettingsTable'
+        'Enter-SuiteFileLock'
+        'Exit-SuiteFileLock'
         'Set-SuiteSiteIdentity'
         'Set-SuiteActiveSite'
         'Resolve-SuiteToolSite'

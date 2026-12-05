@@ -439,3 +439,39 @@ Describe 'Invoke-AppSiteFileImport' {
         Get-AppSiteFileNewName -Content $content | Should -BeExactly 'EF3'
     }
 }
+
+Describe 'Update-AppSiteIdentity writes site.json under the lock of the shared library' {
+    BeforeEach { $script:fx = New-Fixture }
+    AfterEach { Remove-Fixture -Fixture $script:fx }
+
+    It 'writes nothing while another thread holds the file, and writes after the release' {
+        New-Site -Name 'AB1' -Provider 'cm.ab1.example.com' | Out-Null
+        $path = Join-Path (Get-SuiteSiteFolder -SiteCode 'AB1') 'site.json'
+        $before = [IO.File]::ReadAllText($path)
+        $ready = New-Object System.Threading.ManualResetEventSlim $false
+        $release = New-Object System.Threading.ManualResetEventSlim $false
+        $other = [powershell]::Create()
+        try {
+            [void]$other.AddScript({
+                    param($Manifest, $Path, $Ready, $Release)
+                    Import-Module $Manifest -DisableNameChecking -WarningAction SilentlyContinue
+                    $lock = Enter-SuiteFileLock -Path $Path
+                    try { $Ready.Set(); [void]$Release.Wait(60000) }
+                    finally { Exit-SuiteFileLock -Lock $lock }
+                }).AddArgument((Join-Path $script:RepoRoot 'Lib\SuiteCommon\SuiteCommon.psd1')).AddArgument($path).AddArgument($ready).AddArgument($release)
+            $run = $other.BeginInvoke()
+            $ready.Wait(30000) | Should -BeTrue
+            { Update-AppSiteIdentity -SiteName 'AB1' -Provider 'cm2.ab1.example.com' -Label 'Renamed' } | Should -Throw '*Another process holds site.json*'
+            [IO.File]::ReadAllText($path) | Should -BeExactly $before
+            $release.Set()
+            [void]$other.EndInvoke($run)
+            Update-AppSiteIdentity -SiteName 'AB1' -Provider 'cm2.ab1.example.com' -Label 'Renamed'
+        }
+        finally { $release.Set(); $other.Dispose() }
+        $identity = Read-Json -Path $path
+        $identity.label | Should -BeExactly 'Renamed'
+        @($identity.providers) | Should -Be @('cm2.ab1.example.com', 'cm.ab1.example.com')
+        Update-AppSiteIdentity -SiteName 'AB1'
+        (Read-Json -Path $path).label | Should -BeExactly 'Renamed'
+    }
+}
