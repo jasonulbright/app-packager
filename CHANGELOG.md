@@ -1,13 +1,13 @@
 # Changelog
 
-## [2026.12.04.0178] - 2026-12-04
+## [2026.12.05.0178] - 2026-12-05
 
 ### Fixed
 
 - Compare WSUS versions without the digits of x86_64 and bit widths.
 - Keep the site drive only when DNS confirms a short or full server name.
 - Name the site server in the connection log line.
-- Take the shared library from 2026.11.22.0108 to 2026.12.04.0129.
+- Take the shared library from 2026.11.22.0108 to 2026.12.05.0129.
 
 ## [2026.12.04.0177] - 2026-12-04
 
