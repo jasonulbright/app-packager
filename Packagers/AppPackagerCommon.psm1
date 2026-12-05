@@ -1406,23 +1406,6 @@ function Resolve-CMProviderMachineName {
 }
 
 
-function Import-AppConfigurationManagerModule {
-    # Imports the console module before SuiteCommon would. The module makes a site drive for each entry of the
-    # console's recent list while it loads. Two entries of one site (full and short server name) give "A drive
-    # with the name '<code>' already exists", and that error must not stop the import. The cmdlets decide.
-    # With no module file the answer is True: SuiteCommon reports the missing console.
-    if (Get-Module -Name ConfigurationManager) { return $true }
-    $path = Resolve-ConfigurationManagerModulePath
-    if (-not $path) { return $true }
-    Import-Module -Name $path -Force -Global -DisableNameChecking -ErrorAction SilentlyContinue -ErrorVariable importErrors
-    if (-not (Get-Command -Name Get-CMApplication -ErrorAction SilentlyContinue)) {
-        Write-Log ("Failed to import ConfigurationManager module from {0}: {1}" -f $path, (@($importErrors) -join '; ')) -Level ERROR
-        return $false
-    }
-    Write-Log "Imported ConfigurationManager module from $path"
-    return $true
-}
-
 function Connect-CMSite {
     param(
         [Parameter(Mandatory)][string]$SiteCode,
@@ -1437,15 +1420,6 @@ function Connect-CMSite {
         -not (Get-PSDrive -Name $SiteCode -PSProvider CMSite -ErrorAction SilentlyContinue)) {
         Write-Log "Configuration Manager PSDrive '$SiteCode' is not available and no provider computer name is configured. Set Site server / SMS Provider in Options > Connections > ConfigMgr, copy the ProviderMachineName value from the AdminUI connect script, or set APP_PACKAGER_CM_PROVIDER." -Level ERROR
         return $false
-    }
-    if (-not (Import-AppConfigurationManagerModule)) { return $false }
-    # SuiteCommon replaces a drive whose root text differs from the provider. A drive of the same host in its
-    # short or full form stays; a drive of another host is replaced.
-    $drive = Get-PSDrive -Name $SiteCode -PSProvider CMSite -ErrorAction SilentlyContinue
-    if ($drive -and $provider -and [string]$drive.Root) {
-        $have = ([string]$drive.Root).Trim().TrimEnd('\')
-        $want = ([string]$provider).Trim().TrimEnd('\')
-        if ($have.Contains('.') -ne $want.Contains('.') -and ($have -split '\.')[0] -eq ($want -split '\.')[0]) { $provider = [string]$drive.Root }
     }
     return (SuiteCommon\Connect-CMSite -SiteCode $SiteCode -SMSProvider $provider -SkipSiteVerification)
 }

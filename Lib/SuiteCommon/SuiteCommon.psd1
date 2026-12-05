@@ -1,6 +1,6 @@
 @{
     RootModule        = 'SuiteCommon.psm1'
-    ModuleVersion = '2026.11.22.0108'
+    ModuleVersion = '2026.12.05.0129'
     GUID              = '7c1f2a9e-4b3d-4f8a-9c6e-2d5b8e1a7f40'
     Author            = 'Jason Ulbright'
     Description       = 'Shared core for the Configuration Manager tool suite: logging, CM site connection, settings persistence, window chrome, theming, dialogs.'
@@ -36,8 +36,27 @@
         'Get-SuiteDataRoot'
         'Get-SuiteSiteFolder'
         'Get-SuiteActiveSite'
+        'Get-SuiteSiteList'
+        'ConvertTo-SuiteSettingsTable'
+        'Set-SuiteSiteIdentity'
+        'Set-SuiteActiveSite'
+        'Resolve-SuiteToolSite'
+        'Resolve-SuiteToolPath'
+        'Read-SuiteToolPrefs'
+        'Save-SuiteToolPrefs'
+        'Set-SuiteFooterNote'
+        'Start-SuiteSiteWatch'
         'Invoke-SuiteSiteMigration'
         'Format-SuiteSiteMigrationReport'
+
+        # Handoff files
+        'Get-SuiteHandoffPath'
+        'Write-SuiteHandoff'
+        'Read-SuiteHandoff'
+        'ConvertTo-SuiteStaleHours'
+        'Format-SuiteAge'
+        'Get-SuiteDataAge'
+        'ConvertFrom-SuiteUtcText'
 
         # Window chrome
         'Get-TitleBarDragHeight'
@@ -80,6 +99,10 @@
         'Get-SuiteCollectionMemberPlan'
         'Get-SuiteCollectionMemberChunk'
         'Read-SuiteCollectionMember'
+        'Invoke-SuiteUiWork'
+        'Add-SuiteWorkItem'
+        'Test-SuiteWorkCancel'
+        'Test-SuiteUiWorkActive'
 
         # Window test helpers
         'Get-SuiteContrastRatio'
