@@ -11,6 +11,10 @@
 - Warn when a Skip publish of MSIX finds an application without MSIX detection.
 - Keep Discover finding Unity Hub 3 and AxCrypt from the earlier installers.
 - Find older releases named "Name - version (x64)" for supersedence and Check ConfigMgr.
+- Provision AxCrypt, Unity Hub and Oh My Posh for all regions on client Windows.
+- Provision App Installer and PowerShell 7 (MSIX) for all regions on client Windows.
+- Remove the App Installer and PowerShell 7 (MSIX) bundles with the bundle filter.
+- Add the x86 Windows App Runtime to the AxCrypt content.
 
 ## [2026.12.05.0178] - 2026-12-05
 

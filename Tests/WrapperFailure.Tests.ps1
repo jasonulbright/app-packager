@@ -114,7 +114,7 @@ Describe 'AppX wrappers' {
         New-Item -ItemType Directory -Path (Join-Path $folder 'Dependencies\x64') -Force | Out-Null
         Set-Content -LiteralPath (Join-Path $folder 'a.msix') -Value 'x'
         $install = (New-MsixWrapperContent -MsixFileName 'a.msix' -DependencyFileName 'Dependencies\x64\runtime.msix').Install
-        $stubs = 'function Add-AppxProvisionedPackage { [CmdletBinding()] param([switch]$Online, $PackagePath, [string[]]$DependencyPackagePath, [switch]$SkipLicense) [Console]::Out.WriteLine("dependency=" + ($DependencyPackagePath -join "|")) }'
+        $stubs = 'function Add-AppxProvisionedPackage { [CmdletBinding()] param([switch]$Online, $PackagePath, [string[]]$DependencyPackagePath, [switch]$SkipLicense, [string]$Regions) [Console]::Out.WriteLine("dependency=" + ($DependencyPackagePath -join "|")) }'
 
         (Invoke-Wrapper -Script $install -Stubs $stubs -Folder $folder).ExitCode | Should -Be 1
         Set-Content -LiteralPath (Join-Path $folder 'Dependencies\x64\runtime.msix') -Value 'x'

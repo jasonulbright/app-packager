@@ -80,6 +80,7 @@
         'New-PostgreSqlSuperuserSecretBlock'
         'New-TargetSecretBlock'
         'New-MsixWrapperContent'
+        'Get-MsixRegionScript'
         'Get-MsixManifestDocument'
         'Get-MsixPublisherId'
         'New-MsixDetectionScript'

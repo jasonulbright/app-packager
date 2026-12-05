@@ -72,6 +72,18 @@ Describe 'AxCrypt signature' {
     }
 }
 
+Describe 'AxCrypt framework architectures' {
+    It 'stages and provisions the x64 and the x86 framework package' {
+        $text = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\Packagers\package-axcrypt.ps1') -Raw
+        $text | Should -Match "\`$RuntimeArchitectures = @\('x64', 'x86'\)"
+        $text | Should -Match '-DependencyFileName \$dependencyFiles'
+        $install = (New-MsixWrapperContent -MsixFileName 'a.msix' -DependencyFileName 'Dependencies\x64\r.msix', 'Dependencies\x86\r.msix').Install
+        $install | Should -Match 'Dependencies\\x64\\r\.msix.*Dependencies\\x86\\r\.msix'
+        $install | Should -Match "ProductType -eq 1 .*Regions'\] = 'all'"
+        $install | Should -Match '-SkipLicense -ErrorAction Stop @regions'
+    }
+}
+
 Describe 'AxCrypt in Discover' {
     It 'is still found by the installed name of the earlier installer' {
         $header = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\Packagers\package-axcrypt.ps1') -Raw

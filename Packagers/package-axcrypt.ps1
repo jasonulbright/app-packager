@@ -16,8 +16,8 @@ ArpName: AxCrypt*
 
 .DESCRIPTION
     Downloads the current AxCrypt x64 MSIX from the vendor distribution host and
-    the Windows App Runtime framework package that AxCrypt needs, checks the
-    identity and the signature of both, stages content to a versioned local
+    the x64 and x86 Windows App Runtime framework packages (provisioning on x64
+    Windows takes both), checks identity and signature, stages content to a versioned local
     folder, and creates a ConfigMgr Application that provisions AxCrypt for every
     user (Add-AppxProvisionedPackage with -DependencyPackagePath) with script
     detection.
@@ -110,12 +110,13 @@ $MsixFileName    = "axcrypt-3-appsetup-win_x64.msix"
 $PackageIdentity = "AxCrypt"
 $SignerName      = "AxCrypt AB"
 
-# The redistributable archive of the Windows App Runtime and the framework package inside it.
+# The redistributable archive of the Windows App Runtime. Provisioning on x64 Windows takes the framework
+# packages of both architectures.
 $RuntimeZipUrl    = "https://aka.ms/windowsappsdk/1.7/1.7.260224002/Microsoft.WindowsAppRuntime.Redist.1.7.zip"
 $RuntimeZipName   = "Microsoft.WindowsAppRuntime.Redist.1.7.zip"
 $RuntimeZipSha256 = "C6E2D4C7D1E73899CC666093930E09349D288AA52DA1B6357A1F4917692F8D39"
-$RuntimeEntry     = "MSIX/win10-x64/Microsoft.WindowsAppRuntime.1.7.msix"
-$RuntimeRelative  = "Dependencies\x64\Microsoft.WindowsAppRuntime.1.7.msix"
+$RuntimeFileName  = "Microsoft.WindowsAppRuntime.1.7.msix"
+$RuntimeArchitectures = @('x64', 'x86')
 
 $VendorFolder = "AxCrypt"
 $AppFolder    = "AxCrypt"
@@ -283,17 +284,22 @@ function Invoke-StageAxCrypt {
 
     # --- Windows App Runtime ---
     $runtimeZip = Get-WindowsAppRuntimeArchive
-    $runtime = Join-Path $localContentPath $RuntimeRelative
-    Expand-WindowsAppRuntime -ZipPath $runtimeZip -Entry $RuntimeEntry -Destination $runtime
-    $null = Assert-VendorSignature -Path $runtime -Name 'Microsoft Corporation'
-    $framework = Get-MsixManifestDocument -Path $runtime
-    Assert-FrameworkDependency -Application $package.Manifest -Framework $framework
-    Write-Log "Dependency staged            : $RuntimeRelative $($framework.Package.Identity.Version)"
+    $dependencyFiles = @()
+    foreach ($architecture in $RuntimeArchitectures) {
+        $relative = "Dependencies\$architecture\$RuntimeFileName"
+        $runtime = Join-Path $localContentPath $relative
+        Expand-WindowsAppRuntime -ZipPath $runtimeZip -Entry "MSIX/win10-$architecture/$RuntimeFileName" -Destination $runtime
+        $null = Assert-VendorSignature -Path $runtime -Name 'Microsoft Corporation'
+        $framework = Get-MsixManifestDocument -Path $runtime
+        Assert-FrameworkDependency -Application $package.Manifest -Framework $framework
+        Write-Log "Dependency staged            : $relative $($framework.Package.Identity.Version)"
+        $dependencyFiles += $relative
+    }
     Write-Log ""
 
     # --- Content wrappers ---
     $wrappers = New-MsixWrapperContent -MsixFileName $MsixFileName -SignatureSha1 $thumbprint `
-        -PublisherId $publisherId -DependencyFileName $RuntimeRelative
+        -PublisherId $publisherId -DependencyFileName $dependencyFiles
     Write-ContentWrappers -OutputPath $localContentPath `
         -InstallPs1Content $wrappers.Install `
         -UninstallPs1Content $wrappers.Uninstall

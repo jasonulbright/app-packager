@@ -3531,6 +3531,24 @@ function New-MsiWrapperContent {
     }
 }
 
+function Get-MsixRegionScript {
+    <#
+    .SYNOPSIS
+        Returns the lines of a generated install script that set $regions for
+        the call to Add-AppxProvisionedPackage.
+
+    .DESCRIPTION
+        Without a region list, Windows provisions a package only if it is
+        pinned to the Start layout. -Regions applies to client Windows, version
+        1803 (build 17134) and later.
+    #>
+    return (@(
+        '$regions = @{}',
+        'try { $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }',
+        'if ($os.ProductType -eq 1 -and [int]$os.BuildNumber -ge 17134) { $regions[''Regions''] = ''all'' }'
+    ) -join "`r`n")
+}
+
 function New-MsixWrapperContent {
     <#
     .SYNOPSIS
@@ -3621,7 +3639,8 @@ function New-MsixWrapperContent {
 
     if ($Provisioned) {
         $installBody = $dependencyLines + @(
-            ('try {{ Add-AppxProvisionedPackage -Online -PackagePath $msixPath{0} -SkipLicense -ErrorAction Stop | Out-Null }} catch {{ [Console]::Error.WriteLine($_.Exception.Message); exit 1 }}' -f $dependencyArgument)
+            (Get-MsixRegionScript),
+            ('try {{ Add-AppxProvisionedPackage -Online -PackagePath $msixPath{0} -SkipLicense -ErrorAction Stop @regions | Out-Null }} catch {{ [Console]::Error.WriteLine($_.Exception.Message); exit 1 }}' -f $dependencyArgument)
         )
         # Both removals run even when the first one fails: a user copy that is newer than the provisioned
         # package refuses the deprovision, while the removal for all users then takes the provisioning

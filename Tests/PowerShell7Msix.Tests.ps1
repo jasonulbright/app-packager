@@ -92,7 +92,8 @@ Describe 'PowerShell 7 MSIX scripts' {
         $text = New-PowerShellMsixInstallScript -BundleFileName 'PowerShell-7.7.0.msixbundle'
         Test-Parses $text | Should -BeTrue
         $text | Should -Match "Join-Path \`$PSScriptRoot 'PowerShell-7\.7\.0\.msixbundle'"
-        $text | Should -Match 'Add-AppxProvisionedPackage -Online -PackagePath \$bundle -SkipLicense'
+        $text | Should -Match 'Add-AppxProvisionedPackage -Online -PackagePath \$bundle -SkipLicense @regions'
+        $text | Should -Match "ProductType -eq 1 .*Regions'\] = 'all'"
         $text | Should -Match '10\.0\.17763'
     }
 
@@ -100,7 +101,7 @@ Describe 'PowerShell 7 MSIX scripts' {
         $text = New-PowerShellMsixUninstallScript -PackageIdentity 'Microsoft.PowerShell'
         Test-Parses $text | Should -BeTrue
         $text.IndexOf('Remove-AppxPackage') | Should -BeLessThan $text.IndexOf('Remove-AppxProvisionedPackage')
-        $text | Should -Match "Get-AppxPackage -AllUsers -Name 'Microsoft\.PowerShell'"
+        $text | Should -Match "Get-AppxPackage -AllUsers -PackageTypeFilter Bundle -Name 'Microsoft\.PowerShell'"
         $text | Should -Match 'still present'
     }
 

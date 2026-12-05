@@ -277,7 +277,8 @@ function New-PowerShellMsixInstallScript {
         '    if ([Environment]::OSVersion.Version -lt [version]''10.0.17763'') { throw ''PowerShell 7 (MSIX) needs Windows 10 version 1809 (build 17763) or later.'' }',
         ('    $bundle = Join-Path $PSScriptRoot ''{0}''' -f $BundleFileName),
         '    if (-not (Test-Path -LiteralPath $bundle)) { throw "The bundle is missing from the content folder: $bundle" }',
-        '    Add-AppxProvisionedPackage -Online -PackagePath $bundle -SkipLicense | Out-Null',
+        (Get-MsixRegionScript),
+        '    Add-AppxProvisionedPackage -Online -PackagePath $bundle -SkipLicense @regions | Out-Null',
         '}',
         'catch {',
         '    [Console]::Error.WriteLine($_.Exception.Message)',
@@ -294,7 +295,8 @@ function New-PowerShellMsixUninstallScript {
     return (@(
         '$ErrorActionPreference = ''Stop''',
         'try {',
-        ('    foreach ($package in @(Get-AppxPackage -AllUsers -Name ''{0}'')) {{' -f $PackageIdentity),
+        # Without the Bundle filter the query returns the main package, and a removal for all users works on the bundle.
+        ('    foreach ($package in @(Get-AppxPackage -AllUsers -PackageTypeFilter Bundle -Name ''{0}'')) {{' -f $PackageIdentity),
         '        # A profile that is not loaded fails with 0x80073D19; the provisioning is removed anyway.',
         '        try { Remove-AppxPackage -Package $package.PackageFullName -AllUsers -ErrorAction Stop } catch { }',
         '    }',

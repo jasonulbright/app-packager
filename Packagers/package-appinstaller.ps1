@@ -306,7 +306,8 @@ function New-AppInstallerInstallScript {
         '    if ($dependencies.Count -eq 0) { throw "No dependency packages for $folder in the content folder." }',
         '    $license = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter ''*_License1.xml'' | ForEach-Object { $_.FullName }) | Select-Object -First 1',
         '    if (-not $license) { throw ''The license file is missing from the content folder.'' }',
-        '    Add-AppxProvisionedPackage -Online -PackagePath $bundle -DependencyPackagePath $dependencies -LicensePath $license | Out-Null',
+        (Get-MsixRegionScript),
+        '    Add-AppxProvisionedPackage -Online -PackagePath $bundle -DependencyPackagePath $dependencies -LicensePath $license @regions | Out-Null',
         '}',
         'catch {',
         '    [Console]::Error.WriteLine($_.Exception.Message)',
@@ -323,7 +324,8 @@ function New-AppInstallerUninstallScript {
     return (@(
         '$ErrorActionPreference = ''Stop''',
         'try {',
-        ('    foreach ($package in @(Get-AppxPackage -AllUsers -Name ''{0}'')) {{' -f $PackageIdentity),
+        # Without the Bundle filter the query returns the main package, and a removal for all users works on the bundle.
+        ('    foreach ($package in @(Get-AppxPackage -AllUsers -PackageTypeFilter Bundle -Name ''{0}'')) {{' -f $PackageIdentity),
         '        # A profile that is not loaded fails with 0x80073D19; the provisioning is removed anyway.',
         '        try { Remove-AppxPackage -Package $package.PackageFullName -AllUsers -ErrorAction Stop } catch { }',
         '    }',

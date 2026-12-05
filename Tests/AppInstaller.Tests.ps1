@@ -96,7 +96,8 @@ Describe 'App Installer scripts' {
         $text = New-AppInstallerInstallScript -BundleFileName 'Bundle.msixbundle'
         Test-Parses $text | Should -BeTrue
         $text | Should -Match "Join-Path \`$PSScriptRoot 'Bundle\.msixbundle'"
-        $text | Should -Match 'Add-AppxProvisionedPackage -Online -PackagePath \$bundle -DependencyPackagePath \$dependencies -LicensePath \$license'
+        $text | Should -Match 'Add-AppxProvisionedPackage -Online -PackagePath \$bundle -DependencyPackagePath \$dependencies -LicensePath \$license @regions'
+        $text | Should -Match "ProductType -eq 1 .*Regions'\] = 'all'"
         $text | Should -Match "10\.0\.17763"
         $text | Should -Match 'AMD64'
         $text | Should -Match 'ARM64'
@@ -107,7 +108,7 @@ Describe 'App Installer scripts' {
         $text = New-AppInstallerUninstallScript -PackageIdentity 'Microsoft.DesktopAppInstaller'
         Test-Parses $text | Should -BeTrue
         $text.IndexOf('Remove-AppxPackage') | Should -BeLessThan $text.IndexOf('Remove-AppxProvisionedPackage')
-        $text | Should -Match "Get-AppxPackage -AllUsers -Name 'Microsoft\.DesktopAppInstaller'"
+        $text | Should -Match "Get-AppxPackage -AllUsers -PackageTypeFilter Bundle -Name 'Microsoft\.DesktopAppInstaller'"
         $text | Should -Match 'still present'
     }
 
