@@ -17,6 +17,7 @@
         'Connect-CMSite'
         'Disconnect-CMSite'
         'Test-CMConnection'
+        'Test-SuiteCMDriveProvider'
         'Get-CMConnectionInfo'
         'Test-CMSiteCodeMatchesProvider'
 

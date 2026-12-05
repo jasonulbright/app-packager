@@ -5,9 +5,12 @@
 ### Fixed
 
 - Compare WSUS versions without the digits of x86_64 and bit widths.
-- Keep the site drive only when DNS confirms a short or full server name.
+- Keep a drive for the other form of the server name only when confirmed.
 - Name the site server in the connection log line.
 - Take the shared library from 2026.11.22.0108 to 2026.12.05.0129.
+- Write the shared site file from one process at a time.
+- Copy old site data again at the next start while a conflict is open.
+- Copy Pivots sessions that name no site only into their own site.
 
 ## [2026.12.04.0177] - 2026-12-04
 

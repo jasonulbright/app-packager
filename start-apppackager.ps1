@@ -2601,11 +2601,14 @@ function Invoke-PackagerGetLatestVersion {
 function Test-MecmDriveRoot {
     # True when the root of a site drive names the provider that was asked for: the same text, or one side in the short
     # form that DNS resolves to the full name on the other side. The same first label does not prove the same host: the
-    # DNS suffix of this computer can complete the short name with another domain. A failed lookup is not a match. With
+    # DNS suffix of this computer can complete the short name with another domain. A failed lookup is not a match. In the
+    # other form the connection of the open drive must also be to that computer, because it stays when DNS changes. With
     # no provider asked for, any root passes. The function calls no other function: background runspaces get its text.
     param(
         [AllowNull()][AllowEmptyString()][string]$Root,
         [AllowNull()][AllowEmptyString()][string]$Provider,
+        # The computer that the connection of the open drive is to; empty when the drive does not show it.
+        [AllowNull()][AllowEmptyString()][string]$ConnectedServer,
         # Gives the full DNS name of a computer name; a test replaces it.
         [scriptblock]$Resolver = { param($Name) [System.Net.Dns]::GetHostEntry($Name).HostName }
     )
@@ -2617,7 +2620,7 @@ function Test-MecmDriveRoot {
     if ($have.Contains('.')) { $full = $have; $short = $want } else { $full = $want; $short = $have }
     try { $resolved = [string](& $Resolver $short) }
     catch { return $false }
-    return ($resolved.TrimEnd('.') -eq $full)
+    return ($resolved.TrimEnd('.') -eq $full -and ([string]$ConnectedServer).Trim().TrimEnd('.') -eq $full)
 }
 
 function Get-OneClickObservedSkipReason {
@@ -2673,7 +2676,12 @@ function Get-MecmCurrentVersionByCMName {
 
     # A drive that opens but points at another provider would attribute the
     # answer to a provider that did not give it. It is replaced.
-    if ($existingDrive -and -not (Test-MecmDriveRoot -Root ([string]$existingDrive.Root) -Provider $ProviderMachineName)) {
+    $connectedServer = ''
+    if ($existingDrive) {
+        try { $connectedServer = [string]$existingDrive.Connection.NamedValueDictionary['ProviderMachineName'] }
+        catch { <# A drive that does not show its server passes only with its own root text. #> $null = $_ }
+    }
+    if ($existingDrive -and -not (Test-MecmDriveRoot -Root ([string]$existingDrive.Root) -Provider $ProviderMachineName -ConnectedServer $connectedServer)) {
         Remove-PSDrive -Name $SiteCode -Force -ErrorAction SilentlyContinue
         $existingDrive = $null
     }

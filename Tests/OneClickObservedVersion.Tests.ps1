@@ -70,9 +70,16 @@ Describe 'The site query connects to the provider that was asked for' {
         @{ Root = 'cm01'; Provider = 'CM01.lab.test' }
     ) {
         $asked = New-Object System.Collections.Generic.List[string]
-        Test-MecmDriveRoot -Root $Root -Provider $Provider -Resolver { param($Name) $asked.Add($Name); 'CM01.lab.test.' } | Should -BeTrue
+        Test-MecmDriveRoot -Root $Root -Provider $Provider -ConnectedServer 'cm01.LAB.test' -Resolver { param($Name) $asked.Add($Name); 'CM01.lab.test.' } | Should -BeTrue
         $asked.Count | Should -Be 1
         $asked[0] | Should -Be 'cm01'
+    }
+
+    It 'does not keep a drive in the other name form when its connection is to <Connected>' -ForEach @(
+        @{ Connected = 'cm01.fabrikam.test' }
+        @{ Connected = '' }
+    ) {
+        Test-MecmDriveRoot -Root 'cm01' -Provider 'cm01.lab.test' -ConnectedServer $Connected -Resolver { 'cm01.lab.test' } | Should -BeFalse
     }
 
     It 'does not keep a drive when DNS gives another domain or no answer' {
@@ -82,9 +89,18 @@ Describe 'The site query connects to the provider that was asked for' {
     }
 
     It 'asks DNS when no resolver is given' {
-        Test-MecmDriveRoot -Root 'zzq-no-such-host.invalid' -Provider 'zzq-no-such-host' | Should -BeFalse
-        $full = [string][System.Net.Dns]::GetHostEntry('localhost').HostName
-        Test-MecmDriveRoot -Root $full -Provider ($full -split '\.')[0] | Should -BeTrue
+        Test-MecmDriveRoot -Root 'zzq-no-such-host.invalid' -Provider 'zzq-no-such-host' -ConnectedServer 'zzq-no-such-host.invalid' | Should -BeFalse
+    }
+
+    It 'keeps a drive that the DNS of this computer confirms' {
+        # An integration test: it needs a computer whose short name DNS completes to its own full name.
+        try {
+            $full = ([string][System.Net.Dns]::GetHostEntry('localhost').HostName).TrimEnd('.')
+            $back = ([string][System.Net.Dns]::GetHostEntry(($full -split '\.')[0]).HostName).TrimEnd('.')
+        }
+        catch { Set-ItResult -Skipped -Because 'DNS gives no name for this computer'; return }
+        if (-not $full.Contains('.') -or $back -ne $full) { Set-ItResult -Skipped -Because 'DNS does not complete the short name of this computer'; return }
+        Test-MecmDriveRoot -Root $full -Provider ($full -split '\.')[0] -ConnectedServer $full | Should -BeTrue
     }
 
     It 'rebuilds an existing site drive that points at another provider' {
