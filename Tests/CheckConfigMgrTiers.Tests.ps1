@@ -106,6 +106,20 @@ Describe 'Select-MecmApplicationMatch' {
             (Select-MecmApplicationMatch -Apps $order -CMName 'Audacity').SoftwareVersion | Should -BeExactly $Chosen
         }
     }
+    It 'picks <Chosen> from <Named> and <Titled> when a version has more than four numbers' -ForEach @(
+        @{ Named = '1.0.0.0.3'; Titled = '1.0.0.0-2'; Chosen = '1.0.0.0.3' }
+        @{ Named = '1.0.0.0-2'; Titled = '1.0.0.0.3'; Chosen = '1.0.0.0.3' }
+        @{ Named = '1.0.0.0.9'; Titled = '1.0.0.0.10'; Chosen = '1.0.0.0.10' }
+        @{ Named = '1.2.3.4'; Titled = '1.2.3.4.0.1'; Chosen = '1.2.3.4.0.1' }
+        @{ Named = '1.2.3.4.5'; Titled = '1.2.3.4.5.0'; Chosen = '1.2.3.4.5' }
+        @{ Named = '1.2.3.4.5.0'; Titled = '1.2.3.4.5'; Chosen = '1.2.3.4.5.0' }
+        @{ Named = '1.0.0.0.3-2'; Titled = '1.0.0.0.3-10'; Chosen = '1.0.0.0.3-10' }
+    ) {
+        $apps = @((New-App 'Audacity' $Named), (New-App ('Audacity - ' + $Titled) $Titled))
+        foreach ($order in @($apps, @($apps[1], $apps[0]))) {
+            (Select-MecmApplicationMatch -Apps $order -CMName 'Audacity').SoftwareVersion | Should -BeExactly $Chosen
+        }
+    }
     It 'orders titles of one version by their numbers' {
         $apps = @((New-App 'Python - 9' '1.0'), (New-App 'Python - 10' '1.0'))
         (Select-MecmApplicationMatch -Apps $apps -CMName 'Python').LocalizedDisplayName | Should -Be 'Python - 10'

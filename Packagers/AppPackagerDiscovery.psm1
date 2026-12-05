@@ -833,11 +833,22 @@ function Get-VersionOrderKey {
 }
 
 function Get-ReleaseOrderKey {
-    # The release details of a version without the architecture label and without trailing zero fields, in number order:
-    # "2024.10-10" is after "2024.10-9", "3.15.2-x64" is "3.15.2", and "24.09.0.0" is "24.09".
+    <#
+    .SYNOPSIS
+        The two sort keys of the release details of a version, without the architecture label.
+    .DESCRIPTION
+        Fields: all dotted numbers without trailing zero fields, so that "24.09.0.0" is "24.09" and "1.0.0.0.3" is after
+        "1.0.0.0". Suffix: the text after them, read by number ("2024.10-10" is after "2024.10-9", "3.15.2-x64" is
+        "3.15.2"). Fields rank before Suffix: "1.0.0.0.3" is after "1.0.0.0-2".
+    #>
     param([AllowNull()][AllowEmptyString()][string]$Version)
     $plain = ([string]$Version).Trim() -replace '(?i)[-_ ]\(?(x86_64|x64|x86|amd64|arm64|64-bit|32-bit)\)?(?![A-Za-z0-9])', ''
-    return (Get-NaturalOrderKey -Text ($plain -replace '^([vV]?\d+(?:\.\d+){0,3}?)(?:\.0+)+(?![.\d])', '$1'))
+    $match = [regex]::Match($plain, '(?s)^[vV]?(\d+(?:\.\d+)*)(.*)$')
+    if (-not $match.Success) { return [pscustomobject]@{ Fields = ''; Suffix = (Get-NaturalOrderKey -Text $plain) } }
+    return [pscustomobject]@{
+        Fields = (Get-NaturalOrderKey -Text ($match.Groups[1].Value -replace '(\.0+)+$', ''))
+        Suffix = (Get-NaturalOrderKey -Text $match.Groups[2].Value)
+    }
 }
 
 function Select-MecmApplicationMatch {
@@ -853,17 +864,20 @@ function Select-MecmApplicationMatch {
     $scored = foreach ($a in $Apps) {
         $title = Get-MecmAppTitle -App $a
         $exact = $title -eq $CMName
+        $release = Get-ReleaseOrderKey -Version ([string]$a.SoftwareVersion)
         [pscustomobject]@{
             App = $a; Exact = [int]$exact
             Extra = $(if ($exact) { 0 } else { Get-MecmTitleExtraWordCount -CMName $CMName -Title $title })
             Version = (Get-VersionOrderKey -Version ([string]$a.SoftwareVersion) -NumbersOnly)
-            ReleaseText = (Get-ReleaseOrderKey -Version ([string]$a.SoftwareVersion))
+            Fields = $release.Fields
+            ReleaseText = $release.Suffix
             VersionText = (Get-VersionOrderKey -Version ([string]$a.SoftwareVersion))
             Title = (Get-NaturalOrderKey -Text $title)
         }
     }
     return (@($scored | Sort-Object @{ Expression = 'Extra'; Descending = $false }, @{ Expression = 'Version'; Descending = $true },
-                @{ Expression = 'ReleaseText'; Descending = $true }, @{ Expression = 'Exact'; Descending = $true }, @{ Expression = 'VersionText'; Descending = $true }, @{ Expression = 'Title'; Descending = $true }) |
+                @{ Expression = 'Fields'; Descending = $true }, @{ Expression = 'ReleaseText'; Descending = $true }, @{ Expression = 'Exact'; Descending = $true },
+                @{ Expression = 'VersionText'; Descending = $true }, @{ Expression = 'Title'; Descending = $true }) |
             Select-Object -First 1).App
 }
 

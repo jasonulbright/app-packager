@@ -8608,7 +8608,7 @@ function Invoke-AppSiteFileImport {
 
     try {
         if ($creating) {
-            [void](New-Item -ItemType Directory -Path $folder -Force)
+            # The write of site.json creates the folder: after a lock timeout the site is still new, and a retry writes the label.
             Update-AppSiteIdentity -SiteName $parsed.FolderName -Label ([string]$Content.Label)
         }
         $updated = ConvertTo-AppSiteCopy -Value $target

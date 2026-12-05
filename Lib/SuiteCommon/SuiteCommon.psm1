@@ -4525,7 +4525,14 @@ function Read-SuiteMigrationMarker {
     param([string]$Path)
     $m = Read-SuiteMigrationJson -Path $Path
     $items = @()
-    if ($m -and $m.items) { $items = @($m.items | ForEach-Object { [pscustomobject]@{ id = [string]$_.id; source = [string]$_.source; destination = [string]$_.destination; sha256 = [string]$_.sha256 } }) }
+    if ($m -and $m.items) {
+        $items = @($m.items | ForEach-Object {
+                # keys: the top-level keys that a merge put in place. $null for a file, and for a record without the list.
+                $keys = $null
+                if ($_.PSObject.Properties['keys']) { $keys = @($_.keys | ForEach-Object { [string]$_ }) }
+                [pscustomobject]@{ id = [string]$_.id; source = [string]$_.source; destination = [string]$_.destination; sha256 = [string]$_.sha256; keys = $keys }
+            })
+    }
     [pscustomobject]@{ Items = $items; StartedUtc = $(if ($m) { [string]$m.startedUtc } else { '' }); CompletedUtc = $(if ($m) { [string]$m.completedUtc } else { '' }) }
 }
 
@@ -4541,7 +4548,7 @@ function Write-SuiteMigrationMarker {
     if ($same) {
         $prev = @($Previous.Items | Sort-Object { $_.destination.ToLowerInvariant() })
         for ($i = 0; $i -lt $merged.Count; $i++) {
-            if ($prev[$i].id -ne $merged[$i].id -or $prev[$i].source -ne $merged[$i].source -or $prev[$i].destination -ne $merged[$i].destination -or $prev[$i].sha256 -ne $merged[$i].sha256) { $same = $false; break }
+            if ($prev[$i].id -ne $merged[$i].id -or $prev[$i].source -ne $merged[$i].source -or $prev[$i].destination -ne $merged[$i].destination -or $prev[$i].sha256 -ne $merged[$i].sha256 -or (@($prev[$i].keys) -join "`n") -cne (@($merged[$i].keys) -join "`n")) { $same = $false; break }
         }
     }
     $hasComplete = -not [string]::IsNullOrEmpty($Previous.CompletedUtc)
@@ -4554,7 +4561,11 @@ function Write-SuiteMigrationMarker {
         startedUtc        = $started
         completedUtc      = $completed
         keepOldFilesUntil = 'the release after the one that switches the stores (Q-112d); a later cleanup needs the owner''s approval'
-        items             = @($merged | ForEach-Object { [ordered]@{ id = $_.id; source = $_.source; destination = $_.destination; sha256 = $_.sha256 } })
+        items             = @($merged | ForEach-Object {
+                $entry = [ordered]@{ id = $_.id; source = $_.source; destination = $_.destination; sha256 = $_.sha256 }
+                if ($null -ne $_.keys) { $entry['keys'] = @($_.keys) }
+                $entry
+            })
     }
     $bytes = ConvertTo-SuiteMigrationJsonBytes -Object $node
     if (-not (Test-Path -LiteralPath $SiteFolder)) { [void](New-Item -ItemType Directory -Path $SiteFolder -Force) }
@@ -4590,7 +4601,7 @@ function Invoke-SuiteSiteMigration {
         Each copy is accepted only when its SHA-256 equals the source. Old files stay and keep their content. Global items
         stay where they are. Secrets are never copied. A second run changes nothing. A run that stopped resumes where it
         stopped. A file that an earlier run copied is not copied again, also when it was removed or changed since
-        (SourceChanged). Another destination with other content is kept and reported (Conflict). -DryRun lists every item with scope,
+        (SourceChanged). A merged settings file is tracked by key: a key that no earlier run put in place is still added. Another destination with other content is kept and reported (Conflict). -DryRun lists every item with scope,
         source, destination and hash, and writes nothing. Without a site code nothing is migrated and the report says why.
         Returns a report object. Format-SuiteSiteMigrationReport turns it into text.
     .PARAMETER SuiteRoot
@@ -4678,9 +4689,10 @@ function Invoke-SuiteSiteMigration {
     finally { Exit-SuiteFileLock -Lock $lock }
 
     $addMerge = {
-        param($id, $source, $destination, $owned)
+        # $unproven: owned keys that a marker record without a key list does not show as copied.
+        param($id, $source, $destination, $owned, $unproven)
         if ($owned.Count -gt 0) {
-            $candidates.Add([pscustomobject]@{ Id = $id; Source = $source; Destination = $destination; Owned = $owned; Kind = 'merge'; Detail = '' })
+            $candidates.Add([pscustomobject]@{ Id = $id; Source = $source; Destination = $destination; Owned = $owned; Kind = 'merge'; Detail = ''; Unproven = @($unproven) })
         }
     }
     $settingsOwned = [ordered]@{}
@@ -4735,8 +4747,10 @@ function Invoke-SuiteSiteMigration {
         foreach ($k in @($ownedSet.Keys)) { foreach ($d in @(Remove-SuiteMigrationSecret -Node $ownedSet[$k] -Path ($k + '.'))) { $dropped.Add($d) } }
     }
     $settingsPrimary = $launcherSettings
-    if ($pp) { $settingsPrimary = $appPrefs }
-    & $addMerge 'ps.site-fields' $settingsPrimary (Join-Path $siteFolder 'settings.json') $settingsOwned
+    $unproven = @('VersionMonitor')
+    # The run of the launcher alone records the launcher settings too, and it leaves out the Version Monitor keys.
+    if ($pp) { $settingsPrimary = $appPrefs; $unproven = @() }
+    & $addMerge 'ps.site-fields' $settingsPrimary (Join-Path $siteFolder 'settings.json') $settingsOwned $unproven
     & $addMerge 'ps.last-cm-version' $histPath (Join-Path (Join-Path $siteFolder 'state') 'app-state.json') $stateOwned
 
     $addFile = {
@@ -4854,8 +4868,10 @@ function Invoke-SuiteSiteMigration {
         $item = Invoke-SuiteMigrationCandidate -Candidate $c -DryRun:$dry -Hook $Hook -Marker $marker
         $items.Add($item)
         if ($item.Status -eq 'Failed') { $failed = $true }
-        if (-not $dry -and ($item.Status -eq 'Copied' -or $item.Status -eq 'AlreadyDone')) {
-            $done.Add([pscustomobject]@{ id = $item.Id; source = $item.Source; destination = $item.Destination; sha256 = $item.Sha256 })
+        $keys = $null
+        if ($item.PSObject.Properties['MarkerKeys']) { $keys = @($item.MarkerKeys) }
+        if (-not $dry -and ($item.Status -eq 'Copied' -or $item.Status -eq 'AlreadyDone' -or $null -ne $keys)) {
+            $done.Add([pscustomobject]@{ id = $item.Id; source = $item.Source; destination = $item.Destination; sha256 = $item.Sha256; keys = $keys })
             if ($item.Status -eq 'Copied') { Write-SuiteMigrationMarker -SiteFolder $siteFolder -Previous $marker -Done $done.ToArray() -Complete $false -Now $now }
         }
         if (-not $dry -and $item.Status -eq 'Copied' -and $Hook) { & $Hook 'item-done' $c.Destination }
@@ -4920,21 +4936,31 @@ function Invoke-SuiteMigrationCandidate {
 function Invoke-SuiteMigrationMerge {
     # A JSON file that another app or an earlier run may have written. An owned key is added when absent, accepted when
     # equal and a conflict when different. Existing keys are kept. Nothing is written when any key conflicts.
+    # A key that an earlier run put in place is left as it is now: not added again, and not a conflict.
     param($Candidate, [switch]$DryRun, [scriptblock]$Hook, $Marker)
     $c = $Candidate
     $owned = $c.Owned
-    $ownedBytes = ConvertTo-SuiteMigrationJsonBytes -Object ([pscustomobject]$owned)
-    $ownedHash = Get-SuiteMigrationBytesHash $ownedBytes
-    $recorded = Test-SuiteMigrationRecorded -Candidate $c -Marker $Marker
+    $ownedHash = Get-SuiteMigrationBytesHash (ConvertTo-SuiteMigrationJsonBytes -Object ([pscustomobject]$owned))
+    $placed = New-Object System.Collections.Generic.List[string]
+    foreach ($m in @($Marker.Items | Where-Object { $_.destination -ieq $c.Destination })) {
+        if ($null -ne $m.keys) { foreach ($key in $m.keys) { $placed.Add($key) } }
+        elseif ($m.source -ieq $c.Source) { foreach ($key in $owned.Keys) { if ($c.Unproven -notcontains $key) { $placed.Add($key) } } }
+    }
+    $new = @($owned.Keys | Where-Object { $placed -notcontains $_ })
+    $record = @(@($placed.ToArray()) + @($owned.Keys) | Sort-Object -Unique)
     if (-not (Test-Path -LiteralPath $c.Destination -PathType Leaf)) {
-        if ($recorded) { return (New-SuiteMigrationKeptItem -Candidate $c -Sha256 $ownedHash) }
-        if ($DryRun) { return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $ownedHash 'Planned' ('keys: ' + (@($owned.Keys) -join ', '))) }
-        Write-SuiteMigrationVerified -Destination $c.Destination -Bytes $ownedBytes -ExpectedHash $ownedHash -Hook $Hook
-        return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $ownedHash 'Copied' ('keys: ' + (@($owned.Keys) -join ', ')))
+        if (-not $new.Count) { return (New-SuiteMigrationKeptItem -Candidate $c -Sha256 $ownedHash) }
+        $part = [ordered]@{}
+        foreach ($key in $new) { $part[$key] = $owned[$key] }
+        $bytes = ConvertTo-SuiteMigrationJsonBytes -Object ([pscustomobject]$part)
+        $hash = Get-SuiteMigrationBytesHash $bytes
+        if ($DryRun) { return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $hash 'Planned' ('keys: ' + ($new -join ', '))) }
+        Write-SuiteMigrationVerified -Destination $c.Destination -Bytes $bytes -ExpectedHash $hash -Hook $Hook
+        return (Add-SuiteMigrationMarkerKey -Item (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $hash 'Copied' ('keys: ' + ($new -join ', '))) -Key $record)
     }
     $existing = Read-SuiteMigrationJson -Path $c.Destination
     if ($null -eq $existing -or $existing -isnot [pscustomobject]) {
-        if ($recorded) { return (New-SuiteMigrationKeptItem -Candidate $c -Sha256 $ownedHash) }
+        if (-not $new.Count) { return (New-SuiteMigrationKeptItem -Candidate $c -Sha256 $ownedHash) }
         return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $ownedHash 'Conflict' 'the destination exists and is not a JSON object; kept')
     }
     $conflicts = @(); $toAdd = @()
@@ -4942,17 +4968,32 @@ function Invoke-SuiteMigrationMerge {
         if (-not $existing.PSObject.Properties[$key]) { $toAdd += $key }
         elseif ((ConvertTo-SuiteMigrationCanonical $existing.$key) -ne (ConvertTo-SuiteMigrationCanonical $owned[$key])) { $conflicts += $key }
     }
-    if (-not $conflicts.Count -and -not $toAdd.Count) { return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination (Get-SuiteMigrationHash -Path $c.Destination) 'AlreadyDone') }
-    if ($recorded) { return (New-SuiteMigrationKeptItem -Candidate $c -Sha256 $ownedHash) }
-    if ($conflicts.Count -gt 0) {
-        return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $ownedHash 'Conflict' ('the destination has other values for: ' + ($conflicts -join ', ') + '; both are kept'))
+    if (-not $conflicts.Count -and -not $toAdd.Count) {
+        return (Add-SuiteMigrationMarkerKey -Item (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination (Get-SuiteMigrationHash -Path $c.Destination) 'AlreadyDone') -Key $record)
+    }
+    $newConflicts = @($conflicts | Where-Object { $new -contains $_ })
+    if ($newConflicts.Count) {
+        return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $ownedHash 'Conflict' ('the destination has other values for: ' + ($newConflicts -join ', ') + '; both are kept'))
+    }
+    $toAdd = @($toAdd | Where-Object { $new -contains $_ })
+    if (-not $toAdd.Count) {
+        $kept = New-SuiteMigrationKeptItem -Candidate $c -Sha256 $ownedHash
+        if ($new.Count) { $kept = Add-SuiteMigrationMarkerKey -Item $kept -Key $record }
+        return $kept
     }
     foreach ($key in $toAdd) { Add-Member -InputObject $existing -NotePropertyName $key -NotePropertyValue $owned[$key] }
     $bytes = ConvertTo-SuiteMigrationJsonBytes -Object $existing
     $hash = Get-SuiteMigrationBytesHash $bytes
     if ($DryRun) { return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $hash 'Planned' ('adds keys: ' + ($toAdd -join ', '))) }
     Write-SuiteMigrationVerified -Destination $c.Destination -Bytes $bytes -ExpectedHash $hash -Hook $Hook -Overwrite
-    return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $hash 'Copied' ('adds keys: ' + ($toAdd -join ', ')))
+    return (Add-SuiteMigrationMarkerKey -Item (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $hash 'Copied' ('adds keys: ' + ($toAdd -join ', '))) -Key $record)
+}
+
+function Add-SuiteMigrationMarkerKey {
+    # The keys that the marker records for this item.
+    param($Item, [string[]]$Key)
+    Add-Member -InputObject $Item -NotePropertyName MarkerKeys -NotePropertyValue $Key
+    return $Item
 }
 
 function Format-SuiteSiteMigrationReport {

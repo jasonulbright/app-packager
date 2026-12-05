@@ -369,6 +369,39 @@ Describe 'Invoke-AppSiteFileImport' {
         $log.sourceKind | Should -Be 'file'
     }
 
+    It 'leaves no site folder when site.json of a new site is held, and a retry writes the label' {
+        $path = Join-Path $script:fx.Out 'site.zip'
+        Export-AppSiteFile -SiteName 'AB1' -Path $path | Out-Null
+        $content = (Read-AppSiteFile -Path $path).Content
+        $folder = Get-SuiteSiteFolder -SiteCode 'AB1~2'
+        $identityPath = Join-Path $folder 'site.json'
+        $ready = New-Object System.Threading.ManualResetEventSlim $false
+        $release = New-Object System.Threading.ManualResetEventSlim $false
+        $other = [powershell]::Create()
+        try {
+            [void]$other.AddScript({
+                    param($Manifest, $Path, $Ready, $Release)
+                    Import-Module $Manifest -DisableNameChecking -WarningAction SilentlyContinue
+                    $lock = Enter-SuiteFileLock -Path $Path
+                    try { $Ready.Set(); [void]$Release.Wait(60000) }
+                    finally { Exit-SuiteFileLock -Lock $lock }
+                }).AddArgument((Join-Path $script:RepoRoot 'Lib\SuiteCommon\SuiteCommon.psd1')).AddArgument($identityPath).AddArgument($ready).AddArgument($release)
+            $run = $other.BeginInvoke()
+            $ready.Wait(30000) | Should -BeTrue
+            $held = Invoke-AppSiteFileImport -Content $content -TargetSite 'AB1~2'
+            $held.Outcome | Should -Be 'Failed'
+            $held.Reason | Should -BeLike '*Another process holds site.json*'
+            Test-Path -LiteralPath $folder | Should -BeFalse
+            $release.Set()
+            [void]$other.EndInvoke($run)
+        }
+        finally { $release.Set(); $other.Dispose() }
+        $retry = Invoke-AppSiteFileImport -Content $content -TargetSite 'AB1~2'
+        $retry.Outcome | Should -Be 'Done'
+        $retry.Created | Should -BeTrue
+        (Read-Json -Path $identityPath).label | Should -BeExactly 'Production site'
+    }
+
     It 'copies the environment values and adds the provider when they are named' {
         $path = Join-Path $script:fx.Out 'site.zip'
         Export-AppSiteFile -SiteName 'AB1' -Path $path | Out-Null

@@ -11,6 +11,9 @@
 - Write the shared site file from one process at a time.
 - Retry old site data after a conflict, and keep files already copied.
 - Keep the exact title over trailing zero fields or a spaced pre-release word.
+- Rank a fifth version number above a numeric release suffix.
+- Write the file label when you retry a new site import after a lock.
+- Copy Version Monitor settings after the launcher copied the site settings.
 - Skip Pivots sessions without a site when Pivots preferences name another site.
 
 ## [2026.12.04.0177] - 2026-12-04
