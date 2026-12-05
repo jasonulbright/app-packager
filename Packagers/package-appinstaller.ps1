@@ -23,8 +23,8 @@ ArpName: none
 
     The install script provisions the bundle for all users with
     Add-AppxProvisionedPackage, the dependencies for the processor
-    architecture and the license file included. It needs no Microsoft Store
-    and no network access. Provisioning reaches an existing user profile at
+    architecture (x64 and x86 on x64 Windows) and the license file included.
+    It needs no Microsoft Store and no network access. Provisioning reaches an existing user profile at
     the next sign-in; the script does not register the package for a user who
     is signed in.
 
@@ -123,7 +123,7 @@ $PackageIdentity = "Microsoft.DesktopAppInstaller"
 $BundleFileName  = "Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle"
 $DepsZipName     = "DesktopAppInstaller_Dependencies.zip"
 $DepsJsonName    = "DesktopAppInstaller_Dependencies.json"
-$Architectures   = @('x64', 'arm64')
+$Architectures   = @('x64', 'x86', 'arm64')
 
 $BaseDownloadRoot = Join-Path $DownloadRoot "AppInstaller"
 
@@ -300,10 +300,14 @@ function New-AppInstallerInstallScript {
         'try {',
         '    if ([Environment]::OSVersion.Version -lt [version]''10.0.17763'') { throw ''App Installer needs Windows 10 version 1809 (build 17763) or later.'' }',
         '    $processor = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }',
-        '    $folder = switch ($processor) { ''AMD64'' { ''x64'' } ''ARM64'' { ''arm64'' } default { throw "App Installer is not packaged for the $processor processor architecture." } }',
+        # Provisioning on x64 Windows needs the x64 and the x86 dependency packages.
+        '    $folders = @(switch ($processor) { ''AMD64'' { ''x64''; ''x86'' } ''ARM64'' { ''arm64'' } default { throw "App Installer is not packaged for the $processor processor architecture." } })',
         ('    $bundle = Join-Path $PSScriptRoot ''{0}''' -f $BundleFileName),
-        '    $dependencies = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot (''deps\'' + $folder)) -Filter ''*.appx'' | ForEach-Object { $_.FullName })',
-        '    if ($dependencies.Count -eq 0) { throw "No dependency packages for $folder in the content folder." }',
+        '    $dependencies = @(foreach ($folder in $folders) {',
+        '        $found = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot (''deps\'' + $folder)) -Filter ''*.appx'' | ForEach-Object { $_.FullName })',
+        '        if ($found.Count -eq 0) { throw "No dependency packages for $folder in the content folder." }',
+        '        $found',
+        '    })',
         '    $license = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter ''*_License1.xml'' | ForEach-Object { $_.FullName }) | Select-Object -First 1',
         '    if (-not $license) { throw ''The license file is missing from the content folder.'' }',
         (Get-MsixRegionScript),

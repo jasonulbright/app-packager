@@ -104,6 +104,13 @@ Describe 'App Installer scripts' {
         $text | Should -Not -Match 'SkipLicense'
     }
 
+    It 'passes the x64 and the x86 dependency folder on x64 Windows' {
+        $text = New-AppInstallerInstallScript -BundleFileName 'Bundle.msixbundle'
+        $text | Should -Match "'AMD64' \{ 'x64'; 'x86' \}"
+        $text | Should -Match 'foreach \(\$folder in \$folders\)'
+        (Get-Content -LiteralPath $script:PackagerPath -Raw) | Should -Match "\`$Architectures\s+= @\('x64', 'x86', 'arm64'\)"
+    }
+
     It 'writes an uninstall script that parses, removes the package for all users, then the provisioning' {
         $text = New-AppInstallerUninstallScript -PackageIdentity 'Microsoft.DesktopAppInstaller'
         Test-Parses $text | Should -BeTrue

@@ -243,6 +243,7 @@ function Invoke-StageUnityHub {
         -UninstallPs1Content $wrappers.Uninstall
 
     # --- Write stage manifest ---
+    Remove-EarlierStageInstaller -ContentPath $localContentPath -InstallerFile $fileName
     $manifestPath = Join-Path $localContentPath "stage-manifest.json"
     Write-StageManifest -Path $manifestPath -ManifestData @{
         AppName         = "Unity Hub"

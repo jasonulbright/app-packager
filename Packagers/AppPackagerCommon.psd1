@@ -85,6 +85,7 @@
         'Get-MsixPublisherId'
         'New-MsixDetectionScript'
         'Get-MsixReplacementWarning'
+        'Remove-EarlierStageInstaller'
 
         # ConfigMgr
         'New-MECMApplicationFromManifest'

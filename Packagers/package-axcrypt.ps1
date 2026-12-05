@@ -26,8 +26,11 @@ ArpName: AxCrypt*
     uninstall leaves the Windows App Runtime on the device.
 
     A ConfigMgr site that holds the earlier AxCrypt MSI application at the same
-    version does not replace it. Publish with Overwrite, or delete that
-    application first.
+    version does not replace it. Remove axcrypt-3-appsetup-win_x64.msi from the
+    content folder on the share and from the local stage folder first. Then
+    publish with Overwrite, or delete that application and publish again. The
+    stage removes that file from the local folder when the earlier stage
+    manifest names it.
 
     Supports two-phase operation:
       -StageOnly    Download, verify, write manifest
@@ -305,6 +308,7 @@ function Invoke-StageAxCrypt {
         -UninstallPs1Content $wrappers.Uninstall
 
     # --- Write stage manifest ---
+    Remove-EarlierStageInstaller -ContentPath $localContentPath -InstallerFile $MsixFileName
     $manifestPath = Join-Path $localContentPath "stage-manifest.json"
     Write-StageManifest -Path $manifestPath -ManifestData @{
         AppName         = "AxCrypt $version"
@@ -327,7 +331,8 @@ function Invoke-StageAxCrypt {
 
     Write-Log ""
     Write-Log "Detection                    : provisioned $PackageIdentity version $version or newer"
-    Write-Log "Note: a ConfigMgr site with the earlier AxCrypt MSI application at this version needs a publish with Overwrite, or the deletion of that application." -Level WARN
+    Write-Log "Note: for the earlier AxCrypt MSI application at this version, first remove axcrypt-3-appsetup-win_x64.msi from the content folder on the share and from the local stage folder." -Level WARN
+    Write-Log "Note: then publish with Overwrite, or delete that application and publish again." -Level WARN
     Write-Log "Stage complete               : $localContentPath"
 
     return $localContentPath

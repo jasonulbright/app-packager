@@ -84,6 +84,51 @@ Describe 'AxCrypt framework architectures' {
     }
 }
 
+Describe 'Installer of an earlier stage' {
+    BeforeEach {
+        $script:Stage = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $script:Stage | Out-Null
+        foreach ($name in 'earlier.msi', 'unrecorded.msi', 'new.msix') { Set-Content -LiteralPath (Join-Path $script:Stage $name) -Value 'x' }
+        Mock -ModuleName AppPackagerCommon Write-Log { }
+    }
+
+    It 'removes the installer that an earlier <Type> stage recorded, and no other file' -ForEach @(
+        @{ Type = 'MSI' }
+        @{ Type = 'EXE' }
+    ) {
+        Set-Content -LiteralPath (Join-Path $script:Stage 'stage-manifest.json') -Value "{ `"InstallerType`": `"$Type`", `"InstallerFile`": `"earlier.msi`" }"
+        Remove-EarlierStageInstaller -ContentPath $script:Stage -InstallerFile 'new.msix'
+        Test-Path -LiteralPath (Join-Path $script:Stage 'earlier.msi') | Should -BeFalse
+        Test-Path -LiteralPath (Join-Path $script:Stage 'unrecorded.msi') | Should -BeTrue
+        Test-Path -LiteralPath (Join-Path $script:Stage 'new.msix') | Should -BeTrue
+    }
+
+    It 'keeps every file for <Case>' -ForEach @(
+        @{ Case = 'an earlier MSIX stage'; Json = '{ "InstallerType": "MSIX", "InstallerFile": "earlier.msi" }' }
+        @{ Case = 'a name with a folder'; Json = '{ "InstallerType": "MSI", "InstallerFile": "..\\earlier.msi" }' }
+        @{ Case = 'a manifest that is not JSON'; Json = 'broken {' }
+    ) {
+        Set-Content -LiteralPath (Join-Path $script:Stage 'stage-manifest.json') -Value $Json
+        Remove-EarlierStageInstaller -ContentPath $script:Stage -InstallerFile 'new.msix'
+        @(Get-ChildItem -LiteralPath $script:Stage -Filter '*.msi').Count | Should -Be 2
+    }
+
+    It 'is called by the stage before the new manifest is written' -ForEach @(
+        @{ Packager = 'package-axcrypt.ps1' }
+        @{ Packager = 'package-unityhub.ps1' }
+    ) {
+        $text = Get-Content -LiteralPath (Join-Path $PSScriptRoot "..\Packagers\$Packager") -Raw
+        $call = $text.IndexOf('Remove-EarlierStageInstaller -ContentPath $localContentPath')
+        $call | Should -BeGreaterThan 0
+        $call | Should -BeLessThan $text.IndexOf('Write-StageManifest -Path $manifestPath')
+    }
+
+    It 'says in the publish warning to remove the earlier installer file' {
+        Get-MsixReplacementWarning -Manifest ([pscustomobject]@{ InstallerType = 'MSIX' }) -ApplicationName 'App' -ApplicationModel '<AppMgmtDigest />' |
+            Should -Match 'Remove the installer file of the earlier type from the content folder on the share and from the local stage folder first'
+    }
+}
+
 Describe 'AxCrypt in Discover' {
     It 'is still found by the installed name of the earlier installer' {
         $header = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\Packagers\package-axcrypt.ps1') -Raw

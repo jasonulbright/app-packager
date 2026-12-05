@@ -8,6 +8,8 @@
 - Package AxCrypt from the vendor MSIX, together with Windows App Runtime 1.7.
 - Remove every provisioned package of an identity when an MSIX application uninstalls.
 - Publish AxCrypt with Overwrite, or delete the old MSI application of that version.
+- Remove the old AxCrypt MSI from the share and stage folders before publishing.
+- Drop the earlier MSI or EXE installer from AxCrypt and Unity Hub stages.
 - Warn when a Skip publish of MSIX finds an application without MSIX detection.
 - Keep Discover finding Unity Hub 3 and AxCrypt from the earlier installers.
 - Find older releases named "Name - version (x64)" for supersedence and Check ConfigMgr.
@@ -15,6 +17,7 @@
 - Provision App Installer and PowerShell 7 (MSIX) for all regions on client Windows.
 - Remove the App Installer and PowerShell 7 (MSIX) bundles with the bundle filter.
 - Add the x86 Windows App Runtime to the AxCrypt content.
+- Provision App Installer x86 dependency packages with the x64 ones on x64 Windows.
 
 ## [2026.12.05.0178] - 2026-12-05
 

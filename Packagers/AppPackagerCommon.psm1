@@ -3750,7 +3750,42 @@ function Get-MsixReplacementWarning {
     if ([string]$Manifest.InstallerType -ne 'MSIX') { return }
     if ([string]::IsNullOrWhiteSpace($ApplicationModel)) { return }
     if ($ApplicationModel -match 'AppxAllUserStore|Get-AppxProvisionedPackage|Get-AppxPackage|WindowsApps|Windows8App') { return }
-    return "The ConfigMgr application '$ApplicationName' detects no MSIX package, so this MSIX stage does not replace it by itself. Publish with Overwrite, or delete that application first."
+    return "The ConfigMgr application '$ApplicationName' detects no MSIX package, so this MSIX stage does not replace it by itself. Remove the installer file of the earlier type from the content folder on the share and from the local stage folder first. Then publish with Overwrite, or delete that application and publish again."
+}
+
+function Remove-EarlierStageInstaller {
+    <#
+    .SYNOPSIS
+        Removes the installer that an earlier MSI or EXE stage of the same
+        folder recorded.
+
+    .DESCRIPTION
+        Every file of a version folder becomes content, and the share refuses a
+        file that the manifest does not name. Only the file that the earlier
+        stage manifest names as its installer is removed, and never the
+        installer of the new stage. Call it before the new manifest is written.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$ContentPath,
+        [Parameter(Mandatory)][string]$InstallerFile
+    )
+
+    $manifestPath = Join-Path $ContentPath 'stage-manifest.json'
+    if (-not (Test-Path -LiteralPath $manifestPath)) { return }
+    try { $earlier = Get-Content -LiteralPath $manifestPath -Raw -ErrorAction Stop | ConvertFrom-Json }
+    catch {
+        Write-Log "The earlier stage manifest cannot be read: $($_.Exception.Message)" -Level WARN
+        return
+    }
+
+    $type = [string]$earlier.InstallerType
+    $name = [string]$earlier.InstallerFile
+    if ($type -notin 'MSI', 'EXE') { return }
+    if ($name -notmatch '^[^\\/:]+\.(msi|exe)$' -or $name -eq $InstallerFile) { return }
+    $path = Join-Path $ContentPath $name
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return }
+    Remove-Item -LiteralPath $path -Force -ErrorAction Stop
+    Write-Log "Removed the installer of the earlier $type stage: $name"
 }
 
 function New-MsixDetectionScript {
