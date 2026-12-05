@@ -813,7 +813,8 @@ function Get-VersionOrderKey {
         A text whose text order is the version order: the sort key of a version column and of a version pick.
     .DESCRIPTION
         The first four numbers of the version count, each of any size, and a missing number counts as zero ("3.7.4" is before
-        "3.15.2-x64"). At the same numbers a pre-release ("1.2.3-beta") is first; an architecture suffix is no pre-release.
+        "3.15.2-x64"). At the same numbers a pre-release ("1.2.3-beta", or alpha, beta, preview or rc after a space) is first;
+        an architecture suffix is no pre-release.
         The whole text then decides. A text that starts with no number is before every version. -NumbersOnly leaves out the
         whole text, so that two forms of one version have the same key.
     #>
@@ -824,11 +825,19 @@ function Get-VersionOrderKey {
     if ($match.Success) {
         $parts = @($match.Groups[1].Value.Split('.'))
         $numbers = foreach ($i in 0..3) { $(if ($i -lt $parts.Count) { $parts[$i].TrimStart('0') } else { '' }).PadLeft(20, '0') }
-        $release = $(if ($text -match '-(?!(x64|x86|amd64|arm64|bit)(?![A-Za-z]))[A-Za-z]') { '0' } else { '1' })
+        $release = $(if ($text -match '-(?!(x64|x86|amd64|arm64|bit)(?![A-Za-z]))[A-Za-z]| (alpha|beta|preview|rc)(?![A-Za-z])') { '0' } else { '1' })
         $key = '1' + ($numbers -join '') + $release
     }
     if ($NumbersOnly) { return $key }
     return ($key + ' ' + (Get-NaturalOrderKey -Text $text))
+}
+
+function Get-ReleaseOrderKey {
+    # The release details of a version without the architecture label and without trailing zero fields, in number order:
+    # "2024.10-10" is after "2024.10-9", "3.15.2-x64" is "3.15.2", and "24.09.0.0" is "24.09".
+    param([AllowNull()][AllowEmptyString()][string]$Version)
+    $plain = ([string]$Version).Trim() -replace '(?i)[-_ ]\(?(x86_64|x64|x86|amd64|arm64|64-bit|32-bit)\)?(?![A-Za-z0-9])', ''
+    return (Get-NaturalOrderKey -Text ($plain -replace '^([vV]?\d+(?:\.\d+){0,3}?)(?:\.0+)+(?![.\d])', '$1'))
 }
 
 function Select-MecmApplicationMatch {
@@ -848,8 +857,7 @@ function Select-MecmApplicationMatch {
             App = $a; Exact = [int]$exact
             Extra = $(if ($exact) { 0 } else { Get-MecmTitleExtraWordCount -CMName $CMName -Title $title })
             Version = (Get-VersionOrderKey -Version ([string]$a.SoftwareVersion) -NumbersOnly)
-            # The release details without the architecture label: "2024.10-10" is newer than "2024.10-9", "3.15.2-x64" is "3.15.2".
-            ReleaseText = (Get-NaturalOrderKey -Text (([string]$a.SoftwareVersion).Trim() -replace '(?i)[-_ ]\(?(x86_64|x64|x86|amd64|arm64|64-bit|32-bit)\)?(?![A-Za-z0-9])', ''))
+            ReleaseText = (Get-ReleaseOrderKey -Version ([string]$a.SoftwareVersion))
             VersionText = (Get-VersionOrderKey -Version ([string]$a.SoftwareVersion))
             Title = (Get-NaturalOrderKey -Text $title)
         }

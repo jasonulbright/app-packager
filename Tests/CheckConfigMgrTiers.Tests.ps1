@@ -87,6 +87,25 @@ Describe 'Select-MecmApplicationMatch' {
         $apps = @((New-App 'Python' '3.15.2'), (New-App 'Python - 3.15.2' '3.15.2-x64'))
         (Select-MecmApplicationMatch -Apps $apps -CMName 'Python').LocalizedDisplayName | Should -Be 'Python'
     }
+    It 'picks <Chosen> from the exact title <Named> and the versioned title <Titled>' -ForEach @(
+        @{ Named = '24.09'; Titled = '24.09.0.0'; Chosen = '24.09' }
+        @{ Named = '24.09.0.0'; Titled = '24.09'; Chosen = '24.09.0.0' }
+        @{ Named = 'v3.7'; Titled = 'v3.7.0'; Chosen = 'v3.7' }
+        @{ Named = 'v3.7'; Titled = 'v03.07.00'; Chosen = 'v3.7' }
+        @{ Named = '2024.10.0-9'; Titled = '2024.10-10'; Chosen = '2024.10-10' }
+        @{ Named = '24.09'; Titled = '24.09.0.0-2'; Chosen = '24.09.0.0-2' }
+        @{ Named = '1.0.10'; Titled = '1.0.1'; Chosen = '1.0.10' }
+        @{ Named = '1.0.0'; Titled = '1.0.0 beta'; Chosen = '1.0.0' }
+        @{ Named = '1.0.0 beta'; Titled = '1.0.0'; Chosen = '1.0.0' }
+        @{ Named = '2.5'; Titled = '2.5 Preview'; Chosen = '2.5' }
+        @{ Named = '2.5'; Titled = '2.5 alpha'; Chosen = '2.5' }
+        @{ Named = '2.5'; Titled = '2.5 rc'; Chosen = '2.5' }
+    ) {
+        $apps = @((New-App 'Audacity' $Named), (New-App ('Audacity - ' + $Titled.Split(' ')[0]) $Titled))
+        foreach ($order in @($apps, @($apps[1], $apps[0]))) {
+            (Select-MecmApplicationMatch -Apps $order -CMName 'Audacity').SoftwareVersion | Should -BeExactly $Chosen
+        }
+    }
     It 'orders titles of one version by their numbers' {
         $apps = @((New-App 'Python - 9' '1.0'), (New-App 'Python - 10' '1.0'))
         (Select-MecmApplicationMatch -Apps $apps -CMName 'Python').LocalizedDisplayName | Should -Be 'Python - 10'

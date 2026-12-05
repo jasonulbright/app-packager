@@ -10,7 +10,8 @@
 - Take the shared library from 2026.11.22.0108 to 2026.12.05.0129.
 - Write the shared site file from one process at a time.
 - Retry old site data after a conflict, and keep files already copied.
-- Copy Pivots sessions that name no site only into their own site.
+- Keep the exact title over trailing zero fields or a spaced pre-release word.
+- Skip Pivots sessions without a site when Pivots preferences name another site.
 
 ## [2026.12.04.0177] - 2026-12-04
 

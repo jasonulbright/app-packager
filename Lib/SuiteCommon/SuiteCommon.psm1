@@ -3166,7 +3166,8 @@ function Get-SuiteUiWorkScript {
                     }
                     finally { [System.Threading.Monitor]::Exit($gate) }
                     try {
-                        if (-not (Connect-CMSite -SiteCode $SiteCode -SMSProvider $SMSProvider)) {
+                        # Named with its module: a tool module can export a Connect-CMSite of its own into this runspace.
+                        if (-not (SuiteCommon\Connect-CMSite -SiteCode $SiteCode -SMSProvider $SMSProvider)) {
                             $State['ConnectFailed'] = $true
                             throw "Could not connect to site $SiteCode (provider $SMSProvider)."
                         }
@@ -4821,7 +4822,12 @@ function Invoke-SuiteSiteMigration {
             }
         }
         if ($otherTools.ContainsKey($t.Tool)) { continue }
-        foreach ($f in $t.Files) { & $addFile $t.Id (Join-Path $toolDir $f[0]) (Join-Path $dest $f[1]) }
+        foreach ($f in $t.Files) {
+            # Two old names can give one destination. Then the file with the tool name is the only source: with two
+            # sources, the marker records one, and a copy that the user removed comes back from the other.
+            if ($f[0] -eq $f[1] -and @($t.Files | Where-Object { $_[0] -ne $f[0] -and $_[1] -eq $f[1] -and (Test-Path -LiteralPath (Join-Path $toolDir $_[0]) -PathType Leaf) }).Count) { continue }
+            & $addFile $t.Id (Join-Path $toolDir $f[0]) (Join-Path $dest $f[1])
+        }
         foreach ($d in $t.Folders) { & $addFolder $t.Id (Join-Path $toolDir $d[0]) (Join-Path $dest $d[1]) '' }
     }
     if (-not $Tool -or $Tool -eq 'pivots-and-scripts') {
