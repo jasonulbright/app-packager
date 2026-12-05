@@ -110,7 +110,7 @@ Describe 'Installer of an earlier stage' {
     ) {
         Set-Content -LiteralPath (Join-Path $script:Stage 'stage-manifest.json') -Value $Json
         Remove-EarlierStageInstaller -ContentPath $script:Stage -InstallerFile 'new.msix'
-        @(Get-ChildItem -LiteralPath $script:Stage -Filter '*.msi').Count | Should -Be 2
+        foreach ($name in 'earlier.msi', 'unrecorded.msi', 'new.msix') { Test-Path -LiteralPath (Join-Path $script:Stage $name) | Should -BeTrue }
     }
 
     It 'is called by the stage before the new manifest is written' -ForEach @(
