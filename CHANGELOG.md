@@ -18,6 +18,7 @@
 - Remove the App Installer and PowerShell 7 (MSIX) bundles with the bundle filter.
 - Add the x86 Windows App Runtime to the AxCrypt content.
 - Provision App Installer x86 dependency packages with the x64 ones on x64 Windows.
+- State that Windows can keep the App Installer user copies at uninstall.
 
 ## [2026.12.05.0178] - 2026-12-05
 

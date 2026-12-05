@@ -39,6 +39,10 @@ ArpName: none
     because that profile is not loaded; detection reads the provisioning only.
     The effect of a Windows feature upgrade on the provisioned package is not
     verified.
+    Where Windows marks App Installer as part of Windows (seen on Windows 11
+    build 26200), Windows refuses to remove the user copies, and they stay.
+    An install of an older bundle on such a device then fails with Element
+    not found (0x80070490).
 
     Supports two-phase operation:
       -StageOnly    Download, verify, extract the dependencies, write manifest
