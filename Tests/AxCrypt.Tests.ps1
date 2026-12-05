@@ -71,3 +71,10 @@ Describe 'AxCrypt signature' {
         { Assert-VendorSignature -Path 'C:\x\a.msix' -Name 'AxCrypt AB' } | Should -Throw '*signature*'
     }
 }
+
+Describe 'AxCrypt in Discover' {
+    It 'is still found by the installed name of the earlier installer' {
+        $header = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\Packagers\package-axcrypt.ps1') -Raw
+        [regex]::Match($header, '(?m)^ArpName:\s*(.+?)\s*$').Groups[1].Value | Should -Be 'AxCrypt*'
+    }
+}

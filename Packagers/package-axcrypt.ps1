@@ -9,7 +9,7 @@ DownloadPageUrl: https://www.axcrypt.net/download/
 IconSource: External
 UpdateCadenceDays: 90
 WsusSupport: No (InstallerTypeUnsupported|CustomInstall)
-ArpName: none
+ArpName: AxCrypt*
 
 .SYNOPSIS
     Packages AxCrypt (x64) MSIX for ConfigMgr.
@@ -24,6 +24,10 @@ ArpName: none
 
     The package needs Windows 10 version 1809 (build 17763) or later. The
     uninstall leaves the Windows App Runtime on the device.
+
+    A ConfigMgr site that holds the earlier AxCrypt MSI application at the same
+    version does not replace it. Publish with Overwrite, or delete that
+    application first.
 
     Supports two-phase operation:
       -StageOnly    Download, verify, write manifest
@@ -317,6 +321,7 @@ function Invoke-StageAxCrypt {
 
     Write-Log ""
     Write-Log "Detection                    : provisioned $PackageIdentity version $version or newer"
+    Write-Log "Note: a ConfigMgr site with the earlier AxCrypt MSI application at this version needs a publish with Overwrite, or the deletion of that application." -Level WARN
     Write-Log "Stage complete               : $localContentPath"
 
     return $localContentPath

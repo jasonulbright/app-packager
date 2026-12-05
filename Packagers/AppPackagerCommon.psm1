@@ -3710,6 +3710,30 @@ function Get-MsixPublisherId {
     return $id
 }
 
+function Get-MsixReplacementWarning {
+    <#
+    .SYNOPSIS
+        Returns the warning for an MSIX publish that leaves an application of
+        another installer type in place, or nothing.
+
+    .DESCRIPTION
+        The MSIX detections name the provisioning store, an Appx cmdlet or the
+        WindowsApps folder, and a Windows app package deployment type names its
+        technology. A model with none of them was made for another installer
+        type. An empty model gives no warning.
+    #>
+    param(
+        [Parameter(Mandatory)]$Manifest,
+        [Parameter(Mandatory)][string]$ApplicationName,
+        [AllowEmptyString()][string]$ApplicationModel = ''
+    )
+
+    if ([string]$Manifest.InstallerType -ne 'MSIX') { return }
+    if ([string]::IsNullOrWhiteSpace($ApplicationModel)) { return }
+    if ($ApplicationModel -match 'AppxAllUserStore|Get-AppxProvisionedPackage|Get-AppxPackage|WindowsApps|Windows8App') { return }
+    return "The ConfigMgr application '$ApplicationName' detects no MSIX package, so this MSIX stage does not replace it by itself. Publish with Overwrite, or delete that application first."
+}
+
 function New-MsixDetectionScript {
     <#
     .SYNOPSIS
@@ -6683,6 +6707,9 @@ function New-MECMApplicationFromManifest {
                             Write-Log "Task-sequence install        : disabled (deployment type requires user context or interaction)"
                         }
                         Write-Log "Application already exists    : $appName (v$existingVersion, unchanged)" -Level WARN
+                        $model = $cmApp.PSObject.Properties['SDMPackageXML']
+                        $replacement = Get-MsixReplacementWarning -Manifest $Manifest -ApplicationName $appName -ApplicationModel $(if ($model) { [string]$model.Value } else { '' })
+                        if ($replacement) { Write-Log $replacement -Level WARN }
                         if ($deferredSync) {
                             Write-Log "Network content              : unchanged; this stage differs from the content of the existing application and was not copied" -Level WARN
                         }

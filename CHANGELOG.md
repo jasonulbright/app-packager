@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Package Unity Hub from the vendor MSIX, with a signature check and script detection.
+- Package AxCrypt from the vendor MSIX, together with Windows App Runtime 1.7.
+- Remove every provisioned package of an identity when an MSIX application uninstalls.
+- Publish AxCrypt with Overwrite, or delete the old MSI application of that version.
+- Warn when a Skip publish of MSIX finds an application without MSIX detection.
+- Keep Discover finding Unity Hub 3 and AxCrypt from the earlier installers.
+
 ## [2026.12.05.0178] - 2026-12-05
 
 ### Fixed
@@ -26,9 +37,6 @@
 - Connect to ConfigMgr when the console saved one site twice.
 - Show the newest ConfigMgr version and sort version columns by number.
 - Retry the lint of a file when the analyzer itself stops.
-- Package Unity Hub from the vendor MSIX, with a signature check and script detection.
-- Package AxCrypt from the vendor MSIX, together with Windows App Runtime 1.7.
-- Remove every provisioned package of an identity when an MSIX application uninstalls.
 
 ## [2026.12.04.0176] - 2026-12-04
 

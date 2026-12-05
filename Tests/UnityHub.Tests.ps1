@@ -73,3 +73,10 @@ Describe 'Unity Hub package checks' {
         { Get-VerifiedUnityHubPackage -Path (New-FixtureMsix) -Version '4.0.2' } | Should -Throw '*signature*'
     }
 }
+
+Describe 'Unity Hub in Discover' {
+    It 'is still found by the installed name of the earlier installer' {
+        $header = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\Packagers\package-unityhub.ps1') -Raw
+        [regex]::Match($header, '(?m)^ArpName:\s*(.+?)\s*$').Groups[1].Value | Should -Be 'Unity Hub*'
+    }
+}

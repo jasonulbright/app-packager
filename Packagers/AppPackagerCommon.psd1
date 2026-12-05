@@ -83,6 +83,7 @@
         'Get-MsixManifestDocument'
         'Get-MsixPublisherId'
         'New-MsixDetectionScript'
+        'Get-MsixReplacementWarning'
 
         # ConfigMgr
         'New-MECMApplicationFromManifest'

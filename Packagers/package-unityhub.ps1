@@ -9,7 +9,7 @@ DownloadPageUrl: https://unity.com/download
 IconSource: External
 UpdateCadenceDays: 60
 WsusSupport: No (InstallerTypeUnsupported|CustomInstall)
-ArpName: none
+ArpName: Unity Hub*
 
 .SYNOPSIS
     Packages Unity Hub (x64) MSIX for ConfigMgr.

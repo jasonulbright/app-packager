@@ -1934,6 +1934,22 @@ Describe 'New-MECMApplicationFromManifest existing application validation' {
             Should -Invoke Add-CMScriptDeploymentType -Times $CreatesDt -Exactly
         }
 
+        It 'warns on Skip when an MSIX stage finds an application with <Label>' -TestCases @(
+            @{ Label = 'an MSI model'; Model = '<AppMgmtDigest><Key>SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{1}</Key></AppMgmtDigest>'; Type = 'MSIX'; Warnings = 1 }
+            @{ Label = 'a provisioning key model'; Model = '<AppMgmtDigest>CurrentVersion\Appx\AppxAllUserStore\Applications</AppMgmtDigest>'; Type = 'MSIX'; Warnings = 0 }
+            @{ Label = 'a provisioned package script'; Model = '<AppMgmtDigest>Get-AppxProvisionedPackage -Online</AppMgmtDigest>'; Type = 'MSIX'; Warnings = 0 }
+            @{ Label = 'no readable model'; Model = ''; Type = 'MSIX'; Warnings = 0 }
+            @{ Label = 'an MSI model, for an MSI stage'; Model = '<AppMgmtDigest>Uninstall</AppMgmtDigest>'; Type = 'MSI'; Warnings = 0 }
+        ) {
+            param($Label, $Model, $Type, $Warnings)
+            $script:testManifest | Add-Member -NotePropertyName InstallerType -NotePropertyValue $Type
+            $script:siteModel = $Model
+            Mock Get-CMApplication { [pscustomobject]@{ CI_ID = 1234; SoftwareVersion = '1.0'; AutoInstall = $false; SDMPackageXML = $script:siteModel } }
+            Mock Write-Log { }
+            New-MECMApplicationFromManifest -Manifest $script:testManifest -SiteCode MCM -NetworkContentPath '\\server\share\Test' -OnExisting Skip | Should -Be 1234
+            Should -Invoke Write-Log -Times $Warnings -Exactly -ParameterFilter { $Message -like '*detects no MSIX package*' -and $Level -eq 'WARN' }
+        }
+
         It 'does not mutate an existing user application when OnExisting is Fail' {
             $script:testManifest | Add-Member -NotePropertyName InstallationBehaviorType -NotePropertyValue 'InstallForUser'
             Mock Set-CMApplication { }
