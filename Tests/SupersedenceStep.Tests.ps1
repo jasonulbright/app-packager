@@ -278,6 +278,14 @@ Describe 'The title lock and the answer' {
     It 'takes the base title from the title without the version' {
         InModuleScope AppPackagerCommon { Get-SupersedenceBaseTitle -AppName 'Vendor App - 2.0.0' -Version '2.0.0' | Should -Be 'Vendor App' }
     }
+    It 'finds an older release of a title that names the architecture after the version' {
+        InModuleScope AppPackagerCommon {
+            $base = Get-SupersedenceBaseTitle -AppName 'AxCrypt - 3.1.42.0 (x64)' -Version '3.1.42.0'
+            $base | Should -Be 'AxCrypt (x64)'
+            Import-SupersedenceTitleRule
+            Test-SupersedenceCandidateMatch -BaseTitle $base -Vendor 'AxCrypt AB' -Title 'AxCrypt - 3.1.41.0 (x64)' -Manufacturer 'AxCrypt AB' | Should -BeTrue
+        }
+    }
     It 'reads Yes only when it was given, and Skip for every other value and for none' {
         InModuleScope AppPackagerCommon {
             $saved = $env:APP_PACKAGER_SUPERSEDENCE_ANSWER

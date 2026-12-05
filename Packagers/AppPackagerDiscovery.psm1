@@ -566,7 +566,9 @@ function Test-MecmApplicationTitle {
     # any text may follow it. "2FA" or "3D" is a word, not a version. When
     # the last word continues as a dotted version right before the dash,
     # <detail> may also be "Windows Server Hosting" followed only by release
-    # details: the vendor title of the ASP.NET hosting bundle. A
+    # details: the vendor title of the ASP.NET hosting bundle. Qualifier
+    # words of CMName may stand after the dash part ("Foo (x64)" accepts
+    # "Foo - 1.2 (x64)"). A
     # word of CMName that ends in a number may continue as a version
     # ("18" as "18.5.1.1") or carry an architecture ("7" as "7-x64"); vendor
     # product names put these in the middle ("Microsoft ODBC Driver
@@ -604,7 +606,8 @@ function Test-MecmApplicationTitle {
     $tokens = @([regex]::Matches($Title, $script:MecmTitleTokenPattern) | ForEach-Object { $_.Value })
     for ($i = 0; $i -lt $tokens.Count; $i++) {
         $token = $tokens[$i]
-        if ($next -eq $words.Count -and $token -eq '-') {
+        # Words that are left over and hold only qualifiers stand after the dash part; the class check above compared their values.
+        if ($token -eq '-' -and $next -gt 0 -and @($words | Select-Object -Skip $next | Where-Object { -not (Test-MecmQualifierWord $_) }).Count -eq 0) {
             $rest = @($tokens | Select-Object -Skip ($i + 1))
             if ($rest.Count -eq 0) { return $false }
             if ($lastContinued -and $rest.Count -ge 3 -and [string]::Equals(($rest[0..2] -join ' '), 'Windows Server Hosting', [System.StringComparison]::OrdinalIgnoreCase)) {

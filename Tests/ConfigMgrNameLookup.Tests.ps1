@@ -247,6 +247,17 @@ Describe 'ConfigMgr name lookup matches the Package phase name' {
         Test-MecmApplicationTitle -CMName 'Foo' -Title 'Foo - version' | Should -BeFalse
     }
 
+    It 'accepts the qualifier words of CMName after the dash part' {
+        Test-MecmApplicationTitle -CMName 'AxCrypt (x64)' -Title 'AxCrypt - 3.1.41.0 (x64)' | Should -BeTrue
+        Test-MecmApplicationTitle -CMName 'AxCrypt (x64)' -Title 'AxCrypt - 3.1.41.0 (64-bit)' | Should -BeTrue
+        Test-MecmApplicationTitle -CMName 'AxCrypt (x64)' -Title 'AxCrypt (x64) - 3.1.41.0 (x64)' | Should -BeTrue
+        Test-MecmApplicationTitle -CMName 'Foo (x64) (MSI)' -Title 'Foo - 1.2 (x64) (MSI)' | Should -BeTrue
+        Test-MecmApplicationTitle -CMName 'AxCrypt (x64)' -Title 'AxCrypt - 3.1.41.0 (x86)' | Should -BeFalse
+        Test-MecmApplicationTitle -CMName 'AxCrypt (x64)' -Title 'AxCrypt - Viewer (x64)' | Should -BeFalse
+        Test-MecmApplicationTitle -CMName 'AxCrypt Viewer (x64)' -Title 'AxCrypt - 3.1.41.0 (x64)' | Should -BeFalse
+        Test-MecmApplicationTitle -CMName 'AxCrypt (x64)' -Title 'AxCrypt Viewer - 1.0 (x64)' | Should -BeFalse
+    }
+
     It 'accepts after a dash only a closed parenthetical' {
         Test-MecmApplicationTitle -CMName 'Foo' -Title 'Foo - (MEC)' | Should -BeTrue
         Test-MecmApplicationTitle -CMName 'Foo' -Title 'Foo - (open' | Should -BeFalse

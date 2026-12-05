@@ -10,6 +10,7 @@
 - Publish AxCrypt with Overwrite, or delete the old MSI application of that version.
 - Warn when a Skip publish of MSIX finds an application without MSIX detection.
 - Keep Discover finding Unity Hub 3 and AxCrypt from the earlier installers.
+- Find older releases named "Name - version (x64)" for supersedence and Check ConfigMgr.
 
 ## [2026.12.05.0178] - 2026-12-05
 
