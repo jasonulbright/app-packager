@@ -129,6 +129,19 @@ Describe 'The version compare' {
         Compare-SupersedenceVersion -A '2.5' -B $Text | Should -Be 1
         Compare-SupersedenceVersion -A $Text -B $Text | Should -Be 0
     }
+    It 'does not read a bit width as a pre-release' -ForEach @(@{ Text = '2.5-64-bit' }, @{ Text = '2.5 (64-bit)' }, @{ Text = '2.5-bit' }) {
+        Compare-SupersedenceVersion -A $Text -B '2.5' | Should -Be 0
+    }
+    It 'reads the channel word in capital letters under the Turkish culture' {
+        $before = [Threading.Thread]::CurrentThread.CurrentCulture
+        try {
+            [Threading.Thread]::CurrentThread.CurrentCulture = [Globalization.CultureInfo]::GetCultureInfo('tr-TR')
+            ConvertTo-SupersedenceVersionText '2.5 PREVIEW' | Should -Be '2.5'
+            ConvertTo-SupersedenceVersionText '2.5 BETA 2' | Should -Be '2.5'
+            Compare-SupersedenceVersion -A '2.5 PREVIEW' -B '2.5' | Should -Be -1
+        }
+        finally { [Threading.Thread]::CurrentThread.CurrentCulture = $before }
+    }
     It 'does not read a spaced word that is no pre-release as one' {
         Compare-SupersedenceVersion -A '2.5 esr' -B '2.5' | Should -Be 0
     }

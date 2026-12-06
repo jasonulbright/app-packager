@@ -4373,7 +4373,7 @@ function ConvertTo-SupersedenceVersionText {
     # the space before it, and a fifth number are dropped; a bare number reads as N.0.
     param([AllowNull()][string]$Value)
     $text = [regex]::Replace(([string]$Value).Trim(), '[+-].*$', '')
-    $text = [regex]::Replace($text, '(?i)\s+(alpha|beta|preview|rc)(?![A-Za-z]).*$', '')
+    $text = [regex]::Replace($text, '\s+(alpha|beta|preview|rc)(?![A-Za-z]).*$', '', 'IgnoreCase,CultureInvariant')
     $text = [regex]::Replace($text, '[A-Za-z]+$', '').TrimEnd()
     $text = [regex]::Replace($text, '^((\d+\.){3}\d+)\..*$', '$1')
     return [regex]::Replace($text, '^(\d+)$', '$1.0')
@@ -4401,9 +4401,9 @@ function Compare-SupersedenceVersion {
         if ($partsA[$i] -gt $partsB[$i]) { return 1 }
     }
     # The same numbers: a pre-release (1.2.3-beta, or alpha, beta, preview or rc after a space) is older than the release (1.2.3).
-    $preRelease = '-(?!(x64|x86|amd64|arm64)(?![A-Za-z]))[A-Za-z]|\s(alpha|beta|preview|rc)(?![A-Za-z])'
-    $preA = ([string]$A).Trim() -match $preRelease
-    $preB = ([string]$B).Trim() -match $preRelease
+    $preRelease = '-(?!(x64|x86|amd64|arm64|bit)(?![A-Za-z]))[A-Za-z]|\s(alpha|beta|preview|rc)(?![A-Za-z])'
+    $preA = [regex]::IsMatch(([string]$A).Trim(), $preRelease, 'IgnoreCase,CultureInvariant')
+    $preB = [regex]::IsMatch(([string]$B).Trim(), $preRelease, 'IgnoreCase,CultureInvariant')
     if ($preA -and -not $preB) { return -1 }
     if ($preB -and -not $preA) { return 1 }
     return 0
@@ -7821,21 +7821,70 @@ function Get-AppSiteFolder {
     return (Get-SuiteSiteFolder -SiteCode $site)
 }
 
+function Get-AppSiteJsonObjectSpan {
+    # The start index and the length of the object that is the value of a top-level member of a JSON text, or $null.
+    # The scan knows strings and escapes, so a brace or a name inside a string is no structure. Safe in Windows PowerShell 5.1.
+    param([AllowNull()][string]$Text, [Parameter(Mandatory)][string]$Name)
+    if ([string]::IsNullOrEmpty($Text)) { return $null }
+    $depth = 0
+    $i = 0
+    $n = $Text.Length
+    while ($i -lt $n) {
+        $c = $Text[$i]
+        if ($c -eq '"') {
+            $start = $i + 1
+            $i++
+            while ($i -lt $n -and $Text[$i] -ne '"') { if ($Text[$i] -eq '\') { $i++ }; $i++ }
+            $token = if ($i -le $n) { $Text.Substring($start, [Math]::Min($i, $n) - $start) } else { '' }
+            $i++
+            if ($depth -eq 1 -and $token -ceq $Name) {
+                $j = $i
+                while ($j -lt $n -and [char]::IsWhiteSpace($Text[$j])) { $j++ }
+                if ($j -lt $n -and $Text[$j] -eq ':') {
+                    $j++
+                    while ($j -lt $n -and [char]::IsWhiteSpace($Text[$j])) { $j++ }
+                    if ($j -lt $n -and $Text[$j] -eq '{') {
+                        $open = $j
+                        $level = 0
+                        while ($j -lt $n) {
+                            $d = $Text[$j]
+                            if ($d -eq '"') { $j++; while ($j -lt $n -and $Text[$j] -ne '"') { if ($Text[$j] -eq '\') { $j++ }; $j++ } }
+                            elseif ($d -eq '{') { $level++ }
+                            elseif ($d -eq '}') { $level--; if ($level -eq 0) { return [pscustomobject]@{ Start = $open; Length = $j - $open + 1 } } }
+                            $j++
+                        }
+                        return $null
+                    }
+                }
+            }
+            continue
+        }
+        if ($c -eq '{' -or $c -eq '[') { $depth++ }
+        elseif ($c -eq '}' -or $c -eq ']') { $depth-- }
+        $i++
+    }
+    return $null
+}
+
 function Resolve-AppSiteSpelling {
     <#
     .SYNOPSIS
-        The text of a site file in which the two spellings of the DP group name cannot meet.
+        The text of a site file in which the two spellings of the distribution point group name cannot meet.
     .DESCRIPTION
-        This app writes DPGroupName and App Packager Desktop writes DpGroupName. A file that holds both is refused by
-        ConvertFrom-Json in Windows PowerShell 5.1 (two names that differ only in case), so the whole file would read as missing.
-        When the two differ, the spelling of Desktop wins, as it does in Desktop: the name of this app moves to
-        DPGroupNameFromPowerShell, which nothing reads. When only one spelling is present, the text stays as it is: a property
-        name is read without regard to case, so DPGroupName finds a DpGroupName.
+        This app writes DPGroupName and App Packager Desktop writes DpGroupName in ContentDistribution. A file whose
+        ContentDistribution holds both is refused by ConvertFrom-Json in Windows PowerShell 5.1 (two names that differ only in
+        case), so the whole file would read as missing. When both are there, the spelling of Desktop wins, as it does in Desktop:
+        the name of this app moves to DPGroupNameFromPowerShell, which nothing reads. Only the text of the ContentDistribution
+        object is looked at: Desktop writes DpGroupName inside DistributionOverrides too, and that is another setting. When only one
+        spelling is present, the text stays as it is: a property name is read without regard to case.
     #>
     param([AllowNull()][string]$Text)
-    if ([string]::IsNullOrEmpty($Text)) { return $Text }
-    if ($Text -cmatch '"DpGroupName"\s*:' -and $Text -cmatch '"DPGroupName"\s*:') {
-        return [regex]::Replace($Text, '"DPGroupName"(\s*:)', '"DPGroupNameFromPowerShell"$1')
+    $span = Get-AppSiteJsonObjectSpan -Text $Text -Name 'ContentDistribution'
+    if ($null -eq $span) { return $Text }
+    $inner = $Text.Substring($span.Start, $span.Length)
+    if ($inner -cmatch '"DpGroupName"\s*:' -and $inner -cmatch '"DPGroupName"\s*:') {
+        $inner = [regex]::Replace($inner, '"DPGroupName"(\s*:)', '"DPGroupNameFromPowerShell"$1')
+        return $Text.Substring(0, $span.Start) + $inner + $Text.Substring($span.Start + $span.Length)
     }
     return $Text
 }
@@ -8106,7 +8155,7 @@ function Add-AppSiteMissingSettings {
         $value = ConvertTo-AppSiteCopy -Value $Source.$key
         Remove-AppSiteSecret -Node $value
         if ($key -eq 'DistributionOverrides') {
-            $value = ConvertTo-AppSiteDistributionOverride -Value $value -Stored $null
+            $value = ConvertTo-AppSiteDistributionOverride -Value $value -Stored $value
             if ($null -eq $value) { continue }
         }
         $settings[$key] = $value
@@ -8370,7 +8419,7 @@ function Export-AppSiteFile {
             $value = ConvertTo-AppSiteCopy -Value (Get-AppSiteFileValue -Object $source -Path $key)
             Remove-AppSiteFileSecret -Node $value
             # An empty container Apps is no setting: Desktop would read it as an application.
-            if ($key -eq 'DistributionOverrides') { $value = ConvertTo-AppSiteDistributionOverride -Value $value -Stored $null }
+            if ($key -eq 'DistributionOverrides') { $value = ConvertTo-AppSiteDistributionOverride -Value $value -Stored $value }
             if (Test-AppSiteFileEmpty -Value $value) { continue }
             Set-AppSiteFileValue -Object $settings -Path $key -Value $value
             $any = $true

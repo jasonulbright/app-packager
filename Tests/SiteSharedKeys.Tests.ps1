@@ -126,6 +126,23 @@ Describe 'DistributionOverrides in the site settings file' {
         $s.ContentDistribution.DPGroupName | Should -Be 'Earlier DPG'
     }
 
+    It 'exports the names that Desktop wrote under DistributionOverrides, with no Apps container' {
+        Write-SiteSettingsText '{ "SiteCode": "AB1", "DistributionOverrides": { "Apps": {}, "catalog:0123456789abcdef": { "DpGroupName": "Desktop DPG", "TestCollectionName": "" } } }'
+        Update-AppSiteIdentity -SiteName 'AB1' -Provider 'cm01.example.com'
+        $path = Join-Path $script:Fx.Out 'ab1-desktop.zip'
+        (Export-AppSiteFile -SiteName 'AB1' -Path $path).Ok | Should -BeTrue
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        $zip = [IO.Compression.ZipFile]::OpenRead($path)
+        try {
+            $reader = New-Object IO.StreamReader($zip.GetEntry('settings.json').Open())
+            try { $json = $reader.ReadToEnd() } finally { $reader.Dispose() }
+        }
+        finally { $zip.Dispose() }
+        $o = ($json | ConvertFrom-Json).DistributionOverrides
+        $o.'catalog:0123456789abcdef'.DpGroupName | Should -Be 'Desktop DPG'
+        $o.PSObject.Properties['Apps'] | Should -BeNullOrEmpty
+    }
+
     It 'does not export the empty container in a site file' {
         Write-SiteSettingsText '{ "SiteCode": "AB1", "ContentDistribution": { "AutoDistribute": true, "DPGroupName": "Site DPG" }, "DistributionOverrides": { "Apps": {} } }'
         Update-AppSiteIdentity -SiteName 'AB1' -Provider 'cm01.example.com'
@@ -197,5 +214,25 @@ Describe 'The two spellings of the DP group name in the site settings file' {
         $prefs = Read-Preferences
         $prefs.CompanyName | Should -Be 'Example Corp'
         $prefs.ContentDistribution.DPGroupName | Should -Be 'Desktop DPG'
+    }
+
+    It 'keeps the DP group of the site when Desktop wrote DpGroupName under DistributionOverrides' {
+        Write-SiteSettingsText '{"SiteCode":"AB1","ContentDistribution":{"AutoDistribute":true,"DPGroupName":"Site DPG"},"DistributionOverrides":{"catalog:0123456789abcdef":{"DpGroupName":"Desktop DPG","TestCollectionName":""}}}'
+        $prefs = Read-Preferences
+        $prefs.ContentDistribution.DPGroupName | Should -Be 'Site DPG'
+        $prefs.ContentDistribution.AutoDistribute | Should -BeTrue
+        (Get-AppSiteSettings -SiteName 'AB1').DistributionOverrides.'catalog:0123456789abcdef'.DpGroupName | Should -Be 'Desktop DPG'
+    }
+
+    It 'renames only inside ContentDistribution when it holds both spellings and an override holds one' {
+        Write-SiteSettingsText '{"DistributionOverrides":{"catalog:0123456789abcdef":{"DpGroupName":"Desktop DPG"}},"SiteCode":"AB1","ContentDistribution":{"DPGroupName":"PowerShell DPG","DpGroupName":"Desktop site DPG"}}'
+        $site = Get-AppSiteSettings -SiteName 'AB1'
+        $site.ContentDistribution.DPGroupName | Should -Be 'Desktop site DPG'
+        $site.DistributionOverrides.'catalog:0123456789abcdef'.DpGroupName | Should -Be 'Desktop DPG'
+    }
+
+    It 'finds ContentDistribution when braces and quotes sit inside strings of other values' {
+        Write-SiteSettingsText '{"CompanyName":"a { \" } \"ContentDistribution\": {","ContentDistribution":{"DPGroupName":"PowerShell DPG","DpGroupName":"Desktop DPG"}}'
+        (Get-AppSiteSettings -SiteName 'AB1').ContentDistribution.DPGroupName | Should -Be 'Desktop DPG'
     }
 }
