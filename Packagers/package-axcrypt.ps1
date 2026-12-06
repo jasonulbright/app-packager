@@ -8,6 +8,7 @@ ReleaseNotesUrl: https://www.axcrypt.net/download/
 DownloadPageUrl: https://www.axcrypt.net/download/
 IconSource: External
 UpdateCadenceDays: 90
+VersionQueryTimeoutSeconds: 600
 WsusSupport: No (InstallerTypeUnsupported|CustomInstall)
 ArpName: AxCrypt*
 
@@ -129,6 +130,35 @@ $BaseDownloadRoot = Join-Path $DownloadRoot "AxCrypt"
 # --- Functions ---
 
 
+function Get-AxCryptRemoteStamp {
+    <#
+    .SYNOPSIS
+        A text that names one state of the file on the server: size, entity tag and change time of a HEAD request.
+        Empty when the server gives none of them or the request fails.
+    #>
+    param([Parameter(Mandatory)][string]$Url)
+
+    try {
+        $lines = @(curl.exe -L --silent --head --fail --max-time 20 $Url 2>$null)
+        if ($LASTEXITCODE -ne 0) { return '' }
+        # With redirects the output holds one header block for each response; the last block is the file.
+        $last = @()
+        foreach ($line in $lines) {
+            if ($line -match '^HTTP/') { $last = @() }
+            $last += [string]$line
+        }
+        $parts = foreach ($name in 'content-length', 'etag', 'last-modified') {
+            $hit = @($last | Where-Object { $_ -match ('^' + $name + ':\s*(.+?)\s*$') } | ForEach-Object { $Matches[1] })
+            if ($hit.Count -gt 0) { "$name=$($hit[0])" }
+        }
+        $parts = @($parts)
+        if ($parts.Count -lt 2 -or -not ($parts | Where-Object { $_ -like 'content-length=*' })) { return '' }
+        return ($parts -join '|')
+    }
+    catch { return '' }
+}
+
+
 function Get-AxCryptPackage {
     <#
     .SYNOPSIS
@@ -141,7 +171,19 @@ function Get-AxCryptPackage {
     $localMsix = Join-Path $BaseDownloadRoot $MsixFileName
 
     Write-Log "Download URL                 : $MsixDownloadUrl" -Quiet:$Quiet
-    Invoke-DownloadWithRetry -Url $MsixDownloadUrl -OutFile $localMsix -Quiet:$Quiet
+    # The version is the identity version inside the MSIX, so the query needs the file. A file of an earlier query or stage
+    # that has the stamp of the server file (size, entity tag, change time) is read again instead of downloaded again.
+    $stampFile = "$localMsix.stamp"
+    $remoteStamp = Get-AxCryptRemoteStamp -Url $MsixDownloadUrl
+    $keptStamp = if (Test-Path -LiteralPath $stampFile) { (Get-Content -LiteralPath $stampFile -Raw).Trim() } else { '' }
+    if ($remoteStamp -and $remoteStamp -ceq $keptStamp -and (Test-Path -LiteralPath $localMsix)) {
+        Write-Log "The file of the earlier download has the stamp of the server file; it is not downloaded again." -Quiet:$Quiet
+    }
+    else {
+        if (Test-Path -LiteralPath $stampFile) { Remove-Item -LiteralPath $stampFile -Force }
+        Invoke-DownloadWithRetry -Url $MsixDownloadUrl -OutFile $localMsix -Quiet:$Quiet
+        if ($remoteStamp) { Set-Content -LiteralPath $stampFile -Value $remoteStamp -Encoding ASCII }
+    }
 
     $manifest = Get-MsixManifestDocument -Path $localMsix
     $identity = $manifest.Package.Identity

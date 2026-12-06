@@ -816,7 +816,7 @@ function Get-VersionOrderKey {
         A text whose text order is the version order: the sort key of a version column and of a version pick.
     .DESCRIPTION
         The first four numbers of the version count, each of any size, and a missing number counts as zero ("3.7.4" is before
-        "3.15.2-x64"). At the same numbers a pre-release ("1.2.3-beta", or alpha, beta, preview or rc after a space) is first;
+        "3.15.2-x64"). At the same numbers a pre-release ("1.2.3-beta", or alpha, beta, preview or rc after white space) is first;
         an architecture suffix is no pre-release.
         The whole text then decides. A text that starts with no number is before every version. -NumbersOnly leaves out the
         whole text, so that two forms of one version have the same key.
@@ -828,7 +828,7 @@ function Get-VersionOrderKey {
     if ($match.Success) {
         $parts = @($match.Groups[1].Value.Split('.'))
         $numbers = foreach ($i in 0..3) { $(if ($i -lt $parts.Count) { $parts[$i].TrimStart('0') } else { '' }).PadLeft(20, '0') }
-        $release = $(if ($text -match '-(?!(x64|x86|amd64|arm64|bit)(?![A-Za-z]))[A-Za-z]| (alpha|beta|preview|rc)(?![A-Za-z])') { '0' } else { '1' })
+        $release = $(if ($text -match '-(?!(x64|x86|amd64|arm64|bit)(?![A-Za-z]))[A-Za-z]|\s(alpha|beta|preview|rc)(?![A-Za-z])') { '0' } else { '1' })
         $key = '1' + ($numbers -join '') + $release
     }
     if ($NumbersOnly) { return $key }

@@ -135,3 +135,77 @@ Describe 'AxCrypt in Discover' {
         [regex]::Match($header, '(?m)^ArpName:\s*(.+?)\s*$').Groups[1].Value | Should -Be 'AxCrypt*'
     }
 }
+
+Describe 'The version query of AxCrypt downloads the MSIX' {
+    BeforeAll {
+        $script:Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+        $t2 = $null; $e2 = $null
+        $script:AppAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:Root 'start-apppackager.ps1'), [ref]$t2, [ref]$e2)
+        $fn = $script:AppAst.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-PackagerVersionQueryTimeout' }, $false)
+        if ($fn) { . ([scriptblock]::Create($fn.Extent.Text)) }
+        foreach ($name in 'Get-AxCryptPackage', 'Get-AxCryptRemoteStamp') {
+            $f = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
+            if ($f) { . ([scriptblock]::Create($f.Extent.Text)) }
+        }
+    }
+
+    It 'lets the caller wait longer than 30 seconds for it, and for no other packager of the catalog by default' {
+        Get-PackagerVersionQueryTimeout -PackagerPath (Join-Path $script:Root 'Packagers\package-axcrypt.ps1') | Should -BeGreaterThan 30
+        Get-PackagerVersionQueryTimeout -PackagerPath (Join-Path $script:Root 'Packagers\package-unityhub.ps1') | Should -Be 30
+    }
+
+    It 'reads the wait from the header, and keeps 30 for a missing, small, large or unreadable value: <Name>' -ForEach @(
+        @{ Name = 'missing'; Line = ''; Expected = 30 }
+        @{ Name = 'valid'; Line = 'VersionQueryTimeoutSeconds: 240'; Expected = 240 }
+        @{ Name = 'small'; Line = 'VersionQueryTimeoutSeconds: 5'; Expected = 30 }
+        @{ Name = 'large'; Line = 'VersionQueryTimeoutSeconds: 99999'; Expected = 30 }
+        @{ Name = 'text'; Line = 'VersionQueryTimeoutSeconds: soon'; Expected = 30 }
+    ) {
+        $file = Join-Path $TestDrive ('p-' + $Name + '.ps1')
+        Set-Content -LiteralPath $file -Value ("<#`nVendor: Example`n$Line`n#>`nparam()") -Encoding ASCII
+        Get-PackagerVersionQueryTimeout -PackagerPath $file | Should -Be $Expected
+        Get-PackagerVersionQueryTimeout -PackagerPath (Join-Path $TestDrive 'none.ps1') | Should -Be 30
+    }
+
+    It 'waits for the query as long as the packager asks' {
+        $fn = $script:AppAst.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-PackagerGetLatestVersion' }, $false)
+        $fn.Extent.Text | Should -Match 'Get-PackagerVersionQueryTimeout -PackagerPath \$PackagerPath'
+        $fn.Extent.Text | Should -Not -Match 'TimeoutSeconds 30'
+        $fn.Extent.Text | Should -Not -Match 'timed out after 30 seconds'
+    }
+
+    Context 'the file of an earlier query' {
+        BeforeEach {
+            $script:BaseDownloadRoot = Join-Path $TestDrive ('dl-' + [guid]::NewGuid().ToString('N'))
+            $script:MsixFileName = 'axcrypt.msix'
+            $script:MsixDownloadUrl = 'https://example.com/axcrypt.msix'
+            $script:PackageIdentity = 'AxCrypt'
+            New-Item -ItemType Directory -Path $script:BaseDownloadRoot -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $script:BaseDownloadRoot 'axcrypt.msix') -Value 'old'
+            function Initialize-Folder { param($Path) }
+            function Write-Log { param($Message, $Level, [switch]$Quiet) }
+            function Get-MsixManifestDocument { param($Path) [xml]'<Package><Identity Name="AxCrypt" ProcessorArchitecture="x64" Version="3.1.2.3" /></Package>' }
+            $script:Downloads = 0
+            function Invoke-DownloadWithRetry { param($Url, $OutFile, [switch]$Quiet) $script:Downloads++; Set-Content -LiteralPath $OutFile -Value 'new' }
+        }
+
+        It 'is used again when the server file has the same stamp' {
+            function Get-AxCryptRemoteStamp { param($Url) 'len=3|etag=abc' }
+            Set-Content -LiteralPath (Join-Path $script:BaseDownloadRoot 'axcrypt.msix.stamp') -Value 'len=3|etag=abc'
+            (Get-AxCryptPackage -Quiet).Version | Should -Be '3.1.2.3'
+            $script:Downloads | Should -Be 0
+        }
+
+        It 'is downloaded again when the stamp differs or is unknown, and the new stamp is kept' {
+            function Get-AxCryptRemoteStamp { param($Url) 'len=9|etag=new' }
+            Set-Content -LiteralPath (Join-Path $script:BaseDownloadRoot 'axcrypt.msix.stamp') -Value 'len=3|etag=abc'
+            Get-AxCryptPackage -Quiet | Out-Null
+            $script:Downloads | Should -Be 1
+            (Get-Content -LiteralPath (Join-Path $script:BaseDownloadRoot 'axcrypt.msix.stamp') -Raw).Trim() | Should -Be 'len=9|etag=new'
+            function Get-AxCryptRemoteStamp { param($Url) '' }
+            Get-AxCryptPackage -Quiet | Out-Null
+            $script:Downloads | Should -Be 2
+        }
+    }
+}
+

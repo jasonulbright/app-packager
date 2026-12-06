@@ -196,7 +196,7 @@ Describe 'Every run has a Cancel (window script)' {
         $script:Script | Should -Match '(?s)\$window\.Add_Closing\(\{.*?\[void\]\(Stop-RunChildren\)'
     }
     It 'Check Latest, Stage and Package read the packager through the cancel-aware waits' {
-        $script:Script | Should -Match 'Wait-RunChild -Process \$p -TimeoutSeconds 30'
+        $script:Script | Should -Match 'Wait-RunChild -Process \$p -TimeoutSeconds \$queryTimeout'
         $script:Script | Should -Match 'Register-RunChild -Process \$p'
         $script:Script | Should -Match '\(Test-RunCancelRequested\)\) \{\s+\$cancelled = \$true'
     }

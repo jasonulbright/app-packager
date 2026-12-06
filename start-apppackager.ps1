@@ -2519,6 +2519,24 @@ function Compare-SemVer {
     catch { return 0 }
 }
 
+function Get-PackagerVersionQueryTimeout {
+    # Seconds that a version query of a packager may run. 30 unless the header of the packager has
+    # VersionQueryTimeoutSeconds between 30 and 900: a packager whose query has to download a file says so there.
+    param([Parameter(Mandatory)][string]$PackagerPath)
+    try {
+        $head = @(Get-Content -LiteralPath $PackagerPath -TotalCount 60 -ErrorAction Stop)
+        foreach ($line in $head) {
+            if ($line -match '^\s*(?:#\s*)?VersionQueryTimeoutSeconds\s*:\s*(\d+)\s*$') {
+                $seconds = [int64]$Matches[1]
+                if ($seconds -ge 30 -and $seconds -le 900) { return [int]$seconds }
+                return 30
+            }
+        }
+    }
+    catch { $null = $_ }
+    return 30
+}
+
 function Invoke-PackagerGetLatestVersion {
     param(
         [Parameter(Mandatory)][string]$PackagerPath,
@@ -2560,11 +2578,12 @@ function Invoke-PackagerGetLatestVersion {
         $stderrTask = $p.StandardError.ReadToEndAsync()
 
         # Cancel ends the packager and the processes it started (curl.exe) within a fraction of a second.
-        $waited = Wait-RunChild -Process $p -TimeoutSeconds 30
+        $queryTimeout = Get-PackagerVersionQueryTimeout -PackagerPath $PackagerPath
+        $waited = Wait-RunChild -Process $p -TimeoutSeconds $queryTimeout
         if ($waited -eq 'Cancelled') { throw (New-Object System.OperationCanceledException 'The run was cancelled.') }
         if ($waited -eq 'TimedOut') {
             Stop-ProcessTreeById -ProcessId $p.Id
-            throw "Packager timed out after 30 seconds."
+            throw "Packager timed out after $queryTimeout seconds."
         }
 
         $stdout = if ($stdoutTask.Wait(5000)) { $stdoutTask.Result } else { '' }

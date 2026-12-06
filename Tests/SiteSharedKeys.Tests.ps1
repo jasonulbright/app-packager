@@ -102,6 +102,18 @@ Describe 'DistributionOverrides in the site settings file' {
         $o.'catalog:0123456789abcdef'.DpGroupName | Should -Be 'Desktop DPG'
     }
 
+    It 'writes no secret that a stored override of Desktop holds, and keeps its other values' {
+        Write-SiteSettingsText '{ "SiteCode": "AB1", "DistributionOverrides": { "catalog:0123456789abcdef": { "DpGroupName": "Desktop DPG", "ApiKey": "dummy-api-key", "Password": "dummy-pass", "WebhookUrl": "https://example.com/dummy", "Nested": { "ClientSecret": "dummy-secret", "Keep": "yes" } } } }'
+        $apps = [pscustomobject]@{ 'package-example' = [pscustomobject]@{ DpGroup = 'Edge DPs'; TestCollection = '' } }
+        Save-AppSiteSettings -Prefs (New-Prefs -Apps $apps) | Should -BeTrue
+        $text = Read-SiteSettingsText
+        $text | Should -Not -Match 'dummy-api-key|dummy-pass|dummy-secret|example.com/dummy|ApiKey|ClientSecret'
+        $o = ($text | ConvertFrom-Json).DistributionOverrides
+        $o.'catalog:0123456789abcdef'.DpGroupName | Should -Be 'Desktop DPG'
+        $o.'catalog:0123456789abcdef'.Nested.Keep | Should -Be 'yes'
+        $o.Apps.'package-example'.DpGroup | Should -Be 'Edge DPs'
+    }
+
     It 'reads an existing file that holds {"Apps":{}} and the site values next to it' {
         Write-SiteSettingsText '{ "SiteCode": "AB1", "ContentDistribution": { "AutoDistribute": true, "DPGroupName": "Site DPG" }, "DistributionOverrides": { "Apps": {} } }'
         $data = Merge-AppSiteIntoPreferenceData -Data ([pscustomobject]@{ SiteCode = 'XXX' })

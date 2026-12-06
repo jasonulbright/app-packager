@@ -58,6 +58,22 @@ Describe 'The other picks of a version' {
         }
     }
 
+    It 'ranks a pre-release below its release for every white space before the word: <Name>' -ForEach @(
+        @{ Name = 'space'; Gap = ' ' }
+        @{ Name = 'tab'; Gap = "`t" }
+        @{ Name = 'two spaces'; Gap = '  ' }
+        @{ Name = 'no-break space'; Gap = [string][char]0x00A0 }
+    ) {
+        $beta = "2.5${Gap}beta"
+        [string]::CompareOrdinal((Get-VersionOrderKey -Version $beta), (Get-VersionOrderKey -Version '2.5')) | Should -BeLessThan 0
+        InModuleScope AppPackagerCommon -Parameters @{ Beta = $beta } {
+            param($Beta)
+            Compare-SupersedenceVersion -A $Beta -B '2.5' | Should -Be -1
+            $apps = @('2.5', $Beta | ForEach-Object { [pscustomobject]@{ Title = "App $($_.Length) $_"; SoftwareVersion = $_; IsExpired = $false } })
+            (Select-SupersedenceOldApplication -Applications $apps -NewTitle 'App 2.6' -NewVersion '2.6').Old.SoftwareVersion | Should -Be '2.5'
+        }
+    }
+
     It 'supersedes the highest older version by number' {
         InModuleScope AppPackagerCommon {
             $apps = @('3.7.4', '3.15.2-x64', '3.9.13' | ForEach-Object { [pscustomobject]@{ Title = "Python $_"; SoftwareVersion = $_; IsExpired = $false } })

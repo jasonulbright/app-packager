@@ -8154,14 +8154,17 @@ function ConvertTo-AppSiteDistributionOverride {
     param($Value, $Stored)
     $result = [ordered]@{}
     if ($Stored -is [pscustomobject]) {
-        foreach ($p in $Stored.PSObject.Properties) { if ($p.Name -ine 'Apps') { $result[$p.Name] = $p.Value } }
+        foreach ($p in $Stored.PSObject.Properties) { if ($p.Name -ine 'Apps') { $result[$p.Name] = ConvertTo-AppSiteCopy -Value $p.Value } }
     }
     if ($Value -is [pscustomobject] -and $Value.PSObject.Properties['Apps']) {
         $apps = $Value.PSObject.Properties['Apps'].Value
         if ($apps -is [pscustomobject] -and @($apps.PSObject.Properties).Count -gt 0) { $result['Apps'] = $apps }
     }
-    if ($result.Count -eq 0) { return $null }
-    return [pscustomobject]$result
+    # The names that Desktop wrote come back whole, and a site file holds no secret: the finished merge is cleaned once more.
+    $merged = [pscustomobject]$result
+    Remove-AppSiteSecret -Node $merged
+    if (@($merged.PSObject.Properties).Count -eq 0) { return $null }
+    return $merged
 }
 
 function Get-AppSiteSettings {
