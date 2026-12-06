@@ -4948,7 +4948,13 @@ function Invoke-SuiteMigrationMerge {
     foreach ($m in @($Marker.Items | Where-Object { $_.destination -ieq $c.Destination })) {
         if ($null -ne $m.keys) { foreach ($key in $m.keys) { $placed.Add($key) } }
         elseif ($m.source -ieq $c.Source) { foreach ($key in $owned.Keys) { if ($c.Unproven -notcontains $key) { $placed.Add($key) } } }
-        elseif ($c.Launcher -and $m.source -ieq $c.Launcher) { foreach ($key in 'SiteCode', 'SMSProvider') { if ($owned.Contains($key)) { $placed.Add($key) } } }
+        elseif ($c.Launcher -and ($m.source -ieq $c.Launcher -or $m.id -ceq 'ps.site-fields')) {
+            foreach ($key in 'SiteCode', 'SMSProvider') { if ($owned.Contains($key)) { $placed.Add($key) } }
+            # The launcher run does not own the keys of the PowerShell app. Its record keeps them listed.
+            if ($m.id -ceq 'ps.site-fields' -and [IO.Path]::GetFileName([string]$m.source) -ieq 'AppPackager.preferences.json') {
+                foreach ($key in 'ProviderMachineName', 'FileShareRoot', 'ContentDistribution', 'Wsus', 'VersionMonitor') { $placed.Add($key) }
+            }
+        }
     }
     $new = @($owned.Keys | Where-Object { $placed -notcontains $_ })
     $record = @(@($placed.ToArray()) + @($owned.Keys) | Sort-Object -Unique)
