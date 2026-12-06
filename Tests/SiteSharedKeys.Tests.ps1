@@ -224,15 +224,86 @@ Describe 'The two spellings of the DP group name in the site settings file' {
         (Get-AppSiteSettings -SiteName 'AB1').DistributionOverrides.'catalog:0123456789abcdef'.DpGroupName | Should -Be 'Desktop DPG'
     }
 
-    It 'renames only inside ContentDistribution when it holds both spellings and an override holds one' {
-        Write-SiteSettingsText '{"DistributionOverrides":{"catalog:0123456789abcdef":{"DpGroupName":"Desktop DPG"}},"SiteCode":"AB1","ContentDistribution":{"DPGroupName":"PowerShell DPG","DpGroupName":"Desktop site DPG"}}'
+    It 'renames only inside ContentDistribution when it holds both spellings and the overrides hold one each' {
+        Write-SiteSettingsText '{"DistributionOverrides":{"a":{"DPGroupName":"Override A"},"b":{"DpGroupName":"Override B"}},"SiteCode":"AB1","ContentDistribution":{"DPGroupName":"PowerShell DPG","DpGroupName":"Desktop site DPG"}}'
         $site = Get-AppSiteSettings -SiteName 'AB1'
         $site.ContentDistribution.DPGroupName | Should -Be 'Desktop site DPG'
-        $site.DistributionOverrides.'catalog:0123456789abcdef'.DpGroupName | Should -Be 'Desktop DPG'
+        $site.DistributionOverrides.a.DPGroupName | Should -Be 'Override A'
+        $site.DistributionOverrides.b.DpGroupName | Should -Be 'Override B'
+    }
+
+    It 'leaves the value of the site alone when only the overrides hold the other spelling' {
+        Write-SiteSettingsText '{"DistributionOverrides":{"a":{"DPGroupName":"Override A"},"b":{"DpGroupName":"Override B"}},"SiteCode":"AB1","ContentDistribution":{"DPGroupName":"Site DPG"}}'
+        $site = Get-AppSiteSettings -SiteName 'AB1'
+        $site.ContentDistribution.DPGroupName | Should -Be 'Site DPG'
+        $site.DistributionOverrides.a.DPGroupName | Should -Be 'Override A'
     }
 
     It 'finds ContentDistribution when braces and quotes sit inside strings of other values' {
         Write-SiteSettingsText '{"CompanyName":"a { \" } \"ContentDistribution\": {","ContentDistribution":{"DPGroupName":"PowerShell DPG","DpGroupName":"Desktop DPG"}}'
         (Get-AppSiteSettings -SiteName 'AB1').ContentDistribution.DPGroupName | Should -Be 'Desktop DPG'
+    }
+
+    It 'reads a brace and an escaped quote inside a string value of ContentDistribution' {
+        Write-SiteSettingsText '{"SiteCode":"AB1","ContentDistribution":{"TestCollectionName":"a \" } { b","DPGroupName":"PowerShell DPG","DpGroupName":"Desktop DPG"},"CompanyName":"After"}'
+        $site = Get-AppSiteSettings -SiteName 'AB1'
+        $site.ContentDistribution.DPGroupName | Should -Be 'Desktop DPG'
+        $site.ContentDistribution.TestCollectionName | Should -Be 'a " } { b'
+        $site.CompanyName | Should -Be 'After'
+    }
+
+    It 'leaves a ContentDistribution key at depth 2 alone' {
+        InModuleScope AppPackagerCommon {
+            $text = '{"Other":{"ContentDistribution":{"DPGroupName":"A","DpGroupName":"B"}}}'
+            Resolve-AppSiteSpelling -Text $text | Should -BeExactly $text
+        }
+    }
+
+    It 'leaves a ContentDistribution that is no object alone: <Name>' -ForEach @(
+        @{ Name = 'null'; Json = 'null' }
+        @{ Name = 'string'; Json = '"DPGroupName DpGroupName"' }
+        @{ Name = 'array'; Json = '[{"DPGroupName":"A","DpGroupName":"B"}]' }
+    ) {
+        InModuleScope AppPackagerCommon -Parameters @{ Json = $Json } {
+            param($Json)
+            $text = '{"ContentDistribution":' + $Json + ',"Note":"DPGroupName DpGroupName"}'
+            Resolve-AppSiteSpelling -Text $text | Should -BeExactly $text
+        }
+    }
+
+    It 'reads a file with CRLF line ends and both spellings' {
+        Write-SiteSettingsText ("{`r`n  `"SiteCode`": `"AB1`",`r`n  `"ContentDistribution`": {`r`n    `"DPGroupName`": `"PowerShell DPG`",`r`n    `"DpGroupName`": `"Desktop DPG`"`r`n  }`r`n}`r`n")
+        (Get-AppSiteSettings -SiteName 'AB1').ContentDistribution.DPGroupName | Should -Be 'Desktop DPG'
+    }
+
+    It 'reads a ContentDistribution key in lower case or with a unicode escape: <Name>' -ForEach @(
+        @{ Name = 'lower case'; Key = 'contentdistribution' }
+        @{ Name = 'unicode escape'; Key = '\u0043ontentDistribution' }
+    ) {
+        Write-SiteSettingsText ('{"SiteCode":"AB1","' + $Key + '":{"DPGroupName":"PowerShell DPG","DpGroupName":"Desktop DPG"}}')
+        (Get-AppSiteSettings -SiteName 'AB1').ContentDistribution.DPGroupName | Should -Be 'Desktop DPG'
+    }
+
+    It 'returns a text at once when one of the two spellings is missing' {
+        InModuleScope AppPackagerCommon {
+            Mock Get-AppSiteJsonObjectSpan { throw 'scanned' }
+            { Resolve-AppSiteSpelling -Text '{"ContentDistribution":{"DPGroupName":"A"}}' } | Should -Not -Throw
+            { Resolve-AppSiteSpelling -Text '{"ContentDistribution":{"DpGroupName":"A"}}' } | Should -Not -Throw
+        }
+    }
+
+    It 'keeps one Apps entry when a stored name differs from Apps only in case' {
+        InModuleScope AppPackagerCommon {
+            $stored = '{"apps":{"old":{"DpGroup":"X"}},"catalog:0123456789abcdef":{"DpGroupName":"D"}}' | ConvertFrom-Json
+            $value = '{"Apps":{"package-x":{"DpGroup":"G","TestCollection":""}}}' | ConvertFrom-Json
+            $merged = ConvertTo-AppSiteDistributionOverride -Value $value -Stored $stored
+            @($merged.PSObject.Properties | Where-Object { $_.Name -ieq 'Apps' }).Count | Should -Be 1
+            @($merged.PSObject.Properties | Where-Object { $_.Name -ceq 'Apps' }).Count | Should -Be 1
+            $merged.Apps.'package-x'.DpGroup | Should -Be 'G'
+            $merged.'catalog:0123456789abcdef'.DpGroupName | Should -Be 'D'
+            { ConvertTo-Json -InputObject $merged -Depth 6 | ConvertFrom-Json } | Should -Not -Throw
+            $only = ConvertTo-AppSiteDistributionOverride -Value ([pscustomobject]@{}) -Stored $stored
+            @($only.PSObject.Properties.Name) | Should -Be @('catalog:0123456789abcdef')
+        }
     }
 }

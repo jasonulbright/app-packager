@@ -6,10 +6,12 @@
 
 - Read a version with a spaced pre-release word, such as 2.5 beta.
 - Rank a pre-release below its release when you pick the application to supersede.
-- Keep an empty Apps container out of the distribution overrides of the site file.
-- Keep the Desktop distribution overrides when you save or export the site file.
+- Rank a version with a bit width as a release, not a pre-release.
+- Read pre-release words in capital letters under the Turkish language setting.
+- Keep an empty Apps entry out of the distribution overrides in the site file.
+- Keep the App Packager Desktop distribution overrides when you save or export the site file.
 - Read both spellings of the distribution point group name in the site file.
-- Use the Desktop distribution point group when both differ, and list the other.
+- Use the App Packager Desktop distribution point group when both differ, and list the other.
 
 ## [2026.12.05.0178] - 2026-12-05
 

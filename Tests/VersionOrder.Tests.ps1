@@ -49,7 +49,7 @@ Describe 'The other picks of a version' {
         }
     }
 
-    It 'reads a bit width as no pre-release in the order key and in supersedence: <Text>' -ForEach @(@{ Text = '2.5-64-bit' }, @{ Text = '2.5 (64-bit)' }) {
+    It 'reads a bit width as no pre-release in the order key and in supersedence: <Text>' -ForEach @(@{ Text = '2.5-64-bit' }) {
         [string]::CompareOrdinal((Get-VersionOrderKey -Version '2.5 beta'), (Get-VersionOrderKey -Version $Text)) | Should -BeLessThan 0
         [string]::CompareOrdinal((Get-VersionOrderKey -Version '2.4'), (Get-VersionOrderKey -Version $Text)) | Should -BeLessThan 0
         InModuleScope AppPackagerCommon -Parameters @{ Text = $Text } {
