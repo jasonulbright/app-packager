@@ -369,6 +369,39 @@ Describe 'Invoke-AppSiteFileImport' {
         $log.sourceKind | Should -Be 'file'
     }
 
+    It 'leaves no site folder when site.json of a new site is held, and a retry writes the label' {
+        $path = Join-Path $script:fx.Out 'site.zip'
+        Export-AppSiteFile -SiteName 'AB1' -Path $path | Out-Null
+        $content = (Read-AppSiteFile -Path $path).Content
+        $folder = Get-SuiteSiteFolder -SiteCode 'AB1~2'
+        $identityPath = Join-Path $folder 'site.json'
+        $ready = New-Object System.Threading.ManualResetEventSlim $false
+        $release = New-Object System.Threading.ManualResetEventSlim $false
+        $other = [powershell]::Create()
+        try {
+            [void]$other.AddScript({
+                    param($Manifest, $Path, $Ready, $Release)
+                    Import-Module $Manifest -DisableNameChecking -WarningAction SilentlyContinue
+                    $lock = Enter-SuiteFileLock -Path $Path
+                    try { $Ready.Set(); [void]$Release.Wait(60000) }
+                    finally { Exit-SuiteFileLock -Lock $lock }
+                }).AddArgument((Join-Path $script:RepoRoot 'Lib\SuiteCommon\SuiteCommon.psd1')).AddArgument($identityPath).AddArgument($ready).AddArgument($release)
+            $run = $other.BeginInvoke()
+            $ready.Wait(30000) | Should -BeTrue
+            $held = Invoke-AppSiteFileImport -Content $content -TargetSite 'AB1~2'
+            $held.Outcome | Should -Be 'Failed'
+            $held.Reason | Should -BeLike '*Another process holds site.json*'
+            Test-Path -LiteralPath $folder | Should -BeFalse
+            $release.Set()
+            [void]$other.EndInvoke($run)
+        }
+        finally { $release.Set(); $other.Dispose() }
+        $retry = Invoke-AppSiteFileImport -Content $content -TargetSite 'AB1~2'
+        $retry.Outcome | Should -Be 'Done'
+        $retry.Created | Should -BeTrue
+        (Read-Json -Path $identityPath).label | Should -BeExactly 'Production site'
+    }
+
     It 'copies the environment values and adds the provider when they are named' {
         $path = Join-Path $script:fx.Out 'site.zip'
         Export-AppSiteFile -SiteName 'AB1' -Path $path | Out-Null
@@ -437,5 +470,41 @@ Describe 'Invoke-AppSiteFileImport' {
         $z = New-GoodZip -Path (Join-Path $script:fx.Out 'g.zip') -Code 'EF3'
         $content = (Read-AppSiteFile -Path $z).Content
         Get-AppSiteFileNewName -Content $content | Should -BeExactly 'EF3'
+    }
+}
+
+Describe 'Update-AppSiteIdentity writes site.json under the lock of the shared library' {
+    BeforeEach { $script:fx = New-Fixture }
+    AfterEach { Remove-Fixture -Fixture $script:fx }
+
+    It 'writes nothing while another thread holds the file, and writes after the release' {
+        New-Site -Name 'AB1' -Provider 'cm.ab1.example.com' | Out-Null
+        $path = Join-Path (Get-SuiteSiteFolder -SiteCode 'AB1') 'site.json'
+        $before = [IO.File]::ReadAllText($path)
+        $ready = New-Object System.Threading.ManualResetEventSlim $false
+        $release = New-Object System.Threading.ManualResetEventSlim $false
+        $other = [powershell]::Create()
+        try {
+            [void]$other.AddScript({
+                    param($Manifest, $Path, $Ready, $Release)
+                    Import-Module $Manifest -DisableNameChecking -WarningAction SilentlyContinue
+                    $lock = Enter-SuiteFileLock -Path $Path
+                    try { $Ready.Set(); [void]$Release.Wait(60000) }
+                    finally { Exit-SuiteFileLock -Lock $lock }
+                }).AddArgument((Join-Path $script:RepoRoot 'Lib\SuiteCommon\SuiteCommon.psd1')).AddArgument($path).AddArgument($ready).AddArgument($release)
+            $run = $other.BeginInvoke()
+            $ready.Wait(30000) | Should -BeTrue
+            { Update-AppSiteIdentity -SiteName 'AB1' -Provider 'cm2.ab1.example.com' -Label 'Renamed' } | Should -Throw '*Another process holds site.json*'
+            [IO.File]::ReadAllText($path) | Should -BeExactly $before
+            $release.Set()
+            [void]$other.EndInvoke($run)
+            Update-AppSiteIdentity -SiteName 'AB1' -Provider 'cm2.ab1.example.com' -Label 'Renamed'
+        }
+        finally { $release.Set(); $other.Dispose() }
+        $identity = Read-Json -Path $path
+        $identity.label | Should -BeExactly 'Renamed'
+        @($identity.providers) | Should -Be @('cm2.ab1.example.com', 'cm.ab1.example.com')
+        Update-AppSiteIdentity -SiteName 'AB1'
+        (Read-Json -Path $path).label | Should -BeExactly 'Renamed'
     }
 }

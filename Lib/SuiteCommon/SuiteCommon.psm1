@@ -293,6 +293,50 @@ function Resolve-ConfigurationManagerModulePath {
     return $null
 }
 
+function Resolve-SuiteHostName {
+    # The full DNS name of a computer name, or $null when the lookup fails.
+    param([Parameter(Mandatory)][string]$Name)
+    try { return [string][System.Net.Dns]::GetHostEntry($Name).HostName }
+    catch { return $null }
+}
+
+function Test-SuiteCMDriveRoot {
+    # True when the root of a site drive names the provider: the same text, or one side in the short form that DNS
+    # resolves to the full name on the other side. The same first label does not prove the same host: the DNS suffix
+    # of this computer can complete the short name with another domain. A failed lookup is not a match.
+    param([AllowEmptyString()][string]$Root, [AllowEmptyString()][string]$Provider)
+    $have = $Root.Trim().TrimEnd('\')
+    $want = $Provider.Trim().TrimEnd('\')
+    if ($have -eq $want) { return $true }
+    if ($have.Contains('.') -eq $want.Contains('.') -or ($have -split '\.')[0] -ne ($want -split '\.')[0]) { return $false }
+    if ($have.Contains('.')) { $full = $have; $short = $want } else { $full = $want; $short = $have }
+    $resolved = Resolve-SuiteHostName -Name $short
+    return [bool]($resolved -and $resolved.TrimEnd('.') -eq $full.TrimEnd('.'))
+}
+
+function Test-SuiteCMDriveProvider {
+    <#
+    .SYNOPSIS
+        True when an open site drive can serve the provider that is asked for.
+    .DESCRIPTION
+        The root of the drive in the same text passes. The other name form (short or full) passes only when DNS completes
+        the short name to the full name and the connection of the drive is to that computer: an open drive keeps its
+        connection when DNS changes. A drive that does not show its server does not pass in the other form.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)]$Drive, [AllowEmptyString()][string]$Provider)
+    $root = [string]$Drive.Root
+    if (-not (Test-SuiteCMDriveRoot -Root $root -Provider $Provider)) { return $false }
+    $have = $root.Trim().TrimEnd('\')
+    $want = $Provider.Trim().TrimEnd('\')
+    if ($have -eq $want) { return $true }
+    $full = $(if ($have.Contains('.')) { $have } else { $want }).TrimEnd('.')
+    $connected = ''
+    try { $connected = ([string]$Drive.Connection.NamedValueDictionary['ProviderMachineName']).TrimEnd('.') }
+    catch { Write-Verbose ('The drive does not show its server: {0}' -f $_.Exception.Message) }
+    return ($connected -eq $full)
+}
+
 function Connect-CMSite {
     <#
     .SYNOPSIS
@@ -305,8 +349,17 @@ function Connect-CMSite {
         tool modules resolving the CMSite location (current location is
         runspace-shared; drive visibility is session-state-scoped). An
         existing drive that fails Set-Location (provider restart) is torn
-        down and rebuilt from the provider. Saves the original location for
-        Disconnect-CMSite. Returns $true on success, $false on failure.
+        down and rebuilt from the provider. A drive that names the provider
+        in the other name form (short or full) stays only when DNS resolves
+        the short name to the full name and the connection of the drive is to
+        that computer; otherwise the drive is created again with the requested
+        provider. With the site verification, a connection to another site than
+        the one asked for is refused. The connect log line names the server of
+        the drive. Saves the original location for Disconnect-CMSite.
+        Returns $true on success, $false on failure.
+
+        An error that the module writes while it loads does not fail the
+        call when the ConfigMgr cmdlets are there after the import.
 
     .PARAMETER SMSProvider
         SMS Provider computer. Optional: falls back to the SUITE_CM_PROVIDER
@@ -318,6 +371,12 @@ function Connect-CMSite {
         [string]$CMModulePath = '',
         [switch]$SkipSiteVerification
     )
+
+    # A drive name is used as it is: a wildcard here would reach other drives of the session.
+    if ($SiteCode -notmatch '\A[A-Za-z0-9]{3}\z') {
+        Write-Log "'$SiteCode' is not a site code. A site code has three letters or digits." -Level ERROR
+        return $false
+    }
 
     # Capture only on a fresh connect: a reconnect/site-switch without an
     # intervening Disconnect-CMSite would otherwise overwrite the saved
@@ -334,18 +393,33 @@ function Connect-CMSite {
             return $false
         }
 
+        $importErrors = @()
         try {
+            # The module makes a site drive for each entry of the console's recent list while it loads. Two entries of
+            # one site (full and short server name) give "A drive with the name '<code>' already exists", and that
+            # error must not stop the import. The cmdlets decide.
             # -Global: this import runs in SuiteCommon's session state; without
             # it the CM cmdlets are visible only inside SuiteCommon, and every
             # consumer tool module's own Get-CM* calls fail with "term not
             # recognized" - the same visibility rule that forces -Scope Global
             # on the PSDrive below.
-            Import-Module $resolved -Force -DisableNameChecking -Global -ErrorAction Stop
-            Write-Log "Imported ConfigurationManager module from $resolved"
+            Import-Module $resolved -Force -DisableNameChecking -Global -ErrorAction SilentlyContinue -ErrorVariable importErrors
         }
         catch {
             Write-Log "Failed to import ConfigurationManager module: $_" -Level ERROR
             return $false
+        }
+        if (-not (Get-Command -Name Get-CMSite -ErrorAction SilentlyContinue)) {
+            Write-Log ("Failed to import ConfigurationManager module from {0}: {1}" -f $resolved, (@($importErrors) -join '; ')) -Level ERROR
+            return $false
+        }
+        Write-Log "Imported ConfigurationManager module from $resolved"
+        if (@($importErrors).Count -gt 0) {
+            # A second saved connection of the site code leaves the drive of the first one: name its server.
+            $note = ''
+            $loaded = Get-PSDrive -Name $SiteCode -PSProvider CMSite -ErrorAction SilentlyContinue
+            if ($loaded -and [string]$loaded.Root) { $note = " The drive ${SiteCode}: points at '$($loaded.Root)'." }
+            Write-Log ("The ConfigurationManager module reported while it loaded: {0}{1}" -f (@($importErrors) -join '; '), $note) -Level WARN
         }
     }
 
@@ -361,7 +435,7 @@ function Connect-CMSite {
     # surfaces as the Get-CM* autoload failure.
     $siteDrive = Get-PSDrive -Name $SiteCode -PSProvider CMSite -ErrorAction SilentlyContinue
 
-    if ($siteDrive -and -not [string]::IsNullOrWhiteSpace($provider) -and ([string]$siteDrive.Root -ne $provider)) {
+    if ($siteDrive -and -not [string]::IsNullOrWhiteSpace($provider) -and -not (Test-SuiteCMDriveProvider -Drive $siteDrive -Provider $provider)) {
         # Same site code bound to a different SMS Provider (the provider was
         # changed in a tool's options): rebind to the requested one. Stepping
         # off the drive first is mandatory - the drive you are located in
@@ -382,7 +456,7 @@ function Connect-CMSite {
             Write-Log ("Set-Location {0}: failed on existing drive ({1}); recreating it." -f $SiteCode, $_.Exception.Message) -Level WARN
             if ([string]::IsNullOrWhiteSpace($provider)) { $provider = [string]$siteDrive.Root }
             try { Set-Location -LiteralPath "$env:SystemDrive\" -ErrorAction SilentlyContinue } catch { $null = $_ }
-            Remove-PSDrive -Name $SiteCode -Force -ErrorAction SilentlyContinue
+            Remove-PSDrive -Name $SiteCode -PSProvider CMSite -Force -ErrorAction SilentlyContinue
             $siteDrive = $null
         }
     }
@@ -411,24 +485,37 @@ function Connect-CMSite {
         }
     }
 
+    # With no provider configured, the drive decides the server. The connect line names it.
+    $drive = Get-PSDrive -Name $SiteCode -PSProvider CMSite -ErrorAction SilentlyContinue
+    $server = if ($drive -and [string]$drive.Root) { [string]$drive.Root } else { $provider }
+
     if (-not $SkipSiteVerification) {
         try {
             $site = Get-CMSite -SiteCode $SiteCode -ErrorAction Stop
-            Write-Log "Connected to site $SiteCode ($($site.SiteName))"
         }
         catch {
             Write-Log "Failed to connect to site $SiteCode : $_" -Level ERROR
             return $false
         }
+        # The name of a drive does not choose the site: the connection is to the site of the SMS Provider, and a server
+        # of a central administration site also returns the record of a child site.
+        $connected = ''
+        try {
+            $identity = @(Invoke-CMWmiQuery -Query 'SELECT * FROM SMS_Identification' -WhatIf:$false -Confirm:$false -ErrorAction Stop)
+            if ($identity.Count -gt 0) { $connected = [string]$identity[0].ThisSiteCode }
+        }
+        catch { Write-Log "The site of the connection to $server was not read: $_" -Level WARN }
+        if ($connected -and $connected -ne $SiteCode) {
+            Write-Log "The site code asked for is $SiteCode, but the connection to $server is to site $connected." -Level ERROR
+            return $false
+        }
+        Write-Log "Connected to site $SiteCode ($($site.SiteName)) on $server"
     }
     else {
-        Write-Log "Connected to ConfigMgr site: $SiteCode"
+        Write-Log "Connected to ConfigMgr site: $SiteCode on $server"
     }
 
-    if ([string]::IsNullOrWhiteSpace($provider)) {
-        $drive = Get-PSDrive -Name $SiteCode -PSProvider CMSite -ErrorAction SilentlyContinue
-        if ($drive) { $provider = [string]$drive.Root }
-    }
+    if ([string]::IsNullOrWhiteSpace($provider) -and $drive) { $provider = [string]$drive.Root }
 
     # Verbose-only sanity check: a drive named for the wrong site code
     # connects fine but every subsequent CM cmdlet dies with "Key cannot
@@ -794,14 +881,17 @@ function Get-SuiteActiveSite {
         Returns the active site as @{ SiteCode; Source } or $null. Reads only.
     .DESCRIPTION
         Order: SUITE_CM_SITECODE, APP_PACKAGER_SITE, then active-site.json in the data root.
-        A value that is not a valid site folder name is skipped. Nothing is written.
+        A value that is not a valid site folder name is skipped. Nothing is written. -IgnoreEnvironment reads the file only:
+        a tool uses it to see that the launcher changed the site after the tool started.
     #>
     [CmdletBinding()]
-    param([string]$DataRoot)
-    foreach ($name in 'SUITE_CM_SITECODE', 'APP_PACKAGER_SITE') {
-        $v = [Environment]::GetEnvironmentVariable($name)
-        $parsed = ConvertFrom-SuiteSiteFolderName -Name $v
-        if ($parsed) { return [pscustomobject]@{ SiteCode = $parsed.FolderName; Source = $name } }
+    param([string]$DataRoot, [switch]$IgnoreEnvironment)
+    if (-not $IgnoreEnvironment) {
+        foreach ($name in 'SUITE_CM_SITECODE', 'APP_PACKAGER_SITE') {
+            $v = [Environment]::GetEnvironmentVariable($name)
+            $parsed = ConvertFrom-SuiteSiteFolderName -Name $v
+            if ($parsed) { return [pscustomobject]@{ SiteCode = $parsed.FolderName; Source = $name } }
+        }
     }
     try {
         if (-not $DataRoot) { $DataRoot = Get-SuiteDataRoot }
@@ -814,6 +904,723 @@ function Get-SuiteActiveSite {
     }
     catch { Write-Verbose "active-site.json not usable: $($_.Exception.Message)" }
     return $null
+}
+#endregion
+
+#region Site context for the launcher and the tools (Q-112f)
+# The launcher writes active-site.json. Each tool resolves its site at start (Resolve-SuiteToolSite), keeps its
+# site-scoped prefs and data under sites\<SITE>\tools\<tool>, and keeps its global prefs beside the script.
+
+function Write-SuiteSiteJsonFile {
+    # Writes an object as JSON through a temp file and a swap. Returns $true or $false. Never throws.
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)]$Object)
+    $temp = $null
+    try {
+        $dir = Split-Path -Path $Path -Parent
+        if ($dir -and -not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop) }
+        $bytes = ConvertTo-SuiteMigrationJsonBytes -Object $Object
+        $temp = '{0}.{1}.tmp' -f $Path, [guid]::NewGuid().ToString('N')
+        [IO.File]::WriteAllBytes($temp, $bytes)
+        if (Test-Path -LiteralPath $Path -PathType Leaf) { [IO.File]::Replace($temp, $Path, [NullString]::Value) }
+        else { [IO.File]::Move($temp, $Path) }
+        $temp = $null
+        return $true
+    }
+    catch { Write-Verbose ('The file {0} was not written: {1}' -f $Path, $_.Exception.Message); return $false }
+    finally { if ($temp -and (Test-Path -LiteralPath $temp)) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue } }
+}
+
+function Enter-SuiteFileLock {
+    # A named mutex for one file, so that two processes do not read, change and replace it at the same time. Returns the
+    # held mutex, or $null when it is not free in time. Exit-SuiteFileLock releases it, on the same thread.
+    param([Parameter(Mandatory)][string]$Path, [int]$TimeoutMs = 10000)
+    $mutex = $null
+    try {
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try { $hash = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes([IO.Path]::GetFullPath($Path).ToLowerInvariant()))) }
+        finally { $sha.Dispose() }
+        $mutex = New-Object System.Threading.Mutex($false, ('Global\AppPackagerSuiteFile-' + $hash.Replace('-', '').Substring(0, 24)))
+        try { if ($mutex.WaitOne($TimeoutMs)) { return $mutex } }
+        catch [System.Threading.AbandonedMutexException] { return $mutex }
+    }
+    catch { Write-Verbose ('No lock for {0}: {1}' -f $Path, $_.Exception.Message) }
+    if ($mutex) { $mutex.Dispose() }
+    return $null
+}
+
+function Exit-SuiteFileLock {
+    param($Lock)
+    if ($Lock) { try { $Lock.ReleaseMutex() } finally { $Lock.Dispose() } }
+}
+
+function Get-SuiteSiteList {
+    <#
+    .SYNOPSIS
+        Lists the site folders in the data root. Reads only.
+    .DESCRIPTION
+        One object per valid folder name under sites\: FolderName, SiteCode, Ordinal, Label, Providers, LastUsedUtc. A
+        folder with no readable site.json still shows, with empty fields. The list is sorted by folder name.
+    #>
+    [CmdletBinding()]
+    param([string]$DataRoot)
+    if (-not $DataRoot) { $DataRoot = Get-SuiteDataRoot }
+    $sites = Join-Path $DataRoot 'sites'
+    if (-not (Test-Path -LiteralPath $sites -PathType Container)) { return @() }
+    $rows = New-Object System.Collections.Generic.List[object]
+    foreach ($d in @(Get-ChildItem -LiteralPath $sites -Directory -Force -ErrorAction SilentlyContinue)) {
+        $parsed = ConvertFrom-SuiteSiteFolderName -Name $d.Name
+        if (-not $parsed -or $parsed.FolderName -cne $d.Name) { continue }
+        $j = Read-SuiteMigrationJson -Path (Join-Path $d.FullName 'site.json')
+        $providers = @()
+        $label = ''
+        $used = ''
+        if ($j -and $j.schemaVersion -eq 1) {
+            if ($j.providers) { $providers = @($j.providers | ForEach-Object { [string]$_ } | Where-Object { $_ }) }
+            if ($j.label) { $label = [string]$j.label }
+            if ($j.lastUsedUtc) { $used = [string]$j.lastUsedUtc }
+        }
+        $rows.Add([pscustomobject]@{ FolderName = $parsed.FolderName; SiteCode = $parsed.SiteCode; Ordinal = $parsed.Ordinal; Label = $label; Providers = $providers; LastUsedUtc = $used })
+    }
+    return @($rows.ToArray() | Sort-Object FolderName)
+}
+
+function Set-SuiteSiteIdentity {
+    <#
+    .SYNOPSIS
+        Creates sites\<SITE>\site.json, or updates it: the provider moves to the front of the list and lastUsedUtc is set.
+    .DESCRIPTION
+        -SiteCode takes a folder name (AB1 or AB1~2). Returns the folder name, or $null when the name is invalid or the file
+        could not be written or another process holds the file. An existing site.json with another schemaVersion is left
+        as it is.
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification='Writes one small JSON file in the per-user data root.')]
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$SiteCode,
+        [string]$Provider,
+        [string]$Label,
+        [string]$DataRoot,
+        [datetime]$NowUtc
+    )
+    $parsed = ConvertFrom-SuiteSiteFolderName -Name $SiteCode
+    if (-not $parsed) { return $null }
+    if (-not $PSBoundParameters.ContainsKey('NowUtc')) { $NowUtc = [datetime]::UtcNow }
+    $now = $NowUtc.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture)
+    $folder = Get-SuiteSiteFolder -SiteCode $parsed.FolderName -DataRoot $DataRoot
+    $path = Join-Path $folder 'site.json'
+    # Read, merge and replace are one step for every process that writes this file.
+    $lock = Enter-SuiteFileLock -Path $path
+    if (-not $lock) { return $null }
+    try {
+        $existing = Read-SuiteMigrationJson -Path $path
+        if (-not $existing -and (Test-Path -LiteralPath $path)) { return $null }
+        $providers = New-Object System.Collections.Generic.List[string]
+        $created = $now
+        $migratedFrom = ''
+        $labelText = ''
+        if ($existing) {
+            if ($existing.schemaVersion -ne 1) { return $parsed.FolderName }
+            if ($existing.createdUtc) { $created = [string]$existing.createdUtc }
+            if ($existing.migratedFrom) { $migratedFrom = [string]$existing.migratedFrom }
+            if ($existing.label) { $labelText = [string]$existing.label }
+            foreach ($p in @($existing.providers)) { if ($p) { $providers.Add([string]$p) } }
+        }
+        if ($Label) { $labelText = $Label.Trim() }
+        $p = ([string]$Provider).Trim()
+        if ($p) {
+            for ($i = $providers.Count - 1; $i -ge 0; $i--) { if ($providers[$i].Equals($p, [StringComparison]::OrdinalIgnoreCase)) { $providers.RemoveAt($i) } }
+            $providers.Insert(0, $p)
+        }
+        $node = [ordered]@{ schemaVersion = 1; siteCode = $parsed.SiteCode }
+        if ($labelText) { $node['label'] = $labelText }
+        $node['providers'] = @($providers.ToArray())
+        $node['createdUtc'] = $created
+        $node['lastUsedUtc'] = $now
+        if ($migratedFrom) { $node['migratedFrom'] = $migratedFrom }
+        if (-not (Write-SuiteSiteJsonFile -Path $path -Object $node)) { return $null }
+        return $parsed.FolderName
+    }
+    finally { Exit-SuiteFileLock -Lock $lock }
+}
+
+function Set-SuiteActiveSite {
+    <#
+    .SYNOPSIS
+        Writes active-site.json in the data root. Returns $true when the file was written.
+    .DESCRIPTION
+        -SiteCode takes a folder name (AB1 or AB1~2). The launcher calls this when the user changes the site. Open tools
+        keep the site they started with and show a note.
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification='Writes one small JSON file in the per-user data root.')]
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$SiteCode, [string]$DataRoot, [datetime]$NowUtc)
+    $parsed = ConvertFrom-SuiteSiteFolderName -Name $SiteCode
+    if (-not $parsed) { return $false }
+    if (-not $DataRoot) { $DataRoot = Get-SuiteDataRoot }
+    if (-not $PSBoundParameters.ContainsKey('NowUtc')) { $NowUtc = [datetime]::UtcNow }
+    $now = $NowUtc.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture)
+    $node = [ordered]@{ schemaVersion = 1; siteCode = $parsed.FolderName; changedUtc = $now }
+    return (Write-SuiteSiteJsonFile -Path (Join-Path $DataRoot 'active-site.json') -Object $node)
+}
+
+function Resolve-SuiteToolSite {
+    <#
+    .SYNOPSIS
+        Resolves the site of a suite tool at start and migrates that tool's old data into the site folder once.
+    .DESCRIPTION
+        Site: SUITE_CM_SITECODE, then APP_PACKAGER_SITE, then active-site.json (Get-SuiteActiveSite), then the SiteCode
+        in the tool's own old prefs file. With no site the result has Active = $false and the tool keeps its old paths.
+        With a site, the first start of the tool for that site copies the tool's old site data into
+        sites\<SITE>\tools\<tool> (Invoke-SuiteSiteMigration -Tool: copy, verify the SHA-256, keep the old files) and writes
+        tools\<tool>\migrated.json. A later start skips the copy. With an open conflict or a linked path there is no
+        tools\<tool>\migrated.json, and a later start tries again: it copies only what no earlier start copied. A site
+        that reuses a code (AB1~2) gets no copy.
+        Returns Active, Tool, SiteFolder, SiteCode, Provider, Source, SiteRoot, ToolFolder, DataRoot, Migration, Reason.
+    .PARAMETER Tool
+        The tool folder name, for example site-hygiene.
+    .PARAMETER ToolRoot
+        The tool folder (the script folder). Its parent is the suite root that holds the other tools.
+    .PARAMETER LegacyPrefsPath
+        The tool's prefs file beside the script. Its SiteCode is the last source when nothing else names a site.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Tool,
+        [Parameter(Mandatory)][string]$ToolRoot,
+        [string]$LegacyPrefsPath,
+        [string]$DataRoot,
+        [string]$LocalRoot,
+        [string]$SuiteRoot,
+        [switch]$NoMigration,
+        [switch]$IgnoreEnvironment
+    )
+    $none = [pscustomobject]@{ Active = $false; Tool = $Tool; SiteFolder = ''; SiteCode = ''; Provider = ''; Source = ''; SiteRoot = ''; ToolFolder = ''; DataRoot = ''; Migration = ''; Reason = '' }
+    try {
+        if (-not $DataRoot) { $DataRoot = Get-SuiteDataRoot }
+        if (-not $SuiteRoot) { $SuiteRoot = Split-Path -Path $ToolRoot.TrimEnd('\', '/') -Parent }
+        $source = ''
+        $folderName = ''
+        $active = Get-SuiteActiveSite -DataRoot $DataRoot -IgnoreEnvironment:$IgnoreEnvironment
+        if ($active) { $folderName = $active.SiteCode; $source = $active.Source }
+        elseif ($LegacyPrefsPath) {
+            $p = Read-SuiteMigrationJson -Path $LegacyPrefsPath
+            if ($p -and $p.SiteCode -and (Test-SuiteSiteCode -SiteCode ([string]$p.SiteCode))) { $folderName = ([string]$p.SiteCode).ToUpperInvariant(); $source = 'prefs' }
+        }
+        if (-not $folderName) { $none.Reason = 'No site is chosen. Choose a site in the AppPackager Suite launcher.'; return $none }
+        $parsed = ConvertFrom-SuiteSiteFolderName -Name $folderName
+        $siteRoot = Get-SuiteSiteFolder -SiteCode $parsed.FolderName -DataRoot $DataRoot
+        $toolFolder = Get-SuiteSiteFolder -SiteCode $parsed.FolderName -Tool $Tool -DataRoot $DataRoot
+        $migration = ''
+        $marker = Join-Path $toolFolder 'migrated.json'
+        if ($NoMigration) { $migration = 'skipped' }
+        elseif (Test-Path -LiteralPath $marker -PathType Leaf) { $migration = 'done earlier' }
+        elseif ($parsed.Ordinal -gt 1) { $migration = 'not needed (reused site code)' }
+        else {
+            $args2 = @{ SuiteRoot = $SuiteRoot; DataRoot = $DataRoot; SiteCode = $parsed.SiteCode; Tool = $Tool }
+            if ($LocalRoot) { $args2['LocalRoot'] = $LocalRoot }
+            # Several tools can start together. One copy runs at a time per data root.
+            $mutexName = 'Global\AppPackagerSuiteSiteMigration-' + [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($DataRoot.ToLowerInvariant()))).Replace('-', '').Substring(0, 24)
+            $mutex = New-Object System.Threading.Mutex($false, $mutexName)
+            $held = $false
+            try {
+                try { $held = $mutex.WaitOne([TimeSpan]::FromSeconds(60)) } catch [System.Threading.AbandonedMutexException] { $held = $true }
+                if (-not $held) { $none.Reason = 'Another start is copying the old data. This tool uses its old data location for this session.'; return $none }
+                if (Test-Path -LiteralPath $marker -PathType Leaf) { $report = [pscustomobject]@{ Outcome = 'done earlier'; Items = @() } }
+                else {
+                    try { $report = Invoke-SuiteSiteMigration @args2 }
+                    catch { $report = [pscustomobject]@{ Outcome = 'Failed'; Items = @(); Error = $_.Exception.Message } }
+                }
+            }
+            finally { if ($held) { $mutex.ReleaseMutex() }; $mutex.Dispose() }
+            $migration = [string]$report.Outcome
+            if ($report.Outcome -eq 'Failed') {
+                $none.Migration = 'Failed'
+                $none.Reason = 'The copy of the old data into the site folder failed. This tool uses its old data location for this session. ' + [string]$report.Error
+                return $none
+            }
+            # A conflict or a linked path can be solved by the user, so a later start tries again. Data of another site
+            # stays blocked for this folder, and a second copy would bring back files that the user removed.
+            $open = @($report.Items | Where-Object { $_.Status -eq 'Conflict' -or ($_.Status -eq 'Blocked' -and $_.Detail -like '*junction or symbolic link') }).Count
+            if ($report.Outcome -ne 'done earlier' -and $report.Outcome -ne 'NothingMigrated' -and $open -eq 0) {
+                $copied = @($report.Items | Where-Object { $_.Status -eq 'Copied' }).Count
+                $node = [ordered]@{ schemaVersion = 1; tool = $Tool; siteCode = $parsed.FolderName; outcome = $report.Outcome; copiedItems = $copied; doneUtc = [datetime]::UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture) }
+                [void](Write-SuiteSiteJsonFile -Path $marker -Object $node)
+            }
+        }
+        $provider = ''
+        $sj = Read-SuiteMigrationJson -Path (Join-Path $siteRoot 'site.json')
+        if ($sj -and $sj.schemaVersion -eq 1 -and $sj.providers) { $provider = [string](@($sj.providers)[0]) }
+        if (-not $provider) {
+            $tp = Read-SuiteMigrationJson -Path (Join-Path $toolFolder 'prefs.json')
+            if ($tp -and $tp.SMSProvider) { $provider = [string]$tp.SMSProvider }
+        }
+        return [pscustomobject]@{ Active = $true; Tool = $Tool; SiteFolder = $parsed.FolderName; SiteCode = $parsed.SiteCode; Provider = $provider; Source = $source; SiteRoot = $siteRoot; ToolFolder = $toolFolder; DataRoot = $DataRoot; Migration = $migration; Reason = '' }
+    }
+    catch {
+        $none.Reason = 'The site could not be resolved: ' + $_.Exception.Message
+        return $none
+    }
+}
+
+function Resolve-SuiteToolPath {
+    <#
+    .SYNOPSIS
+        Returns the path of a tool store: below the site's tool folder when a site is active, else the old path.
+    .PARAMETER Name
+        A path relative to sites\<SITE>\tools\<tool>, for example reports or rings\runs or lastscan.json.
+    .PARAMETER Create
+        Create the folder (or, with -File, the parent folder) of the site path.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)]$Site,
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][string]$LegacyPath,
+        [switch]$File,
+        [switch]$Create
+    )
+    if (-not $Site -or -not $Site.Active) { return $LegacyPath }
+    foreach ($seg in $Name.Split('\', [StringSplitOptions]::RemoveEmptyEntries)) {
+        if ($seg -eq '..' -or $seg -eq '.' -or $seg.IndexOfAny([IO.Path]::GetInvalidFileNameChars()) -ge 0) { throw "Invalid store name: '$Name'." }
+    }
+    $path = Join-Path $Site.ToolFolder $Name
+    if ($Create) {
+        $dir = $path
+        if ($File) { $dir = Split-Path -Path $path -Parent }
+        if ($dir -and -not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Path $dir -Force) }
+    }
+    return $path
+}
+
+function ConvertTo-SuiteSettingsTable {
+    # The top-level properties of a JSON file as a hashtable. An empty table when the file is missing or not valid.
+    param([Parameter(Mandatory)][string]$Path)
+    $table = @{}
+    $j = Read-SuiteMigrationJson -Path $Path
+    if ($j -is [pscustomobject]) { foreach ($p in $j.PSObject.Properties) { $table[$p.Name] = $p.Value } }
+    return $table
+}
+
+function Read-SuiteToolPrefs {
+    <#
+    .SYNOPSIS
+        Reads the prefs of a tool: global keys from the old prefs file, site keys from the site's tool prefs.json.
+    .DESCRIPTION
+        With no active site this is Read-SuiteSettings on the old file. With a site, each key in -SiteKeys comes from
+        sites\<SITE>\tools\<tool>\prefs.json, or from the default when the site file has none, so the values of another site
+        never carry over. SiteCode is the site's code. An empty SMSProvider takes the provider in site.json.
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification='Reads the full prefs hashtable by design.')]
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][hashtable]$Defaults,
+        [Parameter(Mandatory)]$Site,
+        [string[]]$SiteKeys = @('SiteCode', 'SMSProvider')
+    )
+    $prefs = Read-SuiteSettings -Path $Path -Defaults $Defaults
+    if (-not $Site -or -not $Site.Active) { return $prefs }
+    $siteDefaults = @{}
+    foreach ($k in $SiteKeys) { if ($Defaults.ContainsKey($k)) { $siteDefaults[$k] = $Defaults[$k] } }
+    $fromSite = Read-SuiteSettings -Path (Join-Path $Site.ToolFolder 'prefs.json') -Defaults $siteDefaults
+    foreach ($k in $siteDefaults.Keys) { $prefs[$k] = $fromSite[$k] }
+    if ($SiteKeys -contains 'SiteCode') { $prefs['SiteCode'] = $Site.SiteCode }
+    if (($SiteKeys -contains 'SMSProvider') -and [string]::IsNullOrWhiteSpace([string]$prefs['SMSProvider']) -and $Site.Provider) { $prefs['SMSProvider'] = $Site.Provider }
+    return $prefs
+}
+
+function Save-SuiteToolPrefs {
+    <#
+    .SYNOPSIS
+        Saves the prefs of a tool: site keys to the site's tool prefs.json, the other keys to the old prefs file.
+    .DESCRIPTION
+        With no active site this is Save-SuiteSettings on the old file. With a site, the site keys go to
+        sites\<SITE>\tools\<tool>\prefs.json (other keys already in that file stay), a changed SMSProvider also moves to the
+        front of the provider list in site.json, and the old file gets the global keys only. Site keys that the old file
+        already holds keep their old value, because the old file stays for one release. SiteCode is never changed here: the
+        site is chosen in the launcher. Returns $true when every file was written.
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification='Writes the full prefs hashtable by design.')]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification='Writes two small JSON prefs files.')]
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][hashtable]$Settings,
+        [Parameter(Mandatory)]$Site,
+        [string[]]$SiteKeys = @('SiteCode', 'SMSProvider')
+    )
+    if (-not $Site -or -not $Site.Active) { return (Save-SuiteSettings -Path $Path -Settings $Settings) }
+    $sitePath = Join-Path $Site.ToolFolder 'prefs.json'
+    $siteTable = ConvertTo-SuiteSettingsTable -Path $sitePath
+    foreach ($k in $SiteKeys) {
+        if ($k -eq 'SiteCode') { $siteTable[$k] = $Site.SiteCode; continue }
+        if ($Settings.ContainsKey($k)) { $siteTable[$k] = $Settings[$k] }
+    }
+    $okSite = Save-SuiteSettings -Path $sitePath -Settings $siteTable
+    $okIdentity = $true
+    if ($okSite -and ($SiteKeys -contains 'SMSProvider') -and $Settings.ContainsKey('SMSProvider') -and -not [string]::IsNullOrWhiteSpace([string]$Settings['SMSProvider'])) {
+        $current = ''
+        $sj = Read-SuiteMigrationJson -Path (Join-Path $Site.SiteRoot 'site.json')
+        if ($sj -and $sj.providers) { $current = [string](@($sj.providers)[0]) }
+        if (-not $current.Equals(([string]$Settings['SMSProvider']).Trim(), [StringComparison]::OrdinalIgnoreCase)) {
+            # site.json decides whether this runs, so a save after a failed update tries again.
+            $okIdentity = [bool](Set-SuiteSiteIdentity -SiteCode $Site.SiteFolder -Provider ([string]$Settings['SMSProvider']) -DataRoot $Site.DataRoot)
+        }
+    }
+    $legacy = ConvertTo-SuiteSettingsTable -Path $Path
+    foreach ($e in @($Settings.GetEnumerator())) { if ($SiteKeys -notcontains $e.Key) { $legacy[$e.Key] = $e.Value } }
+    $okLegacy = Save-SuiteSettings -Path $Path -Settings $legacy
+    return ($okSite -and $okIdentity -and $okLegacy)
+}
+
+function Set-SuiteFooterNote {
+    <#
+    .SYNOPSIS
+        Adds a note after the site text in the footer, or clears it with an empty text.
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification='Mutates in-window text only.')]
+    [CmdletBinding()]
+    param([Parameter(Mandatory)]$Window, [string]$Text)
+    $site = $Window.FindName($script:FooterSiteName)
+    if ($null -eq $site) { return }
+    $state = $site.Tag
+    if ($state -isnot [hashtable]) { $state = @{ Base = [string]$site.Text; Note = '' } }
+    $state['Note'] = [string]$Text
+    $site.Tag = $state
+    $sep = [string][char]0x00B7
+    if ($state['Note']) { $site.Text = ('{0} {1} {2}' -f $state['Base'], $sep, $state['Note']); $site.ToolTip = $state['Note'] }
+    else { $site.Text = [string]$state['Base']; $site.ToolTip = $null }
+}
+
+function Start-SuiteSiteWatch {
+    <#
+    .SYNOPSIS
+        Watches active-site.json while a tool window is open and shows a footer note when the site changed.
+    .DESCRIPTION
+        A tool keeps the site it started with. When the launcher writes another site, the footer says so and says to
+        restart the tool. Returns the timer, or $null when no site is active. The timer stops when the window closes.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)]$Window, [Parameter(Mandatory)]$Site, [int]$IntervalSeconds = 5)
+    if (-not $Site -or -not $Site.Active) { return $null }
+    $timer = New-Object System.Windows.Threading.DispatcherTimer
+    $timer.Interval = [TimeSpan]::FromSeconds($IntervalSeconds)
+    $started = $Site.SiteFolder
+    $dataRoot = $Site.DataRoot
+    $win = $Window
+    $watch = @{ Shown = '' }
+    $timer.Add_Tick({
+        try {
+            $now = Get-SuiteActiveSite -DataRoot $dataRoot -IgnoreEnvironment
+            $target = ''
+            if ($now -and $now.SiteCode -cne $started) { $target = $now.SiteCode }
+            if ($target -ne $watch.Shown) {
+                $watch.Shown = $target
+                if ($target) { Set-SuiteFooterNote -Window $win -Text ('The launcher now uses site {0}. This window keeps site {1} until you restart it.' -f $target, $started) }
+                else { Set-SuiteFooterNote -Window $win -Text '' }
+            }
+        }
+        catch { Write-Verbose ('The site watch failed: {0}' -f $_.Exception.Message) }
+    }.GetNewClosure())
+    $Window.Add_Closed({ $timer.Stop() }.GetNewClosure())
+    $timer.Start()
+    return $timer
+}
+#endregion
+
+#region Handoff files (H-1)
+# One small file per handoff kind in sites\<SITE>\handoff\<kind>.json. One producer writes it, one consumer reads it.
+# See docs\reference\handoff-contract.md. The header fields (Producer, CreatedUtc, Site and the schema version and kind)
+# let a consumer show the source and the age of the data and refuse a file that it does not know.
+
+$script:SuiteHandoffForbiddenNames = 'token|secret|password|apikey|credential|webhook'
+$script:SuiteHandoffTooDeep = '(nesting deeper than 12 levels)'
+
+function Get-SuiteHandoffPath {
+    <#
+    .SYNOPSIS
+        Returns the path of the handoff file of a kind for a site: <site folder>\handoff\<kind>.json. Creates nothing.
+    .PARAMETER SiteCode
+        The site folder name (AB1 or AB1~2).
+    .PARAMETER Kind
+        The handoff kind, lower case letters, digits and hyphens, for example ring-plan.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][string]$SiteCode,
+        [Parameter(Mandatory)][string]$Kind,
+        [string]$DataRoot
+    )
+    if (-not (Test-SuiteSitePathSegment -Value $Kind)) { throw "Invalid handoff kind: '$Kind'." }
+    # con.json, nul.json and the like are Windows device names, not files.
+    if ($Kind -match '^(con|prn|aux|nul|com[0-9]|lpt[0-9])$') { throw "Invalid handoff kind: '$Kind'." }
+    $args2 = @{ SiteCode = $SiteCode; Area = 'handoff' }
+    if ($DataRoot) { $args2['DataRoot'] = $DataRoot }
+    # One native full path: a relative or PSDrive DataRoot resolves the same way for the PowerShell cmdlets and for System.IO.
+    return $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath((Join-Path (Get-SuiteSiteFolder @args2) ($Kind + '.json')))
+}
+
+function Find-SuiteHandoffForbiddenName {
+    # Returns the first property name in a parsed JSON tree that names a secret, else $null. A subtree that nests deeper
+    # than 12 levels is not scanned, so it returns SuiteHandoffTooDeep: the caller refuses the text.
+    param($Node, [int]$Depth = 0)
+    if ($null -eq $Node) { return $null }
+    if ($Node -is [string] -or $Node -is [ValueType]) { return $null }
+    if ($Depth -gt 12) { return $script:SuiteHandoffTooDeep }
+    if ($Node -is [System.Collections.IEnumerable]) {
+        foreach ($item in $Node) {
+            $hit = Find-SuiteHandoffForbiddenName -Node $item -Depth ($Depth + 1)
+            if ($hit) { return $hit }
+        }
+        return $null
+    }
+    foreach ($p in $Node.PSObject.Properties) {
+        if ($p.Name -match $script:SuiteHandoffForbiddenNames) { return $p.Name }
+        $hit = Find-SuiteHandoffForbiddenName -Node $p.Value -Depth ($Depth + 1)
+        if ($hit) { return $hit }
+    }
+    return $null
+}
+
+function Test-SuiteJsonRootObject {
+    # True when the JSON text starts with an object. ConvertFrom-Json on PowerShell 7 turns a one-element array into its
+    # element, so the shape of the root is read from the text before the parse result is used.
+    param([AllowEmptyString()][string]$Text)
+    return $Text.TrimStart([char]0xFEFF, ' ', "`t", "`r", "`n").StartsWith('{', [StringComparison]::Ordinal)
+}
+
+function Write-SuiteHandoff {
+    <#
+    .SYNOPSIS
+        Writes the JSON text of a handoff file for a site, through a temp file and a swap. Returns Ok, Path and Message. Never throws.
+    .DESCRIPTION
+        The text must be a JSON object. The writer refuses text that has a property whose name holds token, secret, password,
+        apikey, credential or webhook. The file is UTF-8 with no byte order mark. The previous file stays whole when the
+        write fails. The file is overwritten at each run: one file per kind, no history.
+    #>
+    [CmdletBinding()]
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification='Writes one handoff file through a temp file; the caller names the file.')]
+    param(
+        [Parameter(Mandatory)][string]$SiteCode,
+        [Parameter(Mandatory)][string]$Kind,
+        [Parameter(Mandatory)][string]$Json,
+        [string]$DataRoot
+    )
+    $result = [pscustomobject]@{ Ok = $false; Path = ''; Message = '' }
+    $temp = $null
+    try {
+        $path = Get-SuiteHandoffPath -SiteCode $SiteCode -Kind $Kind -DataRoot $DataRoot
+        $result.Path = $path
+        $parsed = $Json | ConvertFrom-Json -ErrorAction Stop
+        if ($null -eq $parsed -or $parsed -is [System.Array] -or $parsed -is [string] -or $parsed -is [ValueType] -or -not (Test-SuiteJsonRootObject -Text $Json)) { $result.Message = 'The handoff text is not a JSON object.'; return $result }
+        $bad = Find-SuiteHandoffForbiddenName -Node $parsed
+        if ($bad -eq $script:SuiteHandoffTooDeep) { $result.Message = 'The handoff text nests deeper than 12 levels, so it cannot be checked for secrets. Nothing was written.'; return $result }
+        if ($bad) { $result.Message = "The handoff text has the property '$bad', which may hold a secret. Nothing was written."; return $result }
+        $dir = Split-Path -Path $path -Parent
+        if (-not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop) }
+        $temp = '{0}.{1}.tmp' -f $path, [guid]::NewGuid().ToString('N')
+        [IO.File]::WriteAllBytes($temp, (New-Object System.Text.UTF8Encoding($false)).GetBytes($Json))
+        if (Test-Path -LiteralPath $path -PathType Leaf) { [IO.File]::Replace($temp, $path, [NullString]::Value) }
+        else { [IO.File]::Move($temp, $path) }
+        $temp = $null
+        $result.Ok = $true
+        $result.Message = 'Written.'
+    }
+    catch { $result.Message = $_.Exception.Message }
+    finally { if ($temp -and (Test-Path -LiteralPath $temp)) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue } }
+    return $result
+}
+
+function ConvertTo-SuiteStaleHours {
+    <#
+    .SYNOPSIS
+        Turns the stale limit of the user (a number and the unit hours or days) into hours. A value that is not valid gives the default (72 hours).
+    #>
+    [CmdletBinding()]
+    [OutputType([double])]
+    param($Value, [string]$Unit = 'days', [double]$Default = 72)
+    $n = 0
+    if (-not [int]::TryParse(([string]$Value).Trim(), [ref]$n)) { return $Default }
+    if ($n -lt 1 -or $n -gt 9999) { return $Default }
+    switch (([string]$Unit).Trim().ToLowerInvariant()) {
+        'hours' { return [double]$n }
+        'days'  { return [double]($n * 24) }
+        default { return $Default }
+    }
+}
+
+function Format-SuiteAge {
+    <#
+    .SYNOPSIS
+        Returns the age as text: "under 1 minute old", "5 minutes old", "3 hours old", "2 days old". A negative age gives "dated in the future".
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param([Parameter(Mandatory)][timespan]$Age)
+    if ($Age.TotalSeconds -lt -60) { return 'dated in the future' }
+    $minutes = [math]::Floor($Age.TotalMinutes)
+    if ($minutes -lt 1) { return 'under 1 minute old' }
+    if ($minutes -lt 60) { return ('{0} minute{1} old' -f $minutes, $(if ($minutes -eq 1) { '' } else { 's' })) }
+    $hours = [math]::Floor($Age.TotalHours)
+    if ($hours -lt 48) { return ('{0} hour{1} old' -f $hours, $(if ($hours -eq 1) { '' } else { 's' })) }
+    $days = [math]::Floor($Age.TotalDays)
+    return ('{0} days old' -f $days)
+}
+
+function Get-SuiteDataAge {
+    <#
+    .SYNOPSIS
+        Returns the age of data created at a UTC time: Age, AgeText, IsStale (older than the limit, or dated in the future) and IsFuture.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][datetime]$CreatedUtc,
+        [double]$StaleAfterHours = 72,
+        [datetime]$NowUtc
+    )
+    if (-not $PSBoundParameters.ContainsKey('NowUtc')) { $NowUtc = [datetime]::UtcNow }
+    $age = $NowUtc.ToUniversalTime() - $CreatedUtc.ToUniversalTime()
+    $future = $age.TotalSeconds -lt -60
+    return [pscustomobject]@{
+        Age      = $age
+        AgeText  = (Format-SuiteAge -Age $age)
+        IsStale  = ($future -or $age.TotalHours -gt $StaleAfterHours)
+        IsFuture = $future
+    }
+}
+
+function ConvertFrom-SuiteHandoffJson {
+    # Parses JSON text. PowerShell 7 turns an ISO date string into a [datetime]. -DateKind String (7.5 and later) keeps the text.
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$Text)
+    if ($null -eq $script:SuiteJsonHasDateKind) { $script:SuiteJsonHasDateKind = [bool](Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind') }
+    if ($script:SuiteJsonHasDateKind) { return ($Text | ConvertFrom-Json -DateKind String -ErrorAction Stop) }
+    return ($Text | ConvertFrom-Json -ErrorAction Stop)
+}
+
+function ConvertFrom-SuiteUtcText {
+    # Parses yyyy-MM-ddTHH:mm:ssZ. Returns a UTC [datetime] or $null. A [datetime] value (PowerShell 7 parsed it) counts when its kind is known.
+    param($Value)
+    if ($Value -is [datetime]) {
+        if ($Value.Kind -eq [DateTimeKind]::Unspecified) { return $null }
+        return $Value.ToUniversalTime()
+    }
+    $Text = [string]$Value
+    if ([string]::IsNullOrWhiteSpace($Text)) { return $null }
+    $d = [datetime]::MinValue
+    $styles = [Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal
+    if ([datetime]::TryParseExact($Text.Trim(), "yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture, $styles, [ref]$d)) { return $d }
+    return $null
+}
+
+function Read-SuiteHandoff {
+    <#
+    .SYNOPSIS
+        Reads and checks a handoff file. Returns the header fields, the age and the parsed data. Never throws.
+    .DESCRIPTION
+        Status is Ok, Missing, Unreadable, Malformed, WrongKind, TooNew or NoDate. Only Ok carries Data. A file with a
+        schema version above -KnownSchemaVersion is refused (TooNew) and the message names the file and both versions.
+        A file with no valid CreatedUtc is refused (NoDate): its age is not known, so it is not trusted.
+        A stale file is flagged (IsStale) and not refused. A file for another site than -ActiveSite is flagged (SiteMismatch).
+        The header is read by name without regard to case: schemaVersion or SchemaVersion, kind or Format, producer or Producer
+        (name, version), createdUtc or CreatedUtc, and site.siteCode, Site.SiteCode or UpdatePlanner.SiteCode.
+    .PARAMETER ExpectedKind
+        The kind or format text that the file must carry, for example SuiteRingPlan.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [string]$ExpectedKind,
+        [int]$KnownSchemaVersion = 1,
+        [double]$StaleAfterHours = 72,
+        [string]$ActiveSite,
+        [datetime]$NowUtc
+    )
+    if (-not $PSBoundParameters.ContainsKey('NowUtc')) { $NowUtc = [datetime]::UtcNow }
+    $r = [pscustomobject]@{
+        Status = 'Missing'; Message = ''; Path = $Path; FileName = (Split-Path -Path $Path -Leaf)
+        Kind = ''; SchemaVersion = 0; ProducerName = ''; ProducerVersion = ''; SiteCode = ''
+        CreatedUtc = $null; Age = $null; AgeText = ''; IsStale = $false; SiteMismatch = $false; Data = $null
+    }
+    # One native full path for the check and the read: Test-Path uses the location of the runspace, System.IO the one of the process.
+    $fullPath = $Path
+    try { $fullPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path) } catch { $null = $_ }
+    if (-not (Test-Path -LiteralPath $fullPath -PathType Leaf)) { $r.Message = ('The file {0} does not exist.' -f $r.FileName); return $r }
+    try { $raw = [IO.File]::ReadAllText($fullPath, [Text.Encoding]::UTF8) }
+    catch { $r.Status = 'Unreadable'; $r.Message = ('The file {0} could not be read.' -f $r.FileName); return $r }
+    try { $data = ConvertFrom-SuiteHandoffJson -Text $raw }
+    catch { $r.Status = 'Malformed'; $r.Message = ('The file {0} is not valid JSON.' -f $r.FileName); return $r }
+    if ($null -eq $data -or $data -is [System.Array] -or $data -is [string] -or $data -is [ValueType] -or -not (Test-SuiteJsonRootObject -Text $raw)) {
+        $r.Status = 'Malformed'; $r.Message = ('The file {0} is not a JSON object.' -f $r.FileName); return $r
+    }
+    $kind = ''
+    foreach ($n in 'kind', 'Format') { $p = $data.PSObject.Properties[$n]; if ($p -and $p.Value) { $kind = [string]$p.Value; break } }
+    $r.Kind = $kind
+    $ver = 0
+    $verShown = $null
+    foreach ($n in 'schemaVersion', 'SchemaVersion') {
+        $p = $data.PSObject.Properties[$n]
+        if ($p -and $null -ne $p.Value) {
+            $verText = ([string]$p.Value).Trim()
+            # A whole number above Int32 is a newer schema, not a missing one.
+            if (-not [int]::TryParse($verText, [ref]$ver) -and $verText -match '^[0-9]+$') { $ver = [int]::MaxValue; $verShown = $verText }
+            break
+        }
+    }
+    $r.SchemaVersion = $ver
+    $prod = $null
+    foreach ($n in 'producer', 'Producer') { $p = $data.PSObject.Properties[$n]; if ($p -and $p.Value) { $prod = $p.Value; break } }
+    if ($prod) {
+        $pn = $prod.PSObject.Properties['name']; if ($pn) { $r.ProducerName = [string]$pn.Value }
+        $pv = $prod.PSObject.Properties['version']; if ($pv) { $r.ProducerVersion = [string]$pv.Value }
+    }
+    $siteCode = ''
+    foreach ($pair in @(@('site', 'siteCode'), @('Site', 'SiteCode'), @('UpdatePlanner', 'SiteCode'))) {
+        $holder = $data.PSObject.Properties[$pair[0]]
+        if ($holder -and $holder.Value) { $sp = $holder.Value.PSObject.Properties[$pair[1]]; if ($sp -and $sp.Value) { $siteCode = ([string]$sp.Value).ToUpperInvariant(); break } }
+    }
+    $r.SiteCode = $siteCode
+    if ($ExpectedKind -and $kind -ne $ExpectedKind) {
+        $r.Status = 'WrongKind'
+        $r.Message = ('The file {0} has the kind ''{1}'' and not ''{2}''.' -f $r.FileName, $kind, $ExpectedKind)
+        return $r
+    }
+    if ($ver -gt $KnownSchemaVersion) {
+        $r.Status = 'TooNew'
+        $r.Message = ('The file {0} has schema version {1}. This tool knows version {2}. Update this tool to read it.' -f $r.FileName, $(if ($verShown) { $verShown } else { $ver }), $KnownSchemaVersion)
+        return $r
+    }
+    if ($ver -lt 1) {
+        $r.Status = 'Malformed'
+        $r.Message = ('The file {0} has no schema version.' -f $r.FileName)
+        return $r
+    }
+    $created = $null
+    foreach ($n in 'createdUtc', 'CreatedUtc') {
+        $p = $data.PSObject.Properties[$n]
+        # Only a text or a date counts: an array would otherwise be cast to its element text.
+        if ($p -and $p.Value) { if ($p.Value -is [string] -or $p.Value -is [datetime]) { $created = ConvertFrom-SuiteUtcText -Value $p.Value }; break }
+    }
+    if ($null -eq $created) {
+        $r.Status = 'NoDate'
+        $r.Message = ('The file {0} has no valid creation time, so its age is not known.' -f $r.FileName)
+        return $r
+    }
+    $age = Get-SuiteDataAge -CreatedUtc $created -StaleAfterHours $StaleAfterHours -NowUtc $NowUtc
+    $r.CreatedUtc = $created
+    $r.Age = $age.Age
+    $r.AgeText = $age.AgeText
+    $r.IsStale = $age.IsStale
+    if ($ActiveSite -and $siteCode) {
+        $parsedActive = ConvertFrom-SuiteSiteFolderName -Name $ActiveSite
+        $activeCode = if ($parsedActive) { $parsedActive.SiteCode } else { $ActiveSite.ToUpperInvariant() }
+        $r.SiteMismatch = ($activeCode -ne $siteCode)
+    }
+    $r.Status = 'Ok'
+    $r.Message = 'Ok'
+    $r.Data = $data
+    return $r
 }
 #endregion
 
@@ -1491,7 +2298,11 @@ function Update-SuiteFooter {
     param([Parameter(Mandatory)]$Window, [string]$SiteCode, [string]$SiteServer)
     $site = $Window.FindName($script:FooterSiteName)
     if ($null -eq $site) { return }
-    $site.Text = Format-SuiteFooterSite -SiteCode $SiteCode -SiteServer $SiteServer
+    $base = Format-SuiteFooterSite -SiteCode $SiteCode -SiteServer $SiteServer
+    $note = ''
+    if ($site.Tag -is [hashtable] -and $site.Tag['Note']) { $note = [string]$site.Tag['Note'] }
+    $site.Tag = @{ Base = $base; Note = $note }
+    if ($note) { $site.Text = ('{0} {1} {2}' -f $base, [string][char]0x00B7, $note) } else { $site.Text = $base }
 }
 
 # Implicit styles that every suite window takes in both themes. A text box and a combo box show a Gray2 border: the
@@ -1959,11 +2770,20 @@ function Stop-SuiteBgWork {
     if ($Timer) { try { $Timer.Stop() } catch { $null = $_ } }
     $yard = @($Graveyard)
     if ($PowerShell) {
-        try { [void]$PowerShell.BeginStop($null, $null) } catch { $null = $_ }
-        $yard += ,$PowerShell
+        $never = $false
+        try { $never = ([string]$PowerShell.InvocationStateInfo.State -eq 'NotStarted') } catch { $null = $_ }
+        if ($never) {
+            # A pipeline that never began has nothing to stop: it is disposed at once and never parked.
+            try { $PowerShell.Dispose() } catch { $null = $_ }
+        }
+        else {
+            try { [void]$PowerShell.BeginStop($null, $null) } catch { $null = $_ }
+            $yard += ,$PowerShell
+        }
     }
     $kept = @($yard | Where-Object {
-        if ($_.InvocationStateInfo.State -in @('Stopped', 'Completed', 'Failed')) {
+        # NotStarted: a pipeline that never began can be disposed at once.
+        if ($_.InvocationStateInfo.State -in @('Stopped', 'Completed', 'Failed', 'NotStarted')) {
             try { $_.Dispose() } catch { $null = $_ }
             $false
         }
@@ -1975,15 +2795,30 @@ function Stop-SuiteBgWork {
 function Close-SuiteBgRunspace {
     <#
     .SYNOPSIS
-        Asynchronously closes the background runspace at shell exit.
+        Closes the background runspace. Does not wait for the close to finish.
 
     .DESCRIPTION
-        CloseAsync: a blocking Close() waits for a still-stopping pipeline
-        and freezes shutdown for as long as that pipeline is stuck.
+        Close() runs on a thread pool thread: on the UI thread it waits for a still-stopping pipeline and freezes
+        shutdown for as long as that pipeline is stuck. Do not use CloseAsync(). It does not end the thread of a
+        ReuseThread runspace, which only Close() and Dispose() end. In PowerShell 7 that foreground thread keeps the
+        process alive after the script ends, and a later runspace pool timer (15 minutes) can then crash it.
+
+        The function waits at most 2 seconds for the runspace to leave Opened. Close() leaves that state before it waits for
+        a pipeline, so the function returns with a state other than Opened and a caller that reuses an Opened runspace
+        does not take it. When the thread pool starts the close later than 2 seconds, the function returns while the state
+        is still Opened.
     #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification='Tears down ephemeral runspace plumbing.')]
     param($Runspace)
-    if ($Runspace) { try { $Runspace.CloseAsync() } catch { $null = $_ } }
+    if (-not $Runspace) { return }
+    try {
+        # A delegate and not a script block: a thread pool thread has no runspace to run one. The task keeps an exception.
+        $close = [System.Delegate]::CreateDelegate([System.Action], $Runspace, 'Close')
+        [void][System.Threading.Tasks.Task]::Run([System.Action]$close)
+        $clock = [System.Diagnostics.Stopwatch]::StartNew()
+        while ($Runspace.RunspaceStateInfo.State -eq 'Opened' -and $clock.ElapsedMilliseconds -lt 2000) { [System.Threading.Thread]::Sleep(5) }
+    }
+    catch { $null = $_ }
 }
 
 # =============================================================================
@@ -2188,15 +3023,17 @@ function Start-SuiteBgWork {
         [scriptblock]$OnDone,
         [int]$IntervalMs = 100,
         [int]$MaxItemsPerTick = 4,
+        [string]$InitialProgress = '',
         [switch]$NoTimer
     )
     $state = [hashtable]::Synchronized(@{
             Queue    = [System.Collections.Queue]::Synchronized((New-Object System.Collections.Queue))
             Notes    = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList))
-            Progress = ''
+            Progress = $InitialProgress
             Cancel   = $false
             Done     = $false
             Error    = $null
+            Gate     = New-Object object
             Total    = 0
             Loaded   = 0
         })
@@ -2234,20 +3071,383 @@ function Receive-SuiteBgWork {
     if ($Handle.Finished -or $Handle.Discarded) { return $true }
     $state = $Handle.State
     $count = 0
-    while ($count -lt $Handle.MaxItemsPerTick -and $state['Queue'].Count -gt 0) {
+    while ($count -lt $Handle.MaxItemsPerTick -and $state['Queue'].Count -gt 0 -and -not $Handle.Discarded) {
         $item = $state['Queue'].Dequeue()
         $count++
         if ($Handle.OnItem) { try { & $Handle.OnItem $item $state } catch { Write-Log ("Background work item failed: {0}" -f $_.Exception.Message) -Level WARN } }
     }
+    if ($Handle.Discarded) { return $true }
     if ($state['Done'] -and $state['Queue'].Count -eq 0) {
         $Handle.Finished = $true
         if ($Handle.Timer) { try { $Handle.Timer.Stop() } catch { $null = $_ } }
         try { [void]$Handle.PowerShell.EndInvoke($Handle.Async) } catch { $null = $_ }
+        # A non-terminating error (Write-Error, or a cmdlet under -ErrorAction Continue) does not reach the catch of the
+        # worker and does not stop it. The worker policy is not changed: the work runs on, and the first error and the
+        # count are kept here, so that the caller can report them with the result that was set before.
+        try {
+            $streamed = @($Handle.PowerShell.Streams.Error)
+            $state['StreamErrorCount'] = $streamed.Count
+            if ($streamed.Count -gt 0) { $state['StreamError'] = $streamed[0] }
+        }
+        catch { $null = $_ }
         try { $Handle.PowerShell.Dispose() } catch { $null = $_ }
         if ($Handle.OnDone) { try { & $Handle.OnDone $state } catch { Write-Log ("Background work completion failed: {0}" -f $_.Exception.Message) -Level WARN } }
         return $true
     }
     return $false
+}
+
+# =============================================================================
+# Write actions off the UI thread: one modal progress dialog with Cancel
+# =============================================================================
+$script:SuiteUiWorkContext = $null
+# Pipelines of abandoned read-only work: disposed on a later call, after they reach a terminal state (Stop-SuiteBgWork).
+$script:SuiteUiWorkYard = @()
+
+function Add-SuiteWorkItem {
+    <#
+    .SYNOPSIS
+        Called in the background runspace: hands one item (for example a log line) to the UI thread.
+    .DESCRIPTION
+        A $null State is allowed, so that the same function runs in a test without a window.
+    #>
+    [CmdletBinding()]
+    param($State, [Parameter(Mandatory)]$Item)
+    if ($State -and $State['Queue']) { $State['Queue'].Enqueue($Item) }
+}
+
+function Test-SuiteWorkCancel {
+    <#
+    .SYNOPSIS
+        True when the user selected Cancel. A worker reads it between two steps, never inside a write.
+    #>
+    [CmdletBinding()]
+    param($State)
+    return [bool]($State -and $State['Cancel'])
+}
+
+function Get-SuiteUiWorkScript {
+    # The script that runs in the background runspace. It connects the runspace to the site (the CM drive and the
+    # connection record exist per runspace), then runs the work of the caller.
+    return {
+        param($State, $SiteCode, $SMSProvider, $WorkText, $WorkArguments)
+        # The error preference of the worker is not changed. A cmdlet that writes an error without throwing does not stop
+        # the work: Receive-SuiteBgWork keeps the error and Invoke-SuiteUiWork reports it with the partial result.
+        $gate = $State['Gate']
+        if (-not $gate) { $gate = New-Object object }
+        try {
+            # A Cancel that came before the worker started needs no connection to the site.
+            if ($State['Cancel']) { throw (New-Object System.OperationCanceledException('Cancelled before the connection.')) }
+            # A blank provider is allowed: Connect-CMSite resolves it (SUITE_CM_PROVIDER or the drive).
+            if ($SiteCode) {
+                $info = Get-CMConnectionInfo
+                # An open connection is reused only for the provider that Connect-CMSite takes now: the value of the call,
+                # else SUITE_CM_PROVIDER. With neither, any provider of the site stays.
+                $wanted = [string]$SMSProvider
+                if ([string]::IsNullOrWhiteSpace($wanted)) { $wanted = ([string]$env:SUITE_CM_PROVIDER).Trim() }
+                if ($info -and ($info.SiteCode -ne $SiteCode -or ($wanted -and $info.SMSProvider -ne $wanted))) { Disconnect-CMSite }
+                # A worker of an earlier call can have left the site drive: a cached connection is reused only on that drive.
+                $here = Get-Location
+                $onSiteDrive = [bool]($here -and $here.Drive -and $here.Drive.Name -eq $SiteCode)
+                # The drive decides the server of every cmdlet, whatever the connection record says.
+                $served = [bool](-not $wanted -or ($onSiteDrive -and (Test-SuiteCMDriveProvider -Drive $here.Drive -Provider $wanted)))
+                if (-not (Test-CMConnection) -or -not $onSiteDrive -or -not $served) {
+                    $step = $State['Progress']
+                    $State['Progress'] = "Connecting to site $SiteCode..."
+                    # Nothing has changed on the site during the connection, so a Cancel in this phase drops the work at
+                    # once (Request-SuiteUiWorkCancel). The phase flag and the Cancel flag are read under one lock, so that
+                    # Cancel and the end of the connection cannot both win: when the UI thread has decided to drop the
+                    # work (Dropped), the worker never goes on to the work, and when the connection has ended, the UI
+                    # thread sees no phase and takes the write branch.
+                    [System.Threading.Monitor]::Enter($gate)
+                    try {
+                        if ($State['Cancel']) { throw (New-Object System.OperationCanceledException('Cancelled before the connection.')) }
+                        $State['Connecting'] = $true
+                    }
+                    finally { [System.Threading.Monitor]::Exit($gate) }
+                    try {
+                        # Named with its module: a tool module can export a Connect-CMSite of its own into this runspace.
+                        if (-not (SuiteCommon\Connect-CMSite -SiteCode $SiteCode -SMSProvider $SMSProvider)) {
+                            $State['ConnectFailed'] = $true
+                            throw "Could not connect to site $SiteCode (provider $SMSProvider)."
+                        }
+                    }
+                    finally {
+                        [System.Threading.Monitor]::Enter($gate)
+                        try { $State['Connecting'] = $false }
+                        finally { [System.Threading.Monitor]::Exit($gate) }
+                    }
+                    if ($State['Dropped']) { throw (New-Object System.OperationCanceledException('Dropped during the connection.')) }
+                    $State['Progress'] = $step
+                }
+            }
+            if ($State['Cancel']) { throw (New-Object System.OperationCanceledException('Cancelled before the first step.')) }
+            & ([scriptblock]::Create($WorkText)) $State @WorkArguments
+        }
+        catch {
+            if ($_.Exception -isnot [System.OperationCanceledException]) { $State['ErrorRecord'] = $_ }
+            throw
+        }
+    }
+}
+
+function Test-SuiteUiWorkActive {
+    <#
+    .SYNOPSIS
+        True while the work dialog of Invoke-SuiteUiWork is open. A window does not close then.
+    #>
+    [CmdletBinding()]
+    param()
+    return [bool]($script:SuiteUiWorkContext -and -not $script:SuiteUiWorkContext.Finished)
+}
+
+function Request-SuiteUiWorkCancel {
+    # Cancel of the open work dialog. A write is never stopped in the middle: the flag is set and the worker stops
+    # before its next step. Read-only work, and a write that is still connecting to the site (nothing has changed yet),
+    # is dropped at once (BeginStop; no process is stopped).
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification='The Cancel button of the work dialog.')]
+    param([switch]$FromClosing)
+    $ctx = $script:SuiteUiWorkContext
+    if (-not $ctx -or $ctx.Finished) { return }
+    $ctx.CancelRequested = $true
+    try { $ctx.Handle.State['Cancel'] = $true } catch { $null = $_ }
+    # The phase is read under the lock of the worker. When it is Connecting, Dropped is set in the same lock, so the
+    # worker cannot go on to the work after the connection, whatever BeginStop does later.
+    $drop = [bool]$ctx.ReadOnly
+    if (-not $drop) {
+        $gate = $null
+        try { $gate = $ctx.Handle.State['Gate'] } catch { $null = $_ }
+        if ($gate) {
+            [System.Threading.Monitor]::Enter($gate)
+            try {
+                if ($ctx.Handle.State['Connecting']) { $ctx.Handle.State['Dropped'] = $true; $drop = $true }
+            }
+            finally { [System.Threading.Monitor]::Exit($gate) }
+        }
+    }
+    if ($drop) {
+        $ctx.Abandoned = $true
+        $ctx.NoSiteChange = $true
+        $ctx.Finished = $true
+        # Stops the timer, sets Discarded and begins the stop without waiting. The pipeline is disposed on a later call.
+        $script:SuiteUiWorkYard = @(Stop-SuiteBgWork -Handle $ctx.Handle -Discard -Graveyard $script:SuiteUiWorkYard)
+        # The stopping pipeline can still hold the runspace, so the runspace is closed. The caller makes a new one.
+        Close-SuiteBgRunspace -Runspace $ctx.Runspace
+        if (-not $FromClosing) { $ctx.Dialog.Close() }
+    }
+    else {
+        $ctx.Button.IsEnabled = $false
+        $ctx.Note.Text = 'Cancel requested. The step that runs now finishes first. No further step starts.'
+        $ctx.Note.Visibility = [System.Windows.Visibility]::Visible
+    }
+}
+
+function Get-SuiteStreamErrorText {
+    # The text of an error that the work wrote without throwing. It is never empty: an error with an empty message
+    # falls back to the text of the record, then to a fixed text, so that `if ($result.Error)` stays true.
+    param($ErrorRecord)
+    $text = ''
+    try { $text = [string]$ErrorRecord.Exception.Message } catch { $null = $_ }
+    if ([string]::IsNullOrWhiteSpace($text)) { try { $text = [string]$ErrorRecord } catch { $null = $_ } }
+    if ([string]::IsNullOrWhiteSpace($text)) { $text = 'The action wrote an error.' }
+    return $text
+}
+
+function Invoke-SuiteUiWork {
+    <#
+    .SYNOPSIS
+        Runs one site action in a background runspace behind a modal progress dialog with a Cancel button.
+
+    .DESCRIPTION
+        The call returns when the work ends, as a modal dialog does. The UI thread keeps its message loop, so the
+        window repaints and Cancel works. The dialog is modal, so a second action cannot start while one runs.
+
+        ScriptBlock runs in the runspace (it is passed as text, so it sees no variable of the caller). It gets the
+        shared State hashtable first, then ArgumentList. It sets State['Result'] (set it as the work goes on, so
+        that a cancelled or failed write still reports what was done), sets State['Progress'] for the dialog text,
+        reads State['Cancel'] between two steps, and calls Add-SuiteWorkItem for each item for the window.
+
+        Cancel, for a write (the default): the flag is set and the dialog stays open until the worker ends. A call
+        that changes the site is never stopped in the middle. The worker reports what was and was not done.
+        Cancel, with -ReadOnly: the dialog closes at once, the work is dropped and the runspace is closed.
+
+        -SiteCode and -SMSProvider connect the runspace to the site when it is not connected.
+
+    .OUTPUTS
+        Result, Error (text or $null), ErrorRecord, CancelRequested, Abandoned (work that was dropped), NoSiteChange
+        (the dropped work made no site change: read-only work, or a Cancel while the connection was made; it can
+        have contacted the site),
+        ConnectFailed, StreamErrorCount, State.
+
+        An error that the work writes without throwing (Write-Error, or a cmdlet under -ErrorAction Continue) does not stop
+        the work. The first one is returned as Error and ErrorRecord when the work threw nothing, with the Result that
+        was set before it, and StreamErrorCount counts them.
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification='Runs the work that the caller confirmed.')]
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)]$Owner,
+        [Parameter(Mandatory)]$Runspace,
+        [Parameter(Mandatory)][scriptblock]$ScriptBlock,
+        [object[]]$ArgumentList = @(),
+        [string]$SiteCode,
+        [string]$SMSProvider,
+        [string]$Title = 'Working',
+        [string]$Message = 'Working...',
+        [switch]$ReadOnly,
+        [scriptblock]$OnItem
+    )
+    if ($script:SuiteUiWorkContext -and -not $script:SuiteUiWorkContext.Finished) { throw 'Another action is still running.' }
+    $script:SuiteUiWorkYard = @(Stop-SuiteBgWork -Graveyard $script:SuiteUiWorkYard)
+
+    $dlgXaml = @'
+<Controls:MetroWindow
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:Controls="clr-namespace:MahApps.Metro.Controls;assembly=MahApps.Metro"
+    Title="Working"
+    Width="480" SizeToContent="Height" MinHeight="170"
+    ResizeMode="NoResize"
+    WindowStartupLocation="CenterOwner"
+    TitleCharacterCasing="Normal"
+    ShowIconOnTitleBar="False"
+    ShowCloseButton="False"
+    GlowBrush="{DynamicResource MahApps.Brushes.Accent}"
+    BorderThickness="1">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="pack://application:,,,/MahApps.Metro;component/Styles/Controls.xaml" />
+                <ResourceDictionary Source="pack://application:,,,/MahApps.Metro;component/Styles/Fonts.xaml" />
+                <ResourceDictionary Source="pack://application:,,,/MahApps.Metro;component/Styles/Themes/Dark.Steel.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <!-- The one button style of the dialog, the same as ThemedButtonStyle of the apps: the neutral template, the theme
+                 text color, no color literal. Every dialog button takes it or a style that is based on it. -->
+            <Style x:Key="ThemedButtonStyle" TargetType="Button" BasedOn="{StaticResource MahApps.Styles.Button.Square}">
+                <Setter Property="BorderBrush" Value="{DynamicResource MahApps.Brushes.Gray2}"/>
+                <Setter Property="Template" Value="{DynamicResource SuiteNeutralButtonTemplate}"/>
+                <Setter Property="Foreground" Value="{DynamicResource MahApps.Brushes.ThemeForeground}"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="HorizontalContentAlignment" Value="Center"/>
+                <Setter Property="VerticalContentAlignment" Value="Center"/>
+                <Setter Property="Controls:ControlsHelper.ContentCharacterCasing" Value="Normal"/>
+            </Style>
+            <Style x:Key="DialogButton" TargetType="Button" BasedOn="{StaticResource ThemedButtonStyle}">
+                <Setter Property="MinWidth" Value="90"/><Setter Property="Height" Value="32"/>
+                <Setter Property="Margin" Value="0,0,8,0"/>
+            </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+    <Grid Margin="16,12,16,12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <Grid Grid.Row="0" Margin="0,8,0,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Controls:ProgressRing IsActive="True" Width="36" Height="36" Margin="0,0,16,0"
+                                   Foreground="{DynamicResource MahApps.Brushes.Accent}"/>
+            <TextBlock x:Name="txtStep" Grid.Column="1" VerticalAlignment="Center" FontSize="13" TextWrapping="Wrap"/>
+        </Grid>
+        <TextBlock x:Name="txtNote" Grid.Row="1" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed"/>
+        <Button x:Name="btnCancel" Grid.Row="2" Content="Cancel" HorizontalAlignment="Right" Margin="0" IsCancel="True"
+                Style="{StaticResource DialogButton}"/>
+    </Grid>
+</Controls:MetroWindow>
+'@
+    [xml]$xml = $dlgXaml
+    $dlg = [System.Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xml))
+    Install-TitleBarDragFallback -Window $dlg
+    $theme = [ControlzEx.Theming.ThemeManager]::Current.DetectTheme($Owner)
+    if ($theme) { [void][ControlzEx.Theming.ThemeManager]::Current.ChangeTheme($dlg, $theme) }
+    $dlg.Owner = $Owner
+    try {
+        $dlg.WindowTitleBrush          = $Owner.WindowTitleBrush
+        $dlg.NonActiveWindowTitleBrush = $Owner.NonActiveWindowTitleBrush
+        $dlg.GlowBrush                 = $Owner.GlowBrush
+        $dlg.NonActiveGlowBrush        = $Owner.NonActiveGlowBrush
+    } catch { $null = $_ }
+    try { Register-SuiteTitleForeground -Window $dlg; Set-SuiteAccentButtonResource -Window $dlg } catch { $null = $_ }
+    $dlg.Title = $Title
+
+    $handle = Start-SuiteBgWork -Runspace $Runspace -ScriptBlock (Get-SuiteUiWorkScript) `
+        -ArgumentList $SiteCode, $SMSProvider, $ScriptBlock.ToString(), $ArgumentList `
+        -OnItem $OnItem -MaxItemsPerTick 200 -InitialProgress $Message -OnDone {
+            $c = $script:SuiteUiWorkContext
+            $c.Finished = $true
+            $c.Dialog.Close()
+        }
+
+    $progress = New-Object System.Windows.Threading.DispatcherTimer
+    $progress.Interval = [TimeSpan]::FromMilliseconds(150)
+    $progress.Add_Tick({
+        $c = $script:SuiteUiWorkContext
+        if (-not $c) { return }
+        $text = [string]$c.Handle.State['Progress']
+        if ($c.Step.Text -ne $text) { $c.Step.Text = $text }
+    })
+
+    $ctx = @{
+        Dialog = $dlg; Handle = $handle; Runspace = $Runspace; ReadOnly = [bool]$ReadOnly
+        Step = $dlg.FindName('txtStep'); Note = $dlg.FindName('txtNote'); Button = $dlg.FindName('btnCancel')
+        CancelRequested = $false; Abandoned = $false; Finished = $false; NoSiteChange = $false
+    }
+    $ctx.Step.Text = $Message
+    $script:SuiteUiWorkContext = $ctx
+
+    $ctx.Button.Add_Click({ Request-SuiteUiWorkCancel })
+    # Alt+F4 acts as Cancel. A write keeps the dialog open until the worker ends, so the result is always reported.
+    $dlg.Add_Closing({
+        param($s, $e)
+        $null = $s
+        $c = $script:SuiteUiWorkContext
+        if (-not $c -or $c.Finished) { return }
+        Request-SuiteUiWorkCancel -FromClosing
+        if (-not $c.Finished) { $e.Cancel = $true }
+    })
+
+    $progress.Start()
+    try {
+        [void]$dlg.ShowDialog()
+    }
+    finally {
+        $progress.Stop()
+        if (-not $ctx.Finished) {
+            # The dialog ended without the worker (the window host is closing). The runspace is not safe to reuse.
+            $ctx.Finished = $true
+            $ctx.Abandoned = $true
+            $script:SuiteUiWorkYard = @(Stop-SuiteBgWork -Handle $handle -Discard -Graveyard $script:SuiteUiWorkYard)
+            Close-SuiteBgRunspace -Runspace $Runspace
+        }
+        $script:SuiteUiWorkContext = $null
+    }
+
+    $state = $handle.State
+    $errorText = $null
+    $errorRecord = $state['ErrorRecord']
+    if (-not $ctx.Abandoned) {
+        if ($state['Error']) { $errorText = [string]$state['Error'] }
+        elseif ($state['StreamError']) {
+            # The worker wrote a non-terminating error and went on: report it with the partial result.
+            $errorText = Get-SuiteStreamErrorText -ErrorRecord $state['StreamError']
+            if (-not $errorRecord) { $errorRecord = $state['StreamError'] }
+        }
+    }
+    return [pscustomobject]@{
+        Result          = $state['Result']
+        Error           = $errorText
+        ErrorRecord     = $errorRecord
+        CancelRequested = [bool]$ctx.CancelRequested
+        Abandoned       = [bool]$ctx.Abandoned
+        NoSiteChange    = [bool]$ctx.NoSiteChange
+        StreamErrorCount = [int]$state['StreamErrorCount']
+        ConnectFailed   = [bool]$state['ConnectFailed']
+        State           = $state
+    }
 }
 
 # =============================================================================
@@ -3325,23 +4525,40 @@ function Read-SuiteMigrationMarker {
     param([string]$Path)
     $m = Read-SuiteMigrationJson -Path $Path
     $items = @()
-    if ($m -and $m.items) { $items = @($m.items | ForEach-Object { [pscustomobject]@{ id = [string]$_.id; source = [string]$_.source; destination = [string]$_.destination; sha256 = [string]$_.sha256 } }) }
+    if ($m -and $m.items) {
+        $items = @($m.items | ForEach-Object {
+                # keys: the top-level keys that a merge put in place. $null for a file, and for a record without the list.
+                $keys = $null
+                if ($_.PSObject.Properties['keys']) { $keys = @($_.keys | ForEach-Object { [string]$_ }) }
+                [pscustomobject]@{ id = [string]$_.id; source = [string]$_.source; destination = [string]$_.destination; sha256 = [string]$_.sha256; keys = $keys }
+            })
+    }
     [pscustomobject]@{ Items = $items; StartedUtc = $(if ($m) { [string]$m.startedUtc } else { '' }); CompletedUtc = $(if ($m) { [string]$m.completedUtc } else { '' }) }
+}
+
+function Test-SuiteMigrationRecordReplaced {
+    param($Record, [object[]]$Done)
+    if ($Record.id -notmatch '^(ps|suite)\.') { return $false }
+    $same = @($Done | Where-Object { $_.destination -ieq $Record.destination })
+    if (-not $same.Count -or $null -ne $Record.keys) { return [bool]$same.Count }
+    foreach ($d in $same) { if ($null -eq $d.keys -or $d.source -ieq $Record.source) { return $true } }
+    return $false
 }
 
 function Write-SuiteMigrationMarker {
     # The marker is the journal. It is written after each copy and changes only when its item list changes.
+    # A done item replaces the own record of its destination (id ps.* or suite.*). A record of APD stays.
+    # A record without keys of another source stays when the done item lists keys: the list cannot carry what that record shows.
     param([string]$SiteFolder, $Previous, [object[]]$Done, [bool]$Complete, [string]$Now)
     $path = Join-Path $SiteFolder 'migration.json'
-    $doneDest = @{}
-    foreach ($d in $Done) { $doneDest[$d.destination.ToLowerInvariant()] = $true }
-    $merged = @(@($Previous.Items | Where-Object { -not $doneDest.ContainsKey($_.destination.ToLowerInvariant()) }) + @($Done) |
-            Sort-Object { $_.destination.ToLowerInvariant() })
+    $order = @({ $_.destination.ToLowerInvariant() }, { $_.id }, { $_.source })
+    $merged = @(@($Previous.Items | Where-Object { -not (Test-SuiteMigrationRecordReplaced -Record $_ -Done $Done) }) + @($Done) |
+            Sort-Object $order)
     $same = (@($Previous.Items).Count -eq $merged.Count)
     if ($same) {
-        $prev = @($Previous.Items | Sort-Object { $_.destination.ToLowerInvariant() })
+        $prev = @($Previous.Items | Sort-Object $order)
         for ($i = 0; $i -lt $merged.Count; $i++) {
-            if ($prev[$i].id -ne $merged[$i].id -or $prev[$i].source -ne $merged[$i].source -or $prev[$i].destination -ne $merged[$i].destination -or $prev[$i].sha256 -ne $merged[$i].sha256) { $same = $false; break }
+            if ($prev[$i].id -ne $merged[$i].id -or $prev[$i].source -ne $merged[$i].source -or $prev[$i].destination -ne $merged[$i].destination -or $prev[$i].sha256 -ne $merged[$i].sha256 -or (@($prev[$i].keys) -join "`n") -cne (@($merged[$i].keys) -join "`n")) { $same = $false; break }
         }
     }
     $hasComplete = -not [string]::IsNullOrEmpty($Previous.CompletedUtc)
@@ -3354,11 +4571,15 @@ function Write-SuiteMigrationMarker {
         startedUtc        = $started
         completedUtc      = $completed
         keepOldFilesUntil = 'the release after the one that switches the stores (Q-112d); a later cleanup needs the owner''s approval'
-        items             = @($merged | ForEach-Object { [ordered]@{ id = $_.id; source = $_.source; destination = $_.destination; sha256 = $_.sha256 } })
+        items             = @($merged | ForEach-Object {
+                $entry = [ordered]@{ id = $_.id; source = $_.source; destination = $_.destination; sha256 = $_.sha256 }
+                if ($null -ne $_.keys) { $entry['keys'] = @($_.keys) }
+                $entry
+            })
     }
     $bytes = ConvertTo-SuiteMigrationJsonBytes -Object $node
     if (-not (Test-Path -LiteralPath $SiteFolder)) { [void](New-Item -ItemType Directory -Path $SiteFolder -Force) }
-    $tmp = $path + '.tmp'
+    $tmp = $path + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
     [IO.File]::WriteAllBytes($tmp, $bytes)
     Move-Item -LiteralPath $tmp -Destination $path -Force
 }
@@ -3389,7 +4610,8 @@ function Invoke-SuiteSiteMigration {
     .DESCRIPTION
         Each copy is accepted only when its SHA-256 equals the source. Old files stay and keep their content. Global items
         stay where they are. Secrets are never copied. A second run changes nothing. A run that stopped resumes where it
-        stopped. A destination with other content is kept and reported (Conflict). -DryRun lists every item with scope,
+        stopped. A file that an earlier run copied is not copied again, also when it was removed or changed since
+        (SourceChanged). A merged settings file is tracked by key: a key that no earlier run put in place is still added. Another destination with other content is kept and reported (Conflict). -DryRun lists every item with scope,
         source, destination and hash, and writes nothing. Without a site code nothing is migrated and the report says why.
         Returns a report object. Format-SuiteSiteMigrationReport turns it into text.
     .PARAMETER SuiteRoot
@@ -3398,6 +4620,9 @@ function Invoke-SuiteSiteMigration {
         The LOCALAPPDATA folder. Holds AppPackager\app-history.json, AppPackager\CheckConfigMgrResult.* and SignalRidgeLabs\PivotsAndScripts.
     .PARAMETER AppPackagerRoot
         The PowerShell app folder. Default: <SuiteRoot>\app-packager.
+    .PARAMETER Tool
+        Migrate one tool only (for example site-hygiene; app-packager-suite for the launcher). The tool calls this at its own
+        start through Resolve-SuiteToolSite. Without it the run covers every tool, the PowerShell app and the launcher.
     .PARAMETER Hook
         Test hook, called with a stage ('temp-written', 'item-done') and the destination. A throw simulates a crash.
     #>
@@ -3408,6 +4633,7 @@ function Invoke-SuiteSiteMigration {
         [string]$SiteCode,
         [string]$LocalRoot,
         [string]$AppPackagerRoot,
+        [string]$Tool,
         [switch]$DryRun,
         [scriptblock]$Hook,
         [datetime]$NowUtc
@@ -3439,32 +4665,45 @@ function Invoke-SuiteSiteMigration {
     $provider = ''
     $l = Read-SuiteMigrationJson -Path $launcherSettings
     if ($l -and $l.SMSProvider -and (-not $l.SiteCode -or ([string]$l.SiteCode).ToUpperInvariant() -eq $siteCode)) { $provider = [string]$l.SMSProvider }
-    if (Test-Path -LiteralPath $siteJson) {
-        $existingSite = Read-SuiteMigrationJson -Path $siteJson
-        if ($existingSite -and [string]$existingSite.siteCode -ceq $siteCode) {
-            $items.Add((New-SuiteMigrationItem 'site.json' 'site' '(identity)' $siteJson (Get-SuiteMigrationHash $siteJson) 'AlreadyDone' 'exists'))
+    $lock = $null
+    if (-not $dry) {
+        $lock = Enter-SuiteFileLock -Path $siteJson
+        if (-not $lock) {
+            $items.Add((New-SuiteMigrationItem 'site.json' 'site' '(identity)' $siteJson '' 'Failed' 'another process holds site.json'))
+            return [pscustomobject]@{ DryRun = $dry; SiteCode = $siteCode; SiteFolder = $siteFolder; Outcome = 'Failed'; Reason = ''; Items = $items.ToArray() }
         }
-        else { $items.Add((New-SuiteMigrationItem 'site.json' 'site' '(identity)' $siteJson '' 'Conflict' 'site.json exists for another site code or is not valid JSON; kept')) }
     }
-    else {
-        $providers = @(); if ($provider) { $providers = @($provider) }
-        $node = [ordered]@{ schemaVersion = 1; siteCode = $siteCode; providers = $providers; createdUtc = $now; lastUsedUtc = $now; migratedFrom = 'legacy-single-site' }
-        $bytes = ConvertTo-SuiteMigrationJsonBytes -Object $node
-        $h = Get-SuiteMigrationBytesHash $bytes
-        if ($dry) { $items.Add((New-SuiteMigrationItem 'site.json' 'site' '(identity)' $siteJson $h 'Planned')) }
+    try {
+        if (Test-Path -LiteralPath $siteJson) {
+            $existingSite = Read-SuiteMigrationJson -Path $siteJson
+            if ($existingSite -and [string]$existingSite.siteCode -ceq $siteCode) {
+                $items.Add((New-SuiteMigrationItem 'site.json' 'site' '(identity)' $siteJson (Get-SuiteMigrationHash $siteJson) 'AlreadyDone' 'exists'))
+            }
+            else { $items.Add((New-SuiteMigrationItem 'site.json' 'site' '(identity)' $siteJson '' 'Conflict' 'site.json exists for another site code or is not valid JSON; kept')) }
+        }
         else {
-            try { Write-SuiteMigrationVerified -Destination $siteJson -Bytes $bytes -ExpectedHash $h -Hook $Hook; $items.Add((New-SuiteMigrationItem 'site.json' 'site' '(identity)' $siteJson $h 'Copied')) }
-            catch [System.IO.InvalidDataException], [System.IO.IOException], [System.UnauthorizedAccessException] {
-                $items.Add((New-SuiteMigrationItem 'site.json' 'site' '(identity)' $siteJson '' 'Failed' $_.Exception.Message))
-                return [pscustomobject]@{ DryRun = $dry; SiteCode = $siteCode; SiteFolder = $siteFolder; Outcome = 'Failed'; Reason = ''; Items = $items.ToArray() }
+            $providers = @(); if ($provider) { $providers = @($provider) }
+            $node = [ordered]@{ schemaVersion = 1; siteCode = $siteCode; providers = $providers; createdUtc = $now; lastUsedUtc = $now; migratedFrom = 'legacy-single-site' }
+            $bytes = ConvertTo-SuiteMigrationJsonBytes -Object $node
+            $h = Get-SuiteMigrationBytesHash $bytes
+            if ($dry) { $items.Add((New-SuiteMigrationItem 'site.json' 'site' '(identity)' $siteJson $h 'Planned')) }
+            else {
+                try { Write-SuiteMigrationVerified -Destination $siteJson -Bytes $bytes -ExpectedHash $h -Hook $Hook; $items.Add((New-SuiteMigrationItem 'site.json' 'site' '(identity)' $siteJson $h 'Copied')) }
+                catch [System.IO.InvalidDataException], [System.IO.IOException], [System.UnauthorizedAccessException] {
+                    $items.Add((New-SuiteMigrationItem 'site.json' 'site' '(identity)' $siteJson '' 'Failed' $_.Exception.Message))
+                    return [pscustomobject]@{ DryRun = $dry; SiteCode = $siteCode; SiteFolder = $siteFolder; Outcome = 'Failed'; Reason = ''; Items = $items.ToArray() }
+                }
             }
         }
     }
+    finally { Exit-SuiteFileLock -Lock $lock }
 
     $addMerge = {
-        param($id, $source, $destination, $owned)
+        # For a marker record without a key list. $unproven: owned keys that a record of this source does not show as
+        # copied. $launcher: the launcher settings, whose record shows SiteCode and SMSProvider also under another source.
+        param($id, $source, $destination, $owned, $unproven, $launcher)
         if ($owned.Count -gt 0) {
-            $candidates.Add([pscustomobject]@{ Id = $id; Source = $source; Destination = $destination; Owned = $owned; Kind = 'merge'; Detail = '' })
+            $candidates.Add([pscustomobject]@{ Id = $id; Source = $source; Destination = $destination; Owned = $owned; Kind = 'merge'; Detail = ''; Unproven = @($unproven); Launcher = [string]$launcher })
         }
     }
     $settingsOwned = [ordered]@{}
@@ -3481,12 +4720,14 @@ function Invoke-SuiteSiteMigration {
 
     # PowerShell app preferences: site fields, site names, share root.
     $pp = Read-SuiteMigrationJson -Path $appPrefs
+    if ($Tool) { $pp = $null }
     if ($pp -and (& $otherSite 'ps.site-fields' $appPrefs $pp.SiteCode)) { $pp = $null }
     if ($pp) {
         foreach ($k in 'SiteCode', 'ProviderMachineName', 'FileShareRoot', 'ContentDistribution', 'Wsus') { if ($pp.PSObject.Properties[$k]) { $settingsOwned[$k] = $pp.$k } }
     }
     # Version Monitor: site code and server only. The same file holds the NVD key and a webhook URL; they are never read.
     $vm = Read-SuiteMigrationJson -Path (Join-Path $AppPackagerRoot 'VersionMonitor\monitor-config.json')
+    if ($Tool) { $vm = $null }
     if ($vm -and $vm.MECM -and (& $otherSite 'ps.version-monitor' (Join-Path $AppPackagerRoot 'VersionMonitor\monitor-config.json') $vm.MECM.SiteCode)) { $vm = $null }
     if ($vm -and $vm.MECM) {
         $v = [ordered]@{}
@@ -3495,12 +4736,14 @@ function Invoke-SuiteSiteMigration {
         if ($v.Count -gt 0) { $settingsOwned['VersionMonitor'] = [pscustomobject]$v }
     }
     # Suite launcher: site code and SMS Provider. A key that the PowerShell app already gave keeps the first value.
+    if ($Tool -and $Tool -ne 'app-packager-suite') { $l = $null }
     if ($l -and (& $otherSite 'suite.launcher-site' $launcherSettings $l.SiteCode)) { $l = $null }
     if ($l) { foreach ($k in 'SiteCode', 'SMSProvider') { if ($l.PSObject.Properties[$k] -and [string]$l.$k -and -not $settingsOwned.Contains($k)) { $settingsOwned[$k] = $l.$k } } }
 
     # Packager history: ConfigMgr check state per packager.
     $histPath = Join-Path (Join-Path $LocalRoot 'AppPackager') 'app-history.json'
     $hist = Read-SuiteMigrationJson -Path $histPath
+    if ($Tool) { $hist = $null }
     if ($hist) {
         foreach ($p in @($hist.PSObject.Properties)) {
             $e = $p.Value
@@ -3515,8 +4758,10 @@ function Invoke-SuiteSiteMigration {
         foreach ($k in @($ownedSet.Keys)) { foreach ($d in @(Remove-SuiteMigrationSecret -Node $ownedSet[$k] -Path ($k + '.'))) { $dropped.Add($d) } }
     }
     $settingsPrimary = $launcherSettings
+    # A record without keys never shows that the Version Monitor keys were copied: they exist only with a monitor configuration.
+    $unproven = @('VersionMonitor')
     if ($pp) { $settingsPrimary = $appPrefs }
-    & $addMerge 'ps.site-fields' $settingsPrimary (Join-Path $siteFolder 'settings.json') $settingsOwned
+    & $addMerge 'ps.site-fields' $settingsPrimary (Join-Path $siteFolder 'settings.json') $settingsOwned $unproven $launcherSettings
     & $addMerge 'ps.last-cm-version' $histPath (Join-Path (Join-Path $siteFolder 'state') 'app-state.json') $stateOwned
 
     $addFile = {
@@ -3543,10 +4788,14 @@ function Invoke-SuiteSiteMigration {
         }
         foreach ($f in @($files | Sort-Object FullName)) {
             $rel = $f.FullName.Substring($rootLen)
-            if ($note -eq 'sessions') {
+            if ($note -like 'sessions*') {
                 $sj = Read-SuiteMigrationJson -Path $f.FullName
                 if ($sj -and $sj.SiteCode -and ([string]$sj.SiteCode).ToUpperInvariant() -ne $siteCode) {
                     $items.Add((New-SuiteMigrationItem $id 'site' $f.FullName '' '' 'Blocked' "the session names site $($sj.SiteCode), not $siteCode; run the migration with -SiteCode $($sj.SiteCode)"))
+                    continue
+                }
+                if ($note -eq 'sessions-other-site' -and -not ($sj -and $sj.SiteCode)) {
+                    $items.Add((New-SuiteMigrationItem $id 'site' $f.FullName '' '' 'Blocked' "the session names no site and the preferences of Pivots and Scripts name another site than $siteCode"))
                     continue
                 }
             }
@@ -3554,13 +4803,15 @@ function Invoke-SuiteSiteMigration {
         }
     }
     $apLocal = Join-Path $LocalRoot 'AppPackager'
-    & $addFile 'ps.check-cm-result' (Join-Path $apLocal 'CheckConfigMgrResult.csv') (Join-Path $siteFolder 'results\CheckConfigMgrResult.csv')
-    & $addFile 'ps.check-cm-result' (Join-Path $apLocal 'CheckConfigMgrResult.json') (Join-Path $siteFolder 'results\CheckConfigMgrResult.json')
+    if (-not $Tool) {
+        & $addFile 'ps.check-cm-result' (Join-Path $apLocal 'CheckConfigMgrResult.csv') (Join-Path $siteFolder 'results\CheckConfigMgrResult.csv')
+        & $addFile 'ps.check-cm-result' (Join-Path $apLocal 'CheckConfigMgrResult.json') (Join-Path $siteFolder 'results\CheckConfigMgrResult.json')
+    }
 
     # Tools. Each tool folder is <SuiteRoot>\<tool>. Prefs keep their site keys only, in tools\<tool>\prefs.json.
     $tools = @(
         @{ Id = 'suite.site-hygiene'; Tool = 'site-hygiene'; Prefs = 'SiteHygiene.prefs.json'; PrefKeys = @('SiteCode', 'SMSProvider', 'SQLServer')
-            Files = @(, @('lastscan.json', 'lastscan.json')) + @(, @('suppressions.json', 'suppressions.json')); Folders = @(@('History', 'history'), @('Reports', 'reports')) }
+            Files = @(@('lastscan.json', 'lastscan.json'), @('suppressions.json', 'suppressions.json'), @('SiteHygiene.lastscan.json', 'lastscan.json'), @('SiteHygiene.suppressions.json', 'suppressions.json')); Folders = @(@('History', 'history'), @('Reports', 'reports')) }
         @{ Id = 'suite.deployment-helper'; Tool = 'deployment-helper'; Prefs = 'DeploymentHelper.prefs.json'; PrefKeys = @('SiteCode', 'SMSProvider')
             Files = @(, @('Logs\deployment-audit.jsonl', 'deployment-audit.jsonl')); Folders = @(@('Rings', 'rings'), @('Rollouts', 'rollouts')) }
         @{ Id = 'suite.update-planner-waves'; Tool = 'update-planner'; Prefs = 'UpdatePlanner.prefs.json'; PrefKeys = @('SiteCode', 'SMSProvider', 'Waves')
@@ -3574,13 +4825,20 @@ function Invoke-SuiteSiteMigration {
         @{ Id = 'suite.maintenance-window-manager'; Tool = 'maintenance-window-manager'; Prefs = 'MaintWindowMgr.prefs.json'; PrefKeys = @('SiteCode', 'SMSProvider'); Files = @(); Folders = @(, @('Reports', 'reports')) }
         @{ Id = 'suite.dp-content-manager'; Tool = 'dp-content-manager'; Prefs = 'DPContentMgr.prefs.json'; PrefKeys = @('SiteCode', 'SMSProvider'); Files = @(); Folders = @(, @('Reports', 'reports')) }
     )
-    foreach ($t in $tools) {
+    # A tool whose prefs name another site holds that site's data: its files and folders have no site field, so none of
+    # them go into this site folder. A tool with no prefs, or prefs with no site code, belongs to the site that migrates.
+    $otherTools = @{}
+    foreach ($t in @($tools | Where-Object { $_.Prefs -and (-not $Tool -or $_.Tool -eq $Tool) })) {
+        $pj0 = Read-SuiteMigrationJson -Path (Join-Path (Join-Path $SuiteRoot $t.Tool) $t.Prefs)
+        if ($pj0 -and $pj0.SiteCode -and ([string]$pj0.SiteCode).ToUpperInvariant() -ne $siteCode) { $otherTools[$t.Tool] = $true }
+    }
+    foreach ($t in @($tools | Where-Object { -not $Tool -or $_.Tool -eq $Tool })) {
         $toolDir = Join-Path $SuiteRoot $t.Tool
         $dest = Get-SuiteSiteFolder -SiteCode $siteCode -Tool $t.Tool -DataRoot $DataRoot
         if ($t.Prefs) {
             $prefsPath = Join-Path $toolDir $t.Prefs
             $pj = Read-SuiteMigrationJson -Path $prefsPath
-            if ($pj -and (& $otherSite $t.Id $prefsPath $pj.SiteCode)) { $pj = $null }
+            if ($pj -and (& $otherSite $t.Id $prefsPath $pj.SiteCode)) { $pj = $null; $otherTools[$t.Tool] = $true }
             if ($pj) {
                 $owned = [ordered]@{}
                 foreach ($k in $t.PrefKeys) { if ($pj.PSObject.Properties[$k] -and $null -ne $pj.$k -and "$($pj.$k)" -ne '') { $owned[$k] = $pj.$k } }
@@ -3588,11 +4846,31 @@ function Invoke-SuiteSiteMigration {
                 & $addMerge $t.Id $prefsPath (Join-Path $dest 'prefs.json') $owned
             }
         }
-        foreach ($f in $t.Files) { & $addFile $t.Id (Join-Path $toolDir $f[0]) (Join-Path $dest $f[1]) }
+        if ($otherTools.ContainsKey($t.Tool)) { continue }
+        foreach ($f in $t.Files) {
+            # Two old names can give one destination. Then the file with the tool name is the only source: with two
+            # sources, the marker records one, and a copy that the user removed comes back from the other.
+            if ($f[0] -eq $f[1] -and @($t.Files | Where-Object { $_[0] -ne $f[0] -and $_[1] -eq $f[1] -and (Test-Path -LiteralPath (Join-Path $toolDir $_[0]) -PathType Leaf) }).Count) { continue }
+            & $addFile $t.Id (Join-Path $toolDir $f[0]) (Join-Path $dest $f[1])
+        }
         foreach ($d in $t.Folders) { & $addFolder $t.Id (Join-Path $toolDir $d[0]) (Join-Path $dest $d[1]) '' }
     }
-    $pivotsRoot = Join-Path (Join-Path $LocalRoot 'SignalRidgeLabs') 'PivotsAndScripts'
-    & $addFolder 'suite.pivots-sessions' (Join-Path $pivotsRoot 'Sessions') (Join-Path (Get-SuiteSiteFolder -SiteCode $siteCode -Tool 'pivots-and-scripts' -DataRoot $DataRoot) 'sessions') 'sessions'
+    if (-not $Tool -or $Tool -eq 'pivots-and-scripts') {
+        $pivotsRoot = Join-Path (Join-Path $LocalRoot 'SignalRidgeLabs') 'PivotsAndScripts'
+        $pivotsDest = Get-SuiteSiteFolder -SiteCode $siteCode -Tool 'pivots-and-scripts' -DataRoot $DataRoot
+        # Pivots and Scripts keeps its preferences in its data root, not beside the script. Only the site keys are copied.
+        # They are read first: a session with no site field belongs to the site that they name.
+        $pivotsPrefsPath = Join-Path $pivotsRoot 'preferences.json'
+        $pivotsPrefs = Read-SuiteMigrationJson -Path $pivotsPrefsPath
+        $sessions = 'sessions'
+        if ($pivotsPrefs -and (& $otherSite 'suite.pivots-prefs' $pivotsPrefsPath $pivotsPrefs.SiteCode)) { $pivotsPrefs = $null; $sessions = 'sessions-other-site' }
+        & $addFolder 'suite.pivots-sessions' (Join-Path $pivotsRoot 'Sessions') (Join-Path $pivotsDest 'sessions') $sessions
+        if ($pivotsPrefs) {
+            $pivotsOwned = [ordered]@{}
+            foreach ($k in 'SiteCode', 'SMSProvider') { if ($pivotsPrefs.PSObject.Properties[$k] -and "$($pivotsPrefs.$k)" -ne '') { $pivotsOwned[$k] = $pivotsPrefs.$k } }
+            & $addMerge 'suite.pivots-prefs' $pivotsPrefsPath (Join-Path $pivotsDest 'prefs.json') $pivotsOwned
+        }
+    }
 
     # Process. A failure stops the run: the old files stay in use and nothing later is copied.
     $done = New-Object System.Collections.Generic.List[object]
@@ -3601,16 +4879,18 @@ function Invoke-SuiteSiteMigration {
         $item = Invoke-SuiteMigrationCandidate -Candidate $c -DryRun:$dry -Hook $Hook -Marker $marker
         $items.Add($item)
         if ($item.Status -eq 'Failed') { $failed = $true }
-        if (-not $dry -and ($item.Status -eq 'Copied' -or $item.Status -eq 'AlreadyDone')) {
-            $done.Add([pscustomobject]@{ id = $item.Id; source = $item.Source; destination = $item.Destination; sha256 = $item.Sha256 })
+        $keys = $null
+        if ($item.PSObject.Properties['MarkerKeys']) { $keys = @($item.MarkerKeys) }
+        if (-not $dry -and ($item.Status -eq 'Copied' -or $item.Status -eq 'AlreadyDone' -or $null -ne $keys)) {
+            $done.Add([pscustomobject]@{ id = $item.Id; source = $item.Source; destination = $item.Destination; sha256 = $item.Sha256; keys = $keys })
             if ($item.Status -eq 'Copied') { Write-SuiteMigrationMarker -SiteFolder $siteFolder -Previous $marker -Done $done.ToArray() -Complete $false -Now $now }
         }
         if (-not $dry -and $item.Status -eq 'Copied' -and $Hook) { & $Hook 'item-done' $c.Destination }
     }
 
-    foreach ($id in $script:SuiteMigrationNoSourceIds) { $items.Add((New-SuiteMigrationItem $id 'site' '(no source exists today)' '' '' 'NotPresent' 'written by a later release')) }
-    foreach ($id in $script:SuiteMigrationGlobalIds) { $items.Add((New-SuiteMigrationItem $id 'global' '(stays where it is)' '' '' 'GlobalStays' 'not copied')) }
-    foreach ($id in $script:SuiteMigrationSecretIds) { $items.Add((New-SuiteMigrationItem $id 'secret' '(never copied)' '' '' 'SecretNotCopied' 'secrets are never copied into a site folder')) }
+    if (-not $Tool) { foreach ($id in $script:SuiteMigrationNoSourceIds) { $items.Add((New-SuiteMigrationItem $id 'site' '(no source exists today)' '' '' 'NotPresent' 'written by a later release')) } }
+    if (-not $Tool) { foreach ($id in $script:SuiteMigrationGlobalIds) { $items.Add((New-SuiteMigrationItem $id 'global' '(stays where it is)' '' '' 'GlobalStays' 'not copied')) } }
+    if (-not $Tool) { foreach ($id in $script:SuiteMigrationSecretIds) { $items.Add((New-SuiteMigrationItem $id 'secret' '(never copied)' '' '' 'SecretNotCopied' 'secrets are never copied into a site folder')) } }
     if ($dropped.Count -gt 0) { $items.Add((New-SuiteMigrationItem 'settings' 'secret' '(site copy)' '' '' 'SecretNotCopied' ('dropped from the site copy: ' + (($dropped | Select-Object -Unique) -join ', ')))) }
 
     $copied = @($items | Where-Object { $_.Status -eq 'Copied' }).Count
@@ -3620,10 +4900,23 @@ function Invoke-SuiteSiteMigration {
     elseif ($dry) { $outcome = 'DryRun' }
     elseif ($copied -gt 0) { if ($problems) { $outcome = 'MigratedWithConflicts' } else { $outcome = 'Migrated' } }
     else { if ($problems -or $changedSource) { $outcome = 'NothingChangedWithConflicts' } else { $outcome = 'NothingChanged' } }
-    if (-not $dry -and -not $failed -and $problems -eq 0) {
-        Write-SuiteMigrationMarker -SiteFolder $siteFolder -Previous $marker -Done $done.ToArray() -Complete $true -Now $now
+    # With an open problem the marker stays incomplete. It still records what is in place, so a later run does not copy it.
+    if (-not $dry -and -not $failed -and ($problems -eq 0 -or $done.Count -gt 0)) {
+        Write-SuiteMigrationMarker -SiteFolder $siteFolder -Previous $marker -Done $done.ToArray() -Complete ($problems -eq 0) -Now $now
     }
     return [pscustomobject]@{ DryRun = $dry; SiteCode = $siteCode; SiteFolder = $siteFolder; Outcome = $outcome; Reason = ''; Items = $items.ToArray() }
+}
+
+function Test-SuiteMigrationRecorded {
+    # True when the marker records that this source is in place at this destination, from this run or an earlier one.
+    param($Candidate, $Marker)
+    return (@($Marker.Items | Where-Object { $_.destination -ieq $Candidate.Destination -and $_.source -ieq $Candidate.Source }).Count -gt 0)
+}
+
+function New-SuiteMigrationKeptItem {
+    # The destination of an earlier copy is gone or differs. The user or a tool did that, or the old file changed since.
+    param($Candidate, [string]$Sha256)
+    return (New-SuiteMigrationItem $Candidate.Id 'site' $Candidate.Source $Candidate.Destination $Sha256 'SourceChanged' 'copied earlier; kept as it is now')
 }
 
 function Invoke-SuiteMigrationCandidate {
@@ -3633,13 +4926,14 @@ function Invoke-SuiteMigrationCandidate {
         if ($c.Kind -eq 'merge') { return (Invoke-SuiteMigrationMerge -Candidate $c -DryRun:$DryRun -Hook $Hook -Marker $Marker) }
         $srcHash = Get-SuiteMigrationHash -Path $c.Source
         $detail = [string]$c.Detail
+        $recorded = Test-SuiteMigrationRecorded -Candidate $c -Marker $Marker
         if (Test-Path -LiteralPath $c.Destination -PathType Leaf) {
             $destHash = Get-SuiteMigrationHash -Path $c.Destination
             if ($destHash -eq $srcHash) { return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $srcHash 'AlreadyDone' $detail) }
-            $recorded = @($Marker.Items | Where-Object { $_.destination -ieq $c.Destination -and $_.source -ieq $c.Source -and $_.sha256 -eq $destHash }).Count -gt 0
-            if ($recorded) { return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $srcHash 'SourceChanged' 'the source changed after the earlier copy; the copy is kept as it is') }
+            if ($recorded) { return (New-SuiteMigrationKeptItem -Candidate $c -Sha256 $srcHash) }
             return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $srcHash 'Conflict' "the destination exists with different content (SHA-256 $destHash); both are kept")
         }
+        if ($recorded) { return (New-SuiteMigrationKeptItem -Candidate $c -Sha256 $srcHash) }
         if (Test-Path -LiteralPath $c.Destination -PathType Container) { return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $srcHash 'Conflict' 'the destination is a folder; kept') }
         if ($DryRun) { return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $srcHash 'Planned' $detail) }
         Copy-SuiteMigrationVerified -Source $c.Source -Destination $c.Destination -ExpectedHash $srcHash -Hook $Hook
@@ -3653,18 +4947,37 @@ function Invoke-SuiteMigrationCandidate {
 function Invoke-SuiteMigrationMerge {
     # A JSON file that another app or an earlier run may have written. An owned key is added when absent, accepted when
     # equal and a conflict when different. Existing keys are kept. Nothing is written when any key conflicts.
+    # A key that an earlier run put in place is left as it is now: not added again, and not a conflict.
     param($Candidate, [switch]$DryRun, [scriptblock]$Hook, $Marker)
     $c = $Candidate
     $owned = $c.Owned
-    $ownedBytes = ConvertTo-SuiteMigrationJsonBytes -Object ([pscustomobject]$owned)
-    $ownedHash = Get-SuiteMigrationBytesHash $ownedBytes
+    $ownedHash = Get-SuiteMigrationBytesHash (ConvertTo-SuiteMigrationJsonBytes -Object ([pscustomobject]$owned))
+    $placed = New-Object System.Collections.Generic.List[string]
+    foreach ($m in @($Marker.Items | Where-Object { $_.destination -ieq $c.Destination })) {
+        if ($null -ne $m.keys) { foreach ($key in $m.keys) { $placed.Add($key) } }
+        elseif ($m.source -ieq $c.Source) { foreach ($key in $owned.Keys) { if ($c.Unproven -notcontains $key) { $placed.Add($key) } } }
+        elseif ($c.Launcher -and $m.source -ieq $c.Launcher) { foreach ($key in 'SiteCode', 'SMSProvider') { if ($owned.Contains($key)) { $placed.Add($key) } } }
+        # A record of the app preferences shows SiteCode. It shows no SMSProvider: that key comes from the launcher settings.
+        elseif ($c.Launcher -and $m.id -ceq 'ps.site-fields' -and [IO.Path]::GetFileName([string]$m.source) -ieq 'AppPackager.preferences.json') { if ($owned.Contains('SiteCode')) { $placed.Add('SiteCode') } }
+    }
+    $new = @($owned.Keys | Where-Object { $placed -notcontains $_ })
+    # The record lists only keys that a record lists or that this run owns.
+    $listed = New-Object System.Collections.Generic.List[string]
+    foreach ($m in @($Marker.Items | Where-Object { $_.destination -ieq $c.Destination -and $null -ne $_.keys })) { foreach ($key in $m.keys) { $listed.Add($key) } }
+    $record = @(@($listed.ToArray()) + @($owned.Keys) | Sort-Object -Unique)
     if (-not (Test-Path -LiteralPath $c.Destination -PathType Leaf)) {
-        if ($DryRun) { return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $ownedHash 'Planned' ('keys: ' + (@($owned.Keys) -join ', '))) }
-        Write-SuiteMigrationVerified -Destination $c.Destination -Bytes $ownedBytes -ExpectedHash $ownedHash -Hook $Hook
-        return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $ownedHash 'Copied' ('keys: ' + (@($owned.Keys) -join ', ')))
+        if (-not $new.Count) { return (New-SuiteMigrationKeptItem -Candidate $c -Sha256 $ownedHash) }
+        $part = [ordered]@{}
+        foreach ($key in $new) { $part[$key] = $owned[$key] }
+        $bytes = ConvertTo-SuiteMigrationJsonBytes -Object ([pscustomobject]$part)
+        $hash = Get-SuiteMigrationBytesHash $bytes
+        if ($DryRun) { return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $hash 'Planned' ('keys: ' + ($new -join ', '))) }
+        Write-SuiteMigrationVerified -Destination $c.Destination -Bytes $bytes -ExpectedHash $hash -Hook $Hook
+        return (Add-SuiteMigrationMarkerKey -Item (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $hash 'Copied' ('keys: ' + ($new -join ', '))) -Key $record)
     }
     $existing = Read-SuiteMigrationJson -Path $c.Destination
     if ($null -eq $existing -or $existing -isnot [pscustomobject]) {
+        if (-not $new.Count) { return (New-SuiteMigrationKeptItem -Candidate $c -Sha256 $ownedHash) }
         return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $ownedHash 'Conflict' 'the destination exists and is not a JSON object; kept')
     }
     $conflicts = @(); $toAdd = @()
@@ -3672,19 +4985,32 @@ function Invoke-SuiteMigrationMerge {
         if (-not $existing.PSObject.Properties[$key]) { $toAdd += $key }
         elseif ((ConvertTo-SuiteMigrationCanonical $existing.$key) -ne (ConvertTo-SuiteMigrationCanonical $owned[$key])) { $conflicts += $key }
     }
-    if ($conflicts.Count -gt 0) {
-        $destHash = Get-SuiteMigrationHash -Path $c.Destination
-        $recorded = @($Marker.Items | Where-Object { $_.destination -ieq $c.Destination -and $_.source -ieq $c.Source -and $_.sha256 -eq $destHash }).Count -gt 0
-        if ($recorded) { $status = 'SourceChanged'; $lead = 'the source changed after the earlier copy; kept: ' } else { $status = 'Conflict'; $lead = 'the destination has other values for: ' }
-        return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $ownedHash $status ($lead + ($conflicts -join ', ') + '; both are kept'))
+    if (-not $conflicts.Count -and -not $toAdd.Count) {
+        return (Add-SuiteMigrationMarkerKey -Item (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination (Get-SuiteMigrationHash -Path $c.Destination) 'AlreadyDone') -Key $record)
     }
-    if ($toAdd.Count -eq 0) { return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination (Get-SuiteMigrationHash -Path $c.Destination) 'AlreadyDone') }
+    $newConflicts = @($conflicts | Where-Object { $new -contains $_ })
+    if ($newConflicts.Count) {
+        return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $ownedHash 'Conflict' ('the destination has other values for: ' + ($newConflicts -join ', ') + '; both are kept'))
+    }
+    $toAdd = @($toAdd | Where-Object { $new -contains $_ })
+    if (-not $toAdd.Count) {
+        $kept = New-SuiteMigrationKeptItem -Candidate $c -Sha256 $ownedHash
+        if ($new.Count) { $kept = Add-SuiteMigrationMarkerKey -Item $kept -Key $record }
+        return $kept
+    }
     foreach ($key in $toAdd) { Add-Member -InputObject $existing -NotePropertyName $key -NotePropertyValue $owned[$key] }
     $bytes = ConvertTo-SuiteMigrationJsonBytes -Object $existing
     $hash = Get-SuiteMigrationBytesHash $bytes
     if ($DryRun) { return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $hash 'Planned' ('adds keys: ' + ($toAdd -join ', '))) }
     Write-SuiteMigrationVerified -Destination $c.Destination -Bytes $bytes -ExpectedHash $hash -Hook $Hook -Overwrite
-    return (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $hash 'Copied' ('adds keys: ' + ($toAdd -join ', ')))
+    return (Add-SuiteMigrationMarkerKey -Item (New-SuiteMigrationItem $c.Id 'site' $c.Source $c.Destination $hash 'Copied' ('adds keys: ' + ($toAdd -join ', '))) -Key $record)
+}
+
+function Add-SuiteMigrationMarkerKey {
+    # The keys that the marker records for this item.
+    param($Item, [string[]]$Key)
+    Add-Member -InputObject $Item -NotePropertyName MarkerKeys -NotePropertyValue $Key
+    return $Item
 }
 
 function Format-SuiteSiteMigrationReport {

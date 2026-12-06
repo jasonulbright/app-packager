@@ -1,5 +1,23 @@
 # Changelog
 
+## [2026.12.05.0178] - 2026-12-05
+
+### Fixed
+
+- Compare WSUS versions without the digits of x86_64 and bit widths.
+- Keep a drive for the other form of the server name only when confirmed.
+- Name the site server in the connection log line.
+- Take the shared library from 2026.11.22.0108 to 2026.12.05.0129.
+- Write the shared site file from one process at a time.
+- Retry old site data after a conflict, and keep files already copied.
+- Keep the exact title over trailing zero fields or a spaced pre-release word.
+- Rank a fifth version number above a numeric release suffix.
+- Write the file label when you retry a new site import after a lock.
+- Copy Version Monitor settings after the launcher copied the site settings.
+- Keep a removed SMS Provider removed after an earlier release copied it.
+- Copy Version Monitor and SMS Provider settings that an earlier record never copied.
+- Skip Pivots sessions without a site when Pivots preferences name another site.
+
 ## [2026.12.04.0177] - 2026-12-04
 
 ### Fixed

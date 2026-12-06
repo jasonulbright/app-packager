@@ -813,7 +813,8 @@ function Get-VersionOrderKey {
         A text whose text order is the version order: the sort key of a version column and of a version pick.
     .DESCRIPTION
         The first four numbers of the version count, each of any size, and a missing number counts as zero ("3.7.4" is before
-        "3.15.2-x64"). At the same numbers a pre-release ("1.2.3-beta") is first; an architecture suffix is no pre-release.
+        "3.15.2-x64"). At the same numbers a pre-release ("1.2.3-beta", or alpha, beta, preview or rc after a space) is first;
+        an architecture suffix is no pre-release.
         The whole text then decides. A text that starts with no number is before every version. -NumbersOnly leaves out the
         whole text, so that two forms of one version have the same key.
     #>
@@ -824,11 +825,30 @@ function Get-VersionOrderKey {
     if ($match.Success) {
         $parts = @($match.Groups[1].Value.Split('.'))
         $numbers = foreach ($i in 0..3) { $(if ($i -lt $parts.Count) { $parts[$i].TrimStart('0') } else { '' }).PadLeft(20, '0') }
-        $release = $(if ($text -match '-(?!(x64|x86|amd64|arm64|bit)(?![A-Za-z]))[A-Za-z]') { '0' } else { '1' })
+        $release = $(if ($text -match '-(?!(x64|x86|amd64|arm64|bit)(?![A-Za-z]))[A-Za-z]| (alpha|beta|preview|rc)(?![A-Za-z])') { '0' } else { '1' })
         $key = '1' + ($numbers -join '') + $release
     }
     if ($NumbersOnly) { return $key }
     return ($key + ' ' + (Get-NaturalOrderKey -Text $text))
+}
+
+function Get-ReleaseOrderKey {
+    <#
+    .SYNOPSIS
+        The two sort keys of the release details of a version, without the architecture label.
+    .DESCRIPTION
+        Fields: all dotted numbers without trailing zero fields, so that "24.09.0.0" is "24.09" and "1.0.0.0.3" is after
+        "1.0.0.0". Suffix: the text after them, read by number ("2024.10-10" is after "2024.10-9", "3.15.2-x64" is
+        "3.15.2"). Fields rank before Suffix: "1.0.0.0.3" is after "1.0.0.0-2".
+    #>
+    param([AllowNull()][AllowEmptyString()][string]$Version)
+    $plain = ([string]$Version).Trim() -replace '(?i)[-_ ]\(?(x86_64|x64|x86|amd64|arm64|64-bit|32-bit)\)?(?![A-Za-z0-9])', ''
+    $match = [regex]::Match($plain, '(?s)^[vV]?(\d+(?:\.\d+)*)(.*)$')
+    if (-not $match.Success) { return [pscustomobject]@{ Fields = ''; Suffix = (Get-NaturalOrderKey -Text $plain) } }
+    return [pscustomobject]@{
+        Fields = (Get-NaturalOrderKey -Text ($match.Groups[1].Value -replace '(\.0+)+$', ''))
+        Suffix = (Get-NaturalOrderKey -Text $match.Groups[2].Value)
+    }
 }
 
 function Select-MecmApplicationMatch {
@@ -844,18 +864,20 @@ function Select-MecmApplicationMatch {
     $scored = foreach ($a in $Apps) {
         $title = Get-MecmAppTitle -App $a
         $exact = $title -eq $CMName
+        $release = Get-ReleaseOrderKey -Version ([string]$a.SoftwareVersion)
         [pscustomobject]@{
             App = $a; Exact = [int]$exact
             Extra = $(if ($exact) { 0 } else { Get-MecmTitleExtraWordCount -CMName $CMName -Title $title })
             Version = (Get-VersionOrderKey -Version ([string]$a.SoftwareVersion) -NumbersOnly)
-            # The release details without the architecture label: "2024.10-10" is newer than "2024.10-9", "3.15.2-x64" is "3.15.2".
-            ReleaseText = (Get-NaturalOrderKey -Text (([string]$a.SoftwareVersion).Trim() -replace '(?i)[-_ ]\(?(x86_64|x64|x86|amd64|arm64|64-bit|32-bit)\)?(?![A-Za-z0-9])', ''))
+            Fields = $release.Fields
+            ReleaseText = $release.Suffix
             VersionText = (Get-VersionOrderKey -Version ([string]$a.SoftwareVersion))
             Title = (Get-NaturalOrderKey -Text $title)
         }
     }
     return (@($scored | Sort-Object @{ Expression = 'Extra'; Descending = $false }, @{ Expression = 'Version'; Descending = $true },
-                @{ Expression = 'ReleaseText'; Descending = $true }, @{ Expression = 'Exact'; Descending = $true }, @{ Expression = 'VersionText'; Descending = $true }, @{ Expression = 'Title'; Descending = $true }) |
+                @{ Expression = 'Fields'; Descending = $true }, @{ Expression = 'ReleaseText'; Descending = $true }, @{ Expression = 'Exact'; Descending = $true },
+                @{ Expression = 'VersionText'; Descending = $true }, @{ Expression = 'Title'; Descending = $true }) |
             Select-Object -First 1).App
 }
 

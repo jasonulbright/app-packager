@@ -1406,23 +1406,6 @@ function Resolve-CMProviderMachineName {
 }
 
 
-function Import-AppConfigurationManagerModule {
-    # Imports the console module before SuiteCommon would. The module makes a site drive for each entry of the
-    # console's recent list while it loads. Two entries of one site (full and short server name) give "A drive
-    # with the name '<code>' already exists", and that error must not stop the import. The cmdlets decide.
-    # With no module file the answer is True: SuiteCommon reports the missing console.
-    if (Get-Module -Name ConfigurationManager) { return $true }
-    $path = Resolve-ConfigurationManagerModulePath
-    if (-not $path) { return $true }
-    Import-Module -Name $path -Force -Global -DisableNameChecking -ErrorAction SilentlyContinue -ErrorVariable importErrors
-    if (-not (Get-Command -Name Get-CMApplication -ErrorAction SilentlyContinue)) {
-        Write-Log ("Failed to import ConfigurationManager module from {0}: {1}" -f $path, (@($importErrors) -join '; ')) -Level ERROR
-        return $false
-    }
-    Write-Log "Imported ConfigurationManager module from $path"
-    return $true
-}
-
 function Connect-CMSite {
     param(
         [Parameter(Mandatory)][string]$SiteCode,
@@ -1437,15 +1420,6 @@ function Connect-CMSite {
         -not (Get-PSDrive -Name $SiteCode -PSProvider CMSite -ErrorAction SilentlyContinue)) {
         Write-Log "Configuration Manager PSDrive '$SiteCode' is not available and no provider computer name is configured. Set Site server / SMS Provider in Options > Connections > ConfigMgr, copy the ProviderMachineName value from the AdminUI connect script, or set APP_PACKAGER_CM_PROVIDER." -Level ERROR
         return $false
-    }
-    if (-not (Import-AppConfigurationManagerModule)) { return $false }
-    # SuiteCommon replaces a drive whose root text differs from the provider. A drive of the same host in its
-    # short or full form stays; a drive of another host is replaced.
-    $drive = Get-PSDrive -Name $SiteCode -PSProvider CMSite -ErrorAction SilentlyContinue
-    if ($drive -and $provider -and [string]$drive.Root) {
-        $have = ([string]$drive.Root).Trim().TrimEnd('\')
-        $want = ([string]$provider).Trim().TrimEnd('\')
-        if ($have.Contains('.') -ne $want.Contains('.') -and ($have -split '\.')[0] -eq ($want -split '\.')[0]) { $provider = [string]$drive.Root }
     }
     return (SuiteCommon\Connect-CMSite -SiteCode $SiteCode -SMSProvider $provider -SkipSiteVerification)
 }
@@ -7939,23 +7913,31 @@ function Update-AppSiteIdentity {
     .SYNOPSIS
         Creates or refreshes the site.json of a site: identity, the SMS Provider list and the last use.
     .DESCRIPTION
-        An existing label, creation time and migratedFrom stay. A provider that is new goes to the front of the list.
+        An existing creation time and migratedFrom stay, and the label stays unless -Label gives one. A provider that is
+        new goes to the front of the list. The read, the change and the replacement hold the lock of the shared library for
+        this file. Throws when another process holds it.
     #>
-    param([Parameter(Mandatory)][string]$SiteName, [string]$Provider)
+    param([Parameter(Mandatory)][string]$SiteName, [string]$Provider, [string]$Label)
     $parsed = ConvertFrom-SuiteSiteFolderName -Name $SiteName
     if (-not $parsed) { throw "Invalid site folder name: '$SiteName'." }
     $path = Join-Path (Get-SuiteSiteFolder -SiteCode $SiteName) 'site.json'
     $now = [datetime]::UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture)
-    $site = ConvertTo-AppSiteOrdered -Object (Read-AppSiteJson -Path $path)
-    if ($site['siteCode'] -cne $parsed.SiteCode) {
-        $site = [ordered]@{ schemaVersion = 1; siteCode = $parsed.SiteCode; providers = @(); createdUtc = $now; lastUsedUtc = $now }
+    $lock = Enter-SuiteFileLock -Path $path
+    if (-not $lock) { throw "Another process holds site.json of site $SiteName. Try again." }
+    try {
+        $site = ConvertTo-AppSiteOrdered -Object (Read-AppSiteJson -Path $path)
+        if ($site['siteCode'] -cne $parsed.SiteCode) {
+            $site = [ordered]@{ schemaVersion = 1; siteCode = $parsed.SiteCode; providers = @(); createdUtc = $now; lastUsedUtc = $now }
+        }
+        $providers = @(@($site['providers']) | Where-Object { $_ })
+        $name = ([string]$Provider).Trim()
+        if ($name -and ($providers -notcontains $name)) { $providers = @($name) + $providers }
+        $site['providers'] = $providers
+        $site['lastUsedUtc'] = $now
+        if ($Label) { $site['label'] = $Label }
+        Write-AppSiteJson -Path $path -Object ([pscustomobject]$site)
     }
-    $providers = @(@($site['providers']) | Where-Object { $_ })
-    $name = ([string]$Provider).Trim()
-    if ($name -and ($providers -notcontains $name)) { $providers = @($name) + $providers }
-    $site['providers'] = $providers
-    $site['lastUsedUtc'] = $now
-    Write-AppSiteJson -Path $path -Object ([pscustomobject]$site)
+    finally { Exit-SuiteFileLock -Lock $lock }
 }
 
 function Set-AppActiveSite {
@@ -8626,14 +8608,8 @@ function Invoke-AppSiteFileImport {
 
     try {
         if ($creating) {
-            [void](New-Item -ItemType Directory -Path $folder -Force)
-            Update-AppSiteIdentity -SiteName $parsed.FolderName
-            if ($Content.Label) {
-                $identityPath = Join-Path $folder 'site.json'
-                $identity = ConvertTo-AppSiteOrdered -Object (Read-AppSiteJson -Path $identityPath)
-                $identity['label'] = $Content.Label
-                Write-AppSiteJson -Path $identityPath -Object ([pscustomobject]$identity)
-            }
+            # The write of site.json creates the folder: after a lock timeout the site is still new, and a retry writes the label.
+            Update-AppSiteIdentity -SiteName $parsed.FolderName -Label ([string]$Content.Label)
         }
         $updated = ConvertTo-AppSiteCopy -Value $target
         if ($null -eq $updated) { $updated = New-Object psobject }
