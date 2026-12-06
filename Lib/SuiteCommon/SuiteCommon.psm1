@@ -4536,15 +4536,23 @@ function Read-SuiteMigrationMarker {
     [pscustomobject]@{ Items = $items; StartedUtc = $(if ($m) { [string]$m.startedUtc } else { '' }); CompletedUtc = $(if ($m) { [string]$m.completedUtc } else { '' }) }
 }
 
+function Test-SuiteMigrationRecordReplaced {
+    param($Record, [object[]]$Done)
+    if ($Record.id -notmatch '^(ps|suite)\.') { return $false }
+    $same = @($Done | Where-Object { $_.destination -ieq $Record.destination })
+    if (-not $same.Count -or $null -ne $Record.keys) { return [bool]$same.Count }
+    foreach ($d in $same) { if ($null -eq $d.keys -or $d.source -ieq $Record.source) { return $true } }
+    return $false
+}
+
 function Write-SuiteMigrationMarker {
     # The marker is the journal. It is written after each copy and changes only when its item list changes.
     # A done item replaces the own record of its destination (id ps.* or suite.*). A record of APD stays.
+    # A record without keys of another source stays when the done item lists keys: the list cannot carry what that record shows.
     param([string]$SiteFolder, $Previous, [object[]]$Done, [bool]$Complete, [string]$Now)
     $path = Join-Path $SiteFolder 'migration.json'
-    $doneDest = @{}
-    foreach ($d in $Done) { $doneDest[$d.destination.ToLowerInvariant()] = $true }
     $order = @({ $_.destination.ToLowerInvariant() }, { $_.id }, { $_.source })
-    $merged = @(@($Previous.Items | Where-Object { -not ($_.id -match '^(ps|suite)\.' -and $doneDest.ContainsKey($_.destination.ToLowerInvariant())) }) + @($Done) |
+    $merged = @(@($Previous.Items | Where-Object { -not (Test-SuiteMigrationRecordReplaced -Record $_ -Done $Done) }) + @($Done) |
             Sort-Object $order)
     $same = (@($Previous.Items).Count -eq $merged.Count)
     if ($same) {
@@ -4750,9 +4758,9 @@ function Invoke-SuiteSiteMigration {
         foreach ($k in @($ownedSet.Keys)) { foreach ($d in @(Remove-SuiteMigrationSecret -Node $ownedSet[$k] -Path ($k + '.'))) { $dropped.Add($d) } }
     }
     $settingsPrimary = $launcherSettings
+    # A record without keys never shows that the Version Monitor keys were copied: they exist only with a monitor configuration.
     $unproven = @('VersionMonitor')
-    # The run of the launcher alone records the launcher settings too, and it leaves out the Version Monitor keys.
-    if ($pp) { $settingsPrimary = $appPrefs; $unproven = @() }
+    if ($pp) { $settingsPrimary = $appPrefs }
     & $addMerge 'ps.site-fields' $settingsPrimary (Join-Path $siteFolder 'settings.json') $settingsOwned $unproven $launcherSettings
     & $addMerge 'ps.last-cm-version' $histPath (Join-Path (Join-Path $siteFolder 'state') 'app-state.json') $stateOwned
 
@@ -4948,16 +4956,15 @@ function Invoke-SuiteMigrationMerge {
     foreach ($m in @($Marker.Items | Where-Object { $_.destination -ieq $c.Destination })) {
         if ($null -ne $m.keys) { foreach ($key in $m.keys) { $placed.Add($key) } }
         elseif ($m.source -ieq $c.Source) { foreach ($key in $owned.Keys) { if ($c.Unproven -notcontains $key) { $placed.Add($key) } } }
-        elseif ($c.Launcher -and ($m.source -ieq $c.Launcher -or $m.id -ceq 'ps.site-fields')) {
-            foreach ($key in 'SiteCode', 'SMSProvider') { if ($owned.Contains($key)) { $placed.Add($key) } }
-            # The launcher run does not own the keys of the PowerShell app. Its record keeps them listed.
-            if ($m.id -ceq 'ps.site-fields' -and [IO.Path]::GetFileName([string]$m.source) -ieq 'AppPackager.preferences.json') {
-                foreach ($key in 'ProviderMachineName', 'FileShareRoot', 'ContentDistribution', 'Wsus', 'VersionMonitor') { $placed.Add($key) }
-            }
-        }
+        elseif ($c.Launcher -and $m.source -ieq $c.Launcher) { foreach ($key in 'SiteCode', 'SMSProvider') { if ($owned.Contains($key)) { $placed.Add($key) } } }
+        # A record of the app preferences shows SiteCode. It shows no SMSProvider: that key comes from the launcher settings.
+        elseif ($c.Launcher -and $m.id -ceq 'ps.site-fields' -and [IO.Path]::GetFileName([string]$m.source) -ieq 'AppPackager.preferences.json') { if ($owned.Contains('SiteCode')) { $placed.Add('SiteCode') } }
     }
     $new = @($owned.Keys | Where-Object { $placed -notcontains $_ })
-    $record = @(@($placed.ToArray()) + @($owned.Keys) | Sort-Object -Unique)
+    # The record lists only keys that a record lists or that this run owns.
+    $listed = New-Object System.Collections.Generic.List[string]
+    foreach ($m in @($Marker.Items | Where-Object { $_.destination -ieq $c.Destination -and $null -ne $_.keys })) { foreach ($key in $m.keys) { $listed.Add($key) } }
+    $record = @(@($listed.ToArray()) + @($owned.Keys) | Sort-Object -Unique)
     if (-not (Test-Path -LiteralPath $c.Destination -PathType Leaf)) {
         if (-not $new.Count) { return (New-SuiteMigrationKeptItem -Candidate $c -Sha256 $ownedHash) }
         $part = [ordered]@{}
