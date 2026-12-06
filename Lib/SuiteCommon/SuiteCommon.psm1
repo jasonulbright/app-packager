@@ -4538,15 +4538,17 @@ function Read-SuiteMigrationMarker {
 
 function Write-SuiteMigrationMarker {
     # The marker is the journal. It is written after each copy and changes only when its item list changes.
+    # A done item replaces the own record of its destination (id ps.* or suite.*). A record of APD stays.
     param([string]$SiteFolder, $Previous, [object[]]$Done, [bool]$Complete, [string]$Now)
     $path = Join-Path $SiteFolder 'migration.json'
     $doneDest = @{}
     foreach ($d in $Done) { $doneDest[$d.destination.ToLowerInvariant()] = $true }
-    $merged = @(@($Previous.Items | Where-Object { -not $doneDest.ContainsKey($_.destination.ToLowerInvariant()) }) + @($Done) |
-            Sort-Object { $_.destination.ToLowerInvariant() })
+    $order = @({ $_.destination.ToLowerInvariant() }, { $_.id }, { $_.source })
+    $merged = @(@($Previous.Items | Where-Object { -not ($_.id -match '^(ps|suite)\.' -and $doneDest.ContainsKey($_.destination.ToLowerInvariant())) }) + @($Done) |
+            Sort-Object $order)
     $same = (@($Previous.Items).Count -eq $merged.Count)
     if ($same) {
-        $prev = @($Previous.Items | Sort-Object { $_.destination.ToLowerInvariant() })
+        $prev = @($Previous.Items | Sort-Object $order)
         for ($i = 0; $i -lt $merged.Count; $i++) {
             if ($prev[$i].id -ne $merged[$i].id -or $prev[$i].source -ne $merged[$i].source -or $prev[$i].destination -ne $merged[$i].destination -or $prev[$i].sha256 -ne $merged[$i].sha256 -or (@($prev[$i].keys) -join "`n") -cne (@($merged[$i].keys) -join "`n")) { $same = $false; break }
         }
@@ -4689,10 +4691,11 @@ function Invoke-SuiteSiteMigration {
     finally { Exit-SuiteFileLock -Lock $lock }
 
     $addMerge = {
-        # $unproven: owned keys that a marker record without a key list does not show as copied.
-        param($id, $source, $destination, $owned, $unproven)
+        # For a marker record without a key list. $unproven: owned keys that a record of this source does not show as
+        # copied. $launcher: the launcher settings, whose record shows SiteCode and SMSProvider also under another source.
+        param($id, $source, $destination, $owned, $unproven, $launcher)
         if ($owned.Count -gt 0) {
-            $candidates.Add([pscustomobject]@{ Id = $id; Source = $source; Destination = $destination; Owned = $owned; Kind = 'merge'; Detail = ''; Unproven = @($unproven) })
+            $candidates.Add([pscustomobject]@{ Id = $id; Source = $source; Destination = $destination; Owned = $owned; Kind = 'merge'; Detail = ''; Unproven = @($unproven); Launcher = [string]$launcher })
         }
     }
     $settingsOwned = [ordered]@{}
@@ -4750,7 +4753,7 @@ function Invoke-SuiteSiteMigration {
     $unproven = @('VersionMonitor')
     # The run of the launcher alone records the launcher settings too, and it leaves out the Version Monitor keys.
     if ($pp) { $settingsPrimary = $appPrefs; $unproven = @() }
-    & $addMerge 'ps.site-fields' $settingsPrimary (Join-Path $siteFolder 'settings.json') $settingsOwned $unproven
+    & $addMerge 'ps.site-fields' $settingsPrimary (Join-Path $siteFolder 'settings.json') $settingsOwned $unproven $launcherSettings
     & $addMerge 'ps.last-cm-version' $histPath (Join-Path (Join-Path $siteFolder 'state') 'app-state.json') $stateOwned
 
     $addFile = {
@@ -4945,6 +4948,7 @@ function Invoke-SuiteMigrationMerge {
     foreach ($m in @($Marker.Items | Where-Object { $_.destination -ieq $c.Destination })) {
         if ($null -ne $m.keys) { foreach ($key in $m.keys) { $placed.Add($key) } }
         elseif ($m.source -ieq $c.Source) { foreach ($key in $owned.Keys) { if ($c.Unproven -notcontains $key) { $placed.Add($key) } } }
+        elseif ($c.Launcher -and $m.source -ieq $c.Launcher) { foreach ($key in 'SiteCode', 'SMSProvider') { if ($owned.Contains($key)) { $placed.Add($key) } } }
     }
     $new = @($owned.Keys | Where-Object { $placed -notcontains $_ })
     $record = @(@($placed.ToArray()) + @($owned.Keys) | Sort-Object -Unique)

@@ -14,6 +14,7 @@
 - Rank a fifth version number above a numeric release suffix.
 - Write the file label when you retry a new site import after a lock.
 - Copy Version Monitor settings after the launcher copied the site settings.
+- Keep a removed SMS Provider removed after an earlier release copied it.
 - Skip Pivots sessions without a site when Pivots preferences name another site.
 
 ## [2026.12.04.0177] - 2026-12-04
