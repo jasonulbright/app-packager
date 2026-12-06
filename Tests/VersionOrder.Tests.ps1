@@ -44,7 +44,17 @@ Describe 'The other picks of a version' {
         InModuleScope AppPackagerCommon {
             Compare-SupersedenceVersion -A '3.15.2-x64' -B '3.15.2' | Should -Be 0
             Compare-SupersedenceVersion -A '3.15.2-beta' -B '3.15.2' | Should -Be -1
+            Compare-SupersedenceVersion -A '2.5-64-bit' -B '2.5' | Should -Be 0
             Compare-SupersedenceVersion -A '20250101000000.1' -B '9.1' | Should -Be 1
+        }
+    }
+
+    It 'reads a bit width as no pre-release in the order key and in supersedence: <Text>' -ForEach @(@{ Text = '2.5-64-bit' }) {
+        [string]::CompareOrdinal((Get-VersionOrderKey -Version '2.5 beta'), (Get-VersionOrderKey -Version $Text)) | Should -BeLessThan 0
+        [string]::CompareOrdinal((Get-VersionOrderKey -Version '2.4'), (Get-VersionOrderKey -Version $Text)) | Should -BeLessThan 0
+        InModuleScope AppPackagerCommon -Parameters @{ Text = $Text } {
+            param($Text)
+            Compare-SupersedenceVersion -A $Text -B '2.5' | Should -Be 0
         }
     }
 

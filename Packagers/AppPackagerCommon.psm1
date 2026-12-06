@@ -4550,10 +4550,12 @@ function Get-SupersedenceMsiProductVersion {
 
 function ConvertTo-SupersedenceVersionText {
     # A version string that [version] can parse, or the input unchanged when it is not one. A build or pre-release
-    # suffix after + or -, a trailing channel word, and a fifth number are dropped; a bare number reads as N.0.
+    # suffix after + or -, a spaced pre-release word (2.5 beta, 2.5 RC1) with what follows it, a trailing channel word,
+    # the space before it, and a fifth number are dropped; a bare number reads as N.0.
     param([AllowNull()][string]$Value)
     $text = [regex]::Replace(([string]$Value).Trim(), '[+-].*$', '')
-    $text = [regex]::Replace($text, '[A-Za-z]+$', '')
+    $text = [regex]::Replace($text, '\s+(alpha|beta|preview|rc)(?![A-Za-z]).*$', '', 'IgnoreCase,CultureInvariant')
+    $text = [regex]::Replace($text, '[A-Za-z]+$', '').TrimEnd()
     $text = [regex]::Replace($text, '^((\d+\.){3}\d+)\..*$', '$1')
     return [regex]::Replace($text, '^(\d+)$', '$1.0')
 }
@@ -4579,9 +4581,10 @@ function Compare-SupersedenceVersion {
         if ($partsA[$i] -lt $partsB[$i]) { return -1 }
         if ($partsA[$i] -gt $partsB[$i]) { return 1 }
     }
-    # The same numbers: a pre-release (1.2.3-beta) is older than the release (1.2.3).
-    $preA = ([string]$A).Trim() -match '-(?!(x64|x86|amd64|arm64)(?![A-Za-z]))[A-Za-z]'
-    $preB = ([string]$B).Trim() -match '-(?!(x64|x86|amd64|arm64)(?![A-Za-z]))[A-Za-z]'
+    # The same numbers: a pre-release (1.2.3-beta, or alpha, beta, preview or rc after a space) is older than the release (1.2.3).
+    $preRelease = '-(?!(x64|x86|amd64|arm64|bit)(?![A-Za-z]))[A-Za-z]|\s(alpha|beta|preview|rc)(?![A-Za-z])'
+    $preA = [regex]::IsMatch(([string]$A).Trim(), $preRelease, 'IgnoreCase,CultureInvariant')
+    $preB = [regex]::IsMatch(([string]$B).Trim(), $preRelease, 'IgnoreCase,CultureInvariant')
     if ($preA -and -not $preB) { return -1 }
     if ($preB -and -not $preA) { return 1 }
     return 0
@@ -8002,12 +8005,91 @@ function Get-AppSiteFolder {
     return (Get-SuiteSiteFolder -SiteCode $site)
 }
 
+function Get-AppSiteJsonObjectSpan {
+    # The start index and the length of every object that is the value of a top-level member of a JSON text, for the members
+    # that have the name (case is ignored, as the reader of a property does, and a \u escape in a name is read). An empty
+    # list when there is none. The scan knows strings and escapes, so a brace or a name inside a string is no structure.
+    # Safe in Windows PowerShell 5.1.
+    param([AllowNull()][string]$Text, [Parameter(Mandatory)][string]$Name)
+    $found = New-Object System.Collections.Generic.List[object]
+    if ([string]::IsNullOrEmpty($Text)) { return $found.ToArray() }
+    $depth = 0
+    $i = 0
+    $n = $Text.Length
+    while ($i -lt $n) {
+        $c = $Text[$i]
+        if ($c -eq '"') {
+            $start = $i + 1
+            $i++
+            while ($i -lt $n -and $Text[$i] -ne '"') { if ($Text[$i] -eq '\') { $i++ }; $i++ }
+            $token = if ($i -le $n) { $Text.Substring($start, [Math]::Min($i, $n) - $start) } else { '' }
+            $i++
+            if ($depth -eq 1) {
+                if ($token.Contains('\')) { try { $token = [regex]::Unescape($token) } catch { $token = '' } }
+                if ($token -ieq $Name) {
+                    $j = $i
+                    while ($j -lt $n -and [char]::IsWhiteSpace($Text[$j])) { $j++ }
+                    if ($j -lt $n -and $Text[$j] -eq ':') {
+                        $j++
+                        while ($j -lt $n -and [char]::IsWhiteSpace($Text[$j])) { $j++ }
+                        if ($j -lt $n -and $Text[$j] -eq '{') {
+                            $open = $j
+                            $level = 0
+                            while ($j -lt $n) {
+                                $d = $Text[$j]
+                                if ($d -eq '"') { $j++; while ($j -lt $n -and $Text[$j] -ne '"') { if ($Text[$j] -eq '\') { $j++ }; $j++ } }
+                                elseif ($d -eq '{') { $level++ }
+                                elseif ($d -eq '}') { $level--; if ($level -eq 0) { $found.Add([pscustomobject]@{ Start = $open; Length = $j - $open + 1 }); break } }
+                                $j++
+                            }
+                        }
+                    }
+                }
+            }
+            continue
+        }
+        if ($c -eq '{' -or $c -eq '[') { $depth++ }
+        elseif ($c -eq '}' -or $c -eq ']') { $depth-- }
+        $i++
+    }
+    return $found.ToArray()
+}
+
+function Resolve-AppSiteSpelling {
+    <#
+    .SYNOPSIS
+        The text of a site file in which the two spellings of the distribution point group name cannot meet.
+    .DESCRIPTION
+        This app writes DPGroupName and App Packager Desktop writes DpGroupName in ContentDistribution. A file whose
+        ContentDistribution holds both is refused by ConvertFrom-Json in Windows PowerShell 5.1 (two names that differ only in
+        case), so the whole file would read as missing. When both are there, the spelling of Desktop wins, as it does in Desktop:
+        the name of this app moves to DPGroupNameFromPowerShell, which nothing reads. Only the text of the ContentDistribution
+        object is looked at: Desktop writes DpGroupName inside DistributionOverrides too, and that is another setting. When only one
+        spelling is present, the text stays as it is: a property name is read without regard to case. A text that lacks one of the
+        two spellings is returned at once, without a scan.
+    #>
+    param([AllowNull()][string]$Text)
+    if ([string]::IsNullOrEmpty($Text)) { return $Text }
+    if ($Text.IndexOf('DPGroupName', [StringComparison]::Ordinal) -lt 0 -or $Text.IndexOf('DpGroupName', [StringComparison]::Ordinal) -lt 0) { return $Text }
+    $spans = @(Get-AppSiteJsonObjectSpan -Text $Text -Name 'ContentDistribution')
+    # From the last object to the first, so that a rename does not move the start of an earlier one.
+    for ($k = $spans.Count - 1; $k -ge 0; $k--) {
+        $span = $spans[$k]
+        $inner = $Text.Substring($span.Start, $span.Length)
+        if ($inner -cmatch '"DpGroupName"\s*:' -and $inner -cmatch '"DPGroupName"\s*:') {
+            $inner = [regex]::Replace($inner, '"DPGroupName"(\s*:)', '"DPGroupNameFromPowerShell"$1')
+            $Text = $Text.Substring(0, $span.Start) + $inner + $Text.Substring($span.Start + $span.Length)
+        }
+    }
+    return $Text
+}
+
 function Read-AppSiteJson {
     # The parsed object, or $null when the file is missing, empty or not JSON.
     param([Parameter(Mandatory)][string]$Path)
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
     try {
-        $text = [IO.File]::ReadAllText($Path)
+        $text = Resolve-AppSiteSpelling -Text ([IO.File]::ReadAllText($Path))
         if ([string]::IsNullOrWhiteSpace($text)) { return $null }
         # PowerShell 7 turns an ISO text into a date; the contract keeps the text.
         $splat = @{}
@@ -8058,6 +8140,30 @@ function ConvertTo-AppSiteCopy {
     return (ConvertTo-Json -InputObject $Value -Depth 12 | ConvertFrom-Json)
 }
 
+function ConvertTo-AppSiteDistributionOverride {
+    <#
+    .SYNOPSIS
+        The DistributionOverrides value of a site file: the container Apps of this app when it holds an entry, and every
+        other name of the stored value.
+    .DESCRIPTION
+        App Packager Desktop reads each name of DistributionOverrides as an application, so an empty Apps would show as one.
+        This app keeps its entries in Apps and leaves the container out while it is empty. The names that Desktop wrote
+        ($Stored) stay as they are, except a name that is Apps in any case: a property name is read without regard to case,
+        so that name belongs to the container of this app and cannot hold a second entry. Returns $null when nothing is left.
+    #>
+    param($Value, $Stored)
+    $result = [ordered]@{}
+    if ($Stored -is [pscustomobject]) {
+        foreach ($p in $Stored.PSObject.Properties) { if ($p.Name -ine 'Apps') { $result[$p.Name] = $p.Value } }
+    }
+    if ($Value -is [pscustomobject] -and $Value.PSObject.Properties['Apps']) {
+        $apps = $Value.PSObject.Properties['Apps'].Value
+        if ($apps -is [pscustomobject] -and @($apps.PSObject.Properties).Count -gt 0) { $result['Apps'] = $apps }
+    }
+    if ($result.Count -eq 0) { return $null }
+    return [pscustomobject]$result
+}
+
 function Get-AppSiteSettings {
     <#
     .SYNOPSIS
@@ -8084,6 +8190,10 @@ function Save-AppSiteSettings {
         if (-not $Prefs.PSObject.Properties[$key]) { continue }
         $value = ConvertTo-AppSiteCopy -Value $Prefs.$key
         Remove-AppSiteSecret -Node $value
+        if ($key -eq 'DistributionOverrides') {
+            $value = ConvertTo-AppSiteDistributionOverride -Value $value -Stored $settings[$key]
+            if ($null -eq $value) { $settings.Remove($key); continue }
+        }
         $settings[$key] = $value
     }
     $parsed = ConvertFrom-SuiteSiteFolderName -Name $site
@@ -8240,6 +8350,10 @@ function Add-AppSiteMissingSettings {
         if ($settings.Contains($key) -or -not $Source.PSObject.Properties[$key]) { continue }
         $value = ConvertTo-AppSiteCopy -Value $Source.$key
         Remove-AppSiteSecret -Node $value
+        if ($key -eq 'DistributionOverrides') {
+            $value = ConvertTo-AppSiteDistributionOverride -Value $value -Stored $value
+            if ($null -eq $value) { continue }
+        }
         $settings[$key] = $value
         $added++
     }
@@ -8304,7 +8418,7 @@ $script:AppSiteFileBackupInfix = '.before-import-'
 $script:AppSiteFileMaxBackups = 5
 # The item ids are the ids of the scope manifest (docs\reference\site-data-contract.md); the keys are the names in settings.json.
 $script:AppSiteFileItems = @(
-    [pscustomobject]@{ Id = 'apd.content-distribution'; Label = 'Content distribution (DP group, test collection)'; Keys = @('ContentDistribution'); Environment = $false }
+    [pscustomobject]@{ Id = 'apd.content-distribution'; Label = 'Content distribution (distribution point group, test collection)'; Keys = @('ContentDistribution'); Environment = $false }
     [pscustomobject]@{ Id = 'apd.distribution-overrides'; Label = 'Distribution overrides for single applications'; Keys = @('DistributionOverrides'); Environment = $false }
     [pscustomobject]@{ Id = 'apd.destinations'; Label = 'One Click destination flags'; Keys = @('OneClick.Destinations', 'OneClick.DefaultDestinations'); Environment = $false }
     [pscustomobject]@{ Id = 'apd.hygiene-options'; Label = 'Site Hygiene options'; Keys = @('SiteHygiene', 'SiteHygieneLive'); Environment = $false }
@@ -8500,6 +8614,8 @@ function Export-AppSiteFile {
             if ($key.Split('.')[-1] -match $script:AppSiteSecretName) { continue }
             $value = ConvertTo-AppSiteCopy -Value (Get-AppSiteFileValue -Object $source -Path $key)
             Remove-AppSiteFileSecret -Node $value
+            # An empty container Apps is no setting: Desktop would read it as an application.
+            if ($key -eq 'DistributionOverrides') { $value = ConvertTo-AppSiteDistributionOverride -Value $value -Stored $value }
             if (Test-AppSiteFileEmpty -Value $value) { continue }
             Set-AppSiteFileValue -Object $settings -Path $key -Value $value
             $any = $true
