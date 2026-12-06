@@ -4369,10 +4369,12 @@ function Get-SupersedenceMsiProductVersion {
 
 function ConvertTo-SupersedenceVersionText {
     # A version string that [version] can parse, or the input unchanged when it is not one. A build or pre-release
-    # suffix after + or -, a trailing channel word, and a fifth number are dropped; a bare number reads as N.0.
+    # suffix after + or -, a spaced pre-release word (2.5 beta, 2.5 RC1) with what follows it, a trailing channel word,
+    # the space before it, and a fifth number are dropped; a bare number reads as N.0.
     param([AllowNull()][string]$Value)
     $text = [regex]::Replace(([string]$Value).Trim(), '[+-].*$', '')
-    $text = [regex]::Replace($text, '[A-Za-z]+$', '')
+    $text = [regex]::Replace($text, '(?i)\s+(alpha|beta|preview|rc)(?![A-Za-z]).*$', '')
+    $text = [regex]::Replace($text, '[A-Za-z]+$', '').TrimEnd()
     $text = [regex]::Replace($text, '^((\d+\.){3}\d+)\..*$', '$1')
     return [regex]::Replace($text, '^(\d+)$', '$1.0')
 }
@@ -4398,9 +4400,10 @@ function Compare-SupersedenceVersion {
         if ($partsA[$i] -lt $partsB[$i]) { return -1 }
         if ($partsA[$i] -gt $partsB[$i]) { return 1 }
     }
-    # The same numbers: a pre-release (1.2.3-beta) is older than the release (1.2.3).
-    $preA = ([string]$A).Trim() -match '-(?!(x64|x86|amd64|arm64)(?![A-Za-z]))[A-Za-z]'
-    $preB = ([string]$B).Trim() -match '-(?!(x64|x86|amd64|arm64)(?![A-Za-z]))[A-Za-z]'
+    # The same numbers: a pre-release (1.2.3-beta, or alpha, beta, preview or rc after a space) is older than the release (1.2.3).
+    $preRelease = '-(?!(x64|x86|amd64|arm64)(?![A-Za-z]))[A-Za-z]|\s(alpha|beta|preview|rc)(?![A-Za-z])'
+    $preA = ([string]$A).Trim() -match $preRelease
+    $preB = ([string]$B).Trim() -match $preRelease
     if ($preA -and -not $preB) { return -1 }
     if ($preB -and -not $preA) { return 1 }
     return 0

@@ -114,6 +114,32 @@ Describe 'The version compare' {
     ) {
         ConvertTo-SupersedenceVersionText $Text | Should -Be $Expected
     }
+    It 'reads the spaced channel text <Text> as <Expected>' -ForEach @(
+        @{ Text = '2.5 Preview'; Expected = '2.5' }, @{ Text = '2.5 beta'; Expected = '2.5' }, @{ Text = '2.5  BETA  '; Expected = '2.5' }
+        @{ Text = '2.5 beta 2'; Expected = '2.5' }, @{ Text = '2.5 RC1'; Expected = '2.5' }, @{ Text = '2.5 rc.2'; Expected = '2.5' }
+        @{ Text = '2.5 alpha'; Expected = '2.5' }, @{ Text = '3.1.0 esr'; Expected = '3.1.0' }, @{ Text = ' 2.5 '; Expected = '2.5' }
+    ) {
+        ConvertTo-SupersedenceVersionText $Text | Should -Be $Expected
+        ConvertTo-SupersedenceVersion $Text | Should -Not -BeNullOrEmpty
+    }
+    It 'ranks the spaced pre-release <Text> below its release' -ForEach @(
+        @{ Text = '2.5 beta' }, @{ Text = '2.5 Preview' }, @{ Text = '2.5 RC1' }, @{ Text = '2.5 alpha 3' }, @{ Text = '2.5  beta' }
+    ) {
+        Compare-SupersedenceVersion -A $Text -B '2.5' | Should -Be -1
+        Compare-SupersedenceVersion -A '2.5' -B $Text | Should -Be 1
+        Compare-SupersedenceVersion -A $Text -B $Text | Should -Be 0
+    }
+    It 'does not read a spaced word that is no pre-release as one' {
+        Compare-SupersedenceVersion -A '2.5 esr' -B '2.5' | Should -Be 0
+    }
+    It 'supersedes the old application whose version is 2.5 Preview, and takes 2.5 beta as the packaged version' {
+        $old = Select-SupersedenceOldApplication -Applications @(New-TestApp '1' 'Vendor App Preview' '2.5 Preview') -NewTitle 'Vendor App 2.6' -NewVersion '2.6'
+        $old.Old.CiId | Should -Be '1'
+        $beta = Select-SupersedenceOldApplication -Applications @(New-TestApp '1' 'Vendor App 2.4' '2.4') -NewTitle 'Vendor App 2.5 beta' -NewVersion '2.5 beta'
+        $beta.Old.CiId | Should -Be '1'
+        $same = Select-SupersedenceOldApplication -Applications @(New-TestApp '1' 'Vendor App 2.5 beta' '2.5 beta') -NewTitle 'Vendor App 2.5' -NewVersion '2.5'
+        $same.Old.CiId | Should -Be '1'
+    }
     It 'compares over all four parts' {
         Compare-SupersedenceVersion '1.0.0' '1.0.0.1' | Should -Be -1
         Compare-SupersedenceVersion '2.0' '1.9.9.9' | Should -Be 1
