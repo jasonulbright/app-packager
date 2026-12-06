@@ -7821,12 +7821,31 @@ function Get-AppSiteFolder {
     return (Get-SuiteSiteFolder -SiteCode $site)
 }
 
+function Resolve-AppSiteSpelling {
+    <#
+    .SYNOPSIS
+        The text of a site file in which the two spellings of the DP group name cannot meet.
+    .DESCRIPTION
+        This app writes DPGroupName and App Packager Desktop writes DpGroupName. A file that holds both is refused by
+        ConvertFrom-Json in Windows PowerShell 5.1 (two names that differ only in case), so the whole file would read as missing.
+        When the two differ, the spelling of Desktop wins, as it does in Desktop: the name of this app moves to
+        DPGroupNameFromPowerShell, which nothing reads. When only one spelling is present, the text stays as it is: a property
+        name is read without regard to case, so DPGroupName finds a DpGroupName.
+    #>
+    param([AllowNull()][string]$Text)
+    if ([string]::IsNullOrEmpty($Text)) { return $Text }
+    if ($Text -cmatch '"DpGroupName"\s*:' -and $Text -cmatch '"DPGroupName"\s*:') {
+        return [regex]::Replace($Text, '"DPGroupName"(\s*:)', '"DPGroupNameFromPowerShell"$1')
+    }
+    return $Text
+}
+
 function Read-AppSiteJson {
     # The parsed object, or $null when the file is missing, empty or not JSON.
     param([Parameter(Mandatory)][string]$Path)
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
     try {
-        $text = [IO.File]::ReadAllText($Path)
+        $text = Resolve-AppSiteSpelling -Text ([IO.File]::ReadAllText($Path))
         if ([string]::IsNullOrWhiteSpace($text)) { return $null }
         # PowerShell 7 turns an ISO text into a date; the contract keeps the text.
         $splat = @{}

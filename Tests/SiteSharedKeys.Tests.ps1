@@ -14,6 +14,16 @@ BeforeAll {
     Import-Module (Join-Path $script:RepoRoot 'Lib\SuiteCommon\SuiteCommon.psd1') -Force -DisableNameChecking -Global
     Import-Module (Join-Path $script:RepoRoot 'Packagers\AppPackagerCommon.psd1') -Force -DisableNameChecking -Global
 
+    $tokens = $null; $errors = $null
+    $script:Ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:RepoRoot 'start-apppackager.ps1'), [ref]$tokens, [ref]$errors)
+    if ($errors) { throw ($errors.Message -join '; ') }
+    foreach ($name in 'Read-Preferences', 'Get-DeploymentTargetNames', 'Get-KnownDeploymentTarget', 'Resolve-FirstRunCompleted') {
+        $fn = $script:Ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }.GetNewClosure(), $false)
+        if (-not $fn) { throw "start-apppackager.ps1 no longer defines $name." }
+        . ([scriptblock]::Create($fn.Extent.Text))
+    }
+    function Get-PreferencesPath { $script:PrefsFile }
+
     function script:New-Fixture {
         $root = Join-Path ([System.IO.Path]::GetTempPath()) ('sitekeys-' + [guid]::NewGuid().ToString('N'))
         $fx = [pscustomobject]@{ Root = $root; Data = (Join-Path $root 'data'); Out = (Join-Path $root 'out') }
@@ -23,6 +33,8 @@ BeforeAll {
         $env:APP_PACKAGER_DATA_ROOT = $fx.Data
         $env:APP_PACKAGER_SITE = 'AB1'
         $env:SUITE_CM_SITECODE = $null
+        $script:PrefsFile = Join-Path $root 'AppPackager.preferences.json'
+        [IO.File]::WriteAllText($script:PrefsFile, '{ "SiteCode": "AB1", "CompanyName": "Example Corp" }', (New-Object Text.UTF8Encoding($false)))
         $fx
     }
     function script:Remove-Fixture {
@@ -129,5 +141,61 @@ Describe 'DistributionOverrides in the site settings file' {
         finally { $zip.Dispose() }
         $json | Should -Not -Match 'DistributionOverrides'
         $json | Should -Match 'Site DPG'
+    }
+}
+
+Describe 'The two spellings of the DP group name in the site settings file' {
+    BeforeEach { $script:Fx = New-Fixture }
+    AfterEach { Remove-Fixture -Fixture $script:Fx }
+
+    It 'reads the spelling of Desktop (DpGroupName) when it is the only one' {
+        Write-SiteSettingsText '{ "SiteCode": "AB1", "ContentDistribution": { "AutoDistribute": true, "DpGroupName": "Desktop DPG", "TestCollectionName": "Desktop test" } }'
+        $prefs = Read-Preferences
+        $prefs.ContentDistribution.DPGroupName | Should -Be 'Desktop DPG'
+        $prefs.ContentDistribution.TestCollectionName | Should -Be 'Desktop test'
+        $prefs.ContentDistribution.AutoDistribute | Should -BeTrue
+    }
+
+    It 'reads the spelling of this app (DPGroupName) when it is the only one' {
+        Write-SiteSettingsText '{ "SiteCode": "AB1", "ContentDistribution": { "AutoDistribute": true, "DPGroupName": "PowerShell DPG" } }'
+        (Read-Preferences).ContentDistribution.DPGroupName | Should -Be 'PowerShell DPG'
+    }
+
+    It 'reads the file when both spellings are present with different values, and the spelling of Desktop wins (<Order>)' -ForEach @(
+        @{ Order = 'this app first'; Text = '{ "SiteCode": "AB1", "ProviderMachineName": "cm01.example.com", "ContentDistribution": { "AutoDistribute": true, "DPGroupName": "PowerShell DPG", "DpGroupName": "Desktop DPG" } }' }
+        @{ Order = 'Desktop first'; Text = '{ "SiteCode": "AB1", "ProviderMachineName": "cm01.example.com", "ContentDistribution": { "AutoDistribute": true, "DpGroupName": "Desktop DPG", "DPGroupName": "PowerShell DPG" } }' }
+    ) {
+        Write-SiteSettingsText $Text
+        $prefs = Read-Preferences
+        $prefs.ProviderMachineName | Should -Be 'cm01.example.com'
+        $prefs.ContentDistribution.DPGroupName | Should -Be 'Desktop DPG'
+        $prefs.ContentDistribution.AutoDistribute | Should -BeTrue
+        (Get-AppSiteSettings -SiteName 'AB1').ContentDistribution.DPGroupName | Should -Be 'Desktop DPG'
+    }
+
+    It 'reads the file when both spellings are present with the same value' {
+        Write-SiteSettingsText '{ "SiteCode": "AB1", "ContentDistribution": { "DPGroupName": "Same DPG", "DpGroupName": "Same DPG" } }'
+        (Read-Preferences).ContentDistribution.DPGroupName | Should -Be 'Same DPG'
+    }
+
+    It 'reads the empty value of Desktop over a value of this app, as Desktop does' {
+        Write-SiteSettingsText '{ "SiteCode": "AB1", "ContentDistribution": { "DPGroupName": "PowerShell DPG", "DpGroupName": "" } }'
+        (Read-Preferences).ContentDistribution.DPGroupName | Should -BeNullOrEmpty
+    }
+
+    It 'does not change the text of a file that holds one spelling' {
+        InModuleScope AppPackagerCommon {
+            $one = '{ "ContentDistribution": { "DPGroupName": "A" } }'
+            Resolve-AppSiteSpelling -Text $one | Should -BeExactly $one
+            Resolve-AppSiteSpelling -Text '' | Should -BeNullOrEmpty
+            Resolve-AppSiteSpelling -Text $null | Should -BeNullOrEmpty
+        }
+    }
+
+    It 'keeps a value that names the word and is no property name' {
+        Write-SiteSettingsText '{ "SiteCode": "AB1", "CompanyName": "see DPGroupName: here", "ContentDistribution": { "DpGroupName": "Desktop DPG" } }'
+        $prefs = Read-Preferences
+        $prefs.CompanyName | Should -Be 'Example Corp'
+        $prefs.ContentDistribution.DPGroupName | Should -Be 'Desktop DPG'
     }
 }
