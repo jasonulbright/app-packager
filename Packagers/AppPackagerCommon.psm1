@@ -7877,6 +7877,29 @@ function ConvertTo-AppSiteCopy {
     return (ConvertTo-Json -InputObject $Value -Depth 12 | ConvertFrom-Json)
 }
 
+function ConvertTo-AppSiteDistributionOverride {
+    <#
+    .SYNOPSIS
+        The DistributionOverrides value of a site file: the container Apps of this app when it holds an entry, and every
+        other name of the stored value.
+    .DESCRIPTION
+        App Packager Desktop reads each name of DistributionOverrides as an application, so an empty Apps would show as one.
+        This app keeps its entries in Apps and leaves the container out while it is empty. The names that Desktop wrote
+        ($Stored) stay as they are. Returns $null when nothing is left.
+    #>
+    param($Value, $Stored)
+    $result = [ordered]@{}
+    if ($Stored -is [pscustomobject]) {
+        foreach ($p in $Stored.PSObject.Properties) { if ($p.Name -cne 'Apps') { $result[$p.Name] = $p.Value } }
+    }
+    if ($Value -is [pscustomobject] -and $Value.PSObject.Properties['Apps']) {
+        $apps = $Value.PSObject.Properties['Apps'].Value
+        if ($apps -is [pscustomobject] -and @($apps.PSObject.Properties).Count -gt 0) { $result['Apps'] = $apps }
+    }
+    if ($result.Count -eq 0) { return $null }
+    return [pscustomobject]$result
+}
+
 function Get-AppSiteSettings {
     <#
     .SYNOPSIS
@@ -7903,6 +7926,10 @@ function Save-AppSiteSettings {
         if (-not $Prefs.PSObject.Properties[$key]) { continue }
         $value = ConvertTo-AppSiteCopy -Value $Prefs.$key
         Remove-AppSiteSecret -Node $value
+        if ($key -eq 'DistributionOverrides') {
+            $value = ConvertTo-AppSiteDistributionOverride -Value $value -Stored $settings[$key]
+            if ($null -eq $value) { $settings.Remove($key); continue }
+        }
         $settings[$key] = $value
     }
     $parsed = ConvertFrom-SuiteSiteFolderName -Name $site
@@ -8059,6 +8086,10 @@ function Add-AppSiteMissingSettings {
         if ($settings.Contains($key) -or -not $Source.PSObject.Properties[$key]) { continue }
         $value = ConvertTo-AppSiteCopy -Value $Source.$key
         Remove-AppSiteSecret -Node $value
+        if ($key -eq 'DistributionOverrides') {
+            $value = ConvertTo-AppSiteDistributionOverride -Value $value -Stored $null
+            if ($null -eq $value) { continue }
+        }
         $settings[$key] = $value
         $added++
     }
@@ -8319,6 +8350,8 @@ function Export-AppSiteFile {
             if ($key.Split('.')[-1] -match $script:AppSiteSecretName) { continue }
             $value = ConvertTo-AppSiteCopy -Value (Get-AppSiteFileValue -Object $source -Path $key)
             Remove-AppSiteFileSecret -Node $value
+            # An empty container Apps is no setting: Desktop would read it as an application.
+            if ($key -eq 'DistributionOverrides') { $value = ConvertTo-AppSiteDistributionOverride -Value $value -Stored $null }
             if (Test-AppSiteFileEmpty -Value $value) { continue }
             Set-AppSiteFileValue -Object $settings -Path $key -Value $value
             $any = $true
