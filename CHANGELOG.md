@@ -19,7 +19,7 @@
 - Add the x86 Windows App Runtime to the AxCrypt content.
 - Provision App Installer x86 dependency packages with the x64 ones on x64 Windows.
 - State that Windows can keep the App Installer user copies at uninstall.
-- Read a version with a spaced pre-release word, such as 2.5 beta.
+- Accept a version with a spaced pre-release word, such as 2.5 beta.
 - Rank a pre-release below its release when you pick the application to supersede.
 - Rank a version with a bit width as a release, not a pre-release.
 - Read pre-release words in capital letters under the Turkish language setting.
