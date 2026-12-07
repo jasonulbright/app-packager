@@ -138,7 +138,7 @@ function Get-LatestGeoGebraRelease {
     Write-Log "GeoGebra installer index     : $InstallerIndexUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $InstallerIndexUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $InstallerIndexUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the GeoGebra installer index." }
 
         $rx = [regex]'GeoGebra-Windows-Installer-(?<raw>\d+-\d+-\d+-\d+)\.msi'
@@ -148,7 +148,7 @@ function Get-LatestGeoGebraRelease {
             throw "Could not locate any GeoGebra Windows MSI builds in the installer index."
         }
 
-        $marker = (curl.exe -L --fail --silent --show-error $VersionMarkerUrl) -join ''
+        $marker = (Invoke-QueryCurl -L --fail --silent --show-error $VersionMarkerUrl) -join ''
         $marker = $marker.Trim()
         if ($LASTEXITCODE -ne 0) { $marker = '' }
 
@@ -385,6 +385,7 @@ function Invoke-PackageGeoGebra {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestGeoGebraRelease -Quiet

@@ -199,7 +199,7 @@ function Get-LatestUltraVncRelease {
     Write-Log "UltraVNC download index      : $DownloadIndexUrl" -Quiet:$Quiet
 
     try {
-        $indexHtml = (curl.exe -L --fail --silent --show-error $DownloadIndexUrl) -join "`n"
+        $indexHtml = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadIndexUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch UltraVNC download index: $DownloadIndexUrl" }
 
         $indexRx = [regex]'href\s*=\s*"(?<href>/downloads/ultravnc/\d+-ultravnc-(?<a>\d+)-(?<b>\d+)-(?<c>\d+)-(?<d>\d+)\.html)"'
@@ -221,7 +221,7 @@ function Get-LatestUltraVncRelease {
         $detailUrl = $SiteRoot + $best.Href
         Write-Log "Release detail page          : $detailUrl" -Quiet:$Quiet
 
-        $detailHtml = (curl.exe -L --fail --silent --show-error (ConvertTo-SafeCurlUrl $detailUrl)) -join "`n"
+        $detailHtml = (Invoke-QueryCurl -L --fail --silent --show-error (ConvertTo-SafeCurlUrl $detailUrl)) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch UltraVNC release detail page: $detailUrl" }
 
         $setupPath = Get-UltraVncSetupPath -Html $detailHtml -Compact $compact
@@ -231,7 +231,7 @@ function Get-LatestUltraVncRelease {
 
         $sendUrl = "$SiteRoot/component/jdownloads/send/$setupPath"
 
-        $stub = (curl.exe -L --fail --silent --show-error (ConvertTo-SafeCurlUrl $sendUrl)) -join "`n"
+        $stub = (Invoke-QueryCurl -L --fail --silent --show-error (ConvertTo-SafeCurlUrl $sendUrl)) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch UltraVNC download handler: $sendUrl" }
 
         $urlMatch = [regex]::Match($stub, "location\.href\s*=\s*'(?<url>https?://[^']+\.exe)'")
@@ -417,6 +417,7 @@ function Invoke-PackageUltraVnc {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestUltraVncRelease -Quiet

@@ -119,7 +119,7 @@ function Get-LatestRStudioRelease {
     Write-Log "GitHub tags URL              : $GitHubTagsUrl" -Quiet:$Quiet
 
     try {
-        $json = (curl.exe -L --fail --silent --show-error -A "PowerShell" @(Get-GitHubApiCurlArgs) $GitHubTagsUrl) -join ''
+        $json = (Invoke-QueryCurl -L --fail --silent --show-error -A "PowerShell" @(Get-GitHubApiCurlArgs) $GitHubTagsUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch RStudio tags: $GitHubTagsUrl" }
 
         $tags = ConvertFrom-Json $json
@@ -327,6 +327,7 @@ function Invoke-PackageRStudio {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $rel = Get-LatestRStudioRelease -Quiet

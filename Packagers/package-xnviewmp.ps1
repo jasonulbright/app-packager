@@ -147,7 +147,7 @@ function Get-LatestXnViewMPRelease {
     Write-Log "Download index URL           : $DownloadIndexUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $DownloadIndexUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadIndexUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the XnView MP download index." }
 
         $rx = [regex]'href\s*=\s*"(?<file>XnView_MP-(?<ver>\d+(?:\.\d+)+)-win-x64\.exe)"'
@@ -354,6 +354,7 @@ function Invoke-PackageXnViewMP {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestXnViewMPRelease -Quiet

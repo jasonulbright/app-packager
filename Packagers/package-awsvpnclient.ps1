@@ -146,7 +146,7 @@ function Get-LatestAwsVpnClientVersion {
     Write-Log "MSI download URL             : $MsiDownloadUrl" -Quiet:$Quiet
 
     try {
-        $headers = (curl.exe -L --fail --silent --show-error --head $MsiDownloadUrl) -join "`n"
+        $headers = (Invoke-QueryCurl -L --fail --silent --show-error --head $MsiDownloadUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to query installer headers: $MsiDownloadUrl" }
 
         $m = [regex]::Match($headers, '(?im)^\s*x-amz-meta-version\s*:\s*(?<ver>[0-9][0-9.]*)\s*$')
@@ -326,6 +326,7 @@ function Invoke-PackageAwsVpnClient {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestAwsVpnClientVersion -Quiet

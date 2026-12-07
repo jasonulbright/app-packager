@@ -142,7 +142,7 @@ function Get-LatestKritaRelease {
     Write-Log "Krita release archive        : $ReleaseRootUrl" -Quiet:$Quiet
 
     try {
-        $rootHtml = (curl.exe -L --fail --silent --show-error $ReleaseRootUrl) -join "`n"
+        $rootHtml = (Invoke-QueryCurl -L --fail --silent --show-error $ReleaseRootUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the Krita release index: $ReleaseRootUrl" }
 
         $dirRx = [regex]'href\s*=\s*"(?<ver>\d+(?:\.\d+)+)/"'
@@ -157,7 +157,7 @@ function Get-LatestKritaRelease {
         $ordered = @($versions) | Sort-Object { [version]$_ } -Descending
         foreach ($v in $ordered) {
             $releaseUrl = "$ReleaseRootUrl$v/"
-            $html = (curl.exe -L --fail --silent --show-error (ConvertTo-SafeCurlUrl $releaseUrl)) -join "`n"
+            $html = (Invoke-QueryCurl -L --fail --silent --show-error (ConvertTo-SafeCurlUrl $releaseUrl)) -join "`n"
             if ($LASTEXITCODE -ne 0) { continue }
 
             $fileName = "krita-x64-$v-setup.exe"
@@ -339,6 +339,7 @@ function Invoke-PackageKrita {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestKritaRelease -Quiet

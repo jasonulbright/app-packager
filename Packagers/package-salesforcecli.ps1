@@ -138,7 +138,7 @@ function Get-LatestSalesforceCliVersion {
     Write-Log "Build manifest URL           : $BuildManifestUrl" -Quiet:$Quiet
 
     try {
-        $json = (curl.exe -L --fail --silent --show-error $BuildManifestUrl) -join ''
+        $json = (Invoke-QueryCurl -L --fail --silent --show-error $BuildManifestUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the stable-channel build manifest." }
 
         $manifest = ConvertFrom-Json $json
@@ -327,6 +327,7 @@ function Invoke-PackageSalesforceCli {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $version = Get-LatestSalesforceCliVersion -Quiet

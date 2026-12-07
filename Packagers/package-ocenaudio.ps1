@@ -125,7 +125,7 @@ function Get-LatestOcenaudioVersion {
     Write-Log "ocenaudio file info page     : $FileInfoUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $FileInfoUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $FileInfoUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch ocenaudio file info page: $FileInfoUrl" }
 
         $rx = [regex]'Version:</strong>\s*Version\s*(?<ver>\d+(?:\.\d+){1,3})'
@@ -316,6 +316,7 @@ function Invoke-PackageOcenaudio {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $version = Get-LatestOcenaudioVersion -Quiet

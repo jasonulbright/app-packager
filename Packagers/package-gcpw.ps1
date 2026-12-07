@@ -7,6 +7,7 @@ CPE: cpe:2.3:a:google:credential_provider_for_windows:*:*:*:*:*:*:*:*
 ReleaseNotesUrl: https://support.google.com/a/answer/9250996
 DownloadPageUrl: https://tools.google.com/dlpage/gcpw/
 IconSource: Installer
+VersionQueryTimeoutSeconds: 120
 UpdateCadenceDays: 30
 WsusSupport: Yes
 ArpName: Google Credential Provider for Windows
@@ -291,6 +292,7 @@ function Invoke-PackageGcpw {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         Initialize-Folder -Path $BaseDownloadRoot

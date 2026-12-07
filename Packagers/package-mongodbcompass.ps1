@@ -141,7 +141,7 @@ function Get-LatestCompassVersion {
     Write-Log "Compass latest feed URL      : $LatestFeedUrl" -Quiet:$Quiet
 
     try {
-        $headers = (curl.exe --fail --silent --show-error --head $LatestFeedUrl) -join "`n"
+        $headers = (Invoke-QueryCurl --fail --silent --show-error --head $LatestFeedUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to query the Compass latest endpoint: $LatestFeedUrl" }
 
         $m = [regex]::Match($headers, 'mongodb-compass-(?<ver>\d+(?:\.\d+)+)-win32-x64\.')
@@ -341,6 +341,7 @@ function Invoke-PackageCompass {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestCompassVersion -Quiet

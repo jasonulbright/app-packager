@@ -8,6 +8,7 @@ ReleaseNotesUrl: https://learn.microsoft.com/en-us/officeupdates/update-history-
 DownloadPageUrl: https://www.microsoft.com/en-us/microsoft-365
 SecurityAdvisoryUrl: https://msrc.microsoft.com/update-guide
 IconSource: External
+VersionQueryTimeoutSeconds: 120
 SupportsVariants: Network
 WsusSupport: No (InstallerTypeUnsupported)
 ArpName: none
@@ -474,6 +475,7 @@ function Invoke-PackageM365Project {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         Initialize-Folder -Path $BaseDownloadRoot

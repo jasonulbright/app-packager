@@ -132,7 +132,7 @@ function Get-LatestPdfgearRelease {
     Write-Log "PDFgear download page        : $DownloadPageUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch PDFgear download page: $DownloadPageUrl" }
 
         $rx = [regex]'(?<url>https://downloadfiles\.pdfgear\.com/releases/windows/pdfgear_setup_v(?<ver>\d+(?:\.\d+)+)\.exe)'
@@ -326,6 +326,7 @@ function Invoke-PackagePdfgear {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestPdfgearRelease -Quiet

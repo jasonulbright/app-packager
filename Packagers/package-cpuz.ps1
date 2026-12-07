@@ -140,7 +140,7 @@ function Resolve-CpuZInstallerUrl {
     $interstitial = "$DownloadBase/$FileName"
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error (ConvertTo-SafeCurlUrl $interstitial)) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error (ConvertTo-SafeCurlUrl $interstitial)) -join "`n"
         if ($LASTEXITCODE -eq 0) {
             $m = [regex]::Match($html, 'href\s*=\s*"(?<url>https?://[^"]*?' + [regex]::Escape($FileName) + ')"')
             if ($m.Success -and $m.Groups['url'].Value -ne $interstitial) {
@@ -169,7 +169,7 @@ function Get-LatestCpuZVersion {
     Write-Log "Download page URL            : $DownloadPageUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch CPU-Z download page: $DownloadPageUrl" }
 
         $rx = [regex]'cpu-z_(?<ver>\d+\.\d+)-en\.exe'
@@ -379,6 +379,7 @@ function Invoke-PackageCpuZ {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestCpuZVersion -Quiet

@@ -1,6 +1,6 @@
 @{
     RootModule        = 'AppPackagerCommon.psm1'
-    ModuleVersion     = '0.0.31'
+    ModuleVersion     = '0.0.32'
     GUID              = 'f5cdd2d6-eb09-47bd-8493-16dfd5666455'
     Author            = 'AppPackager'
     Description       = 'Shared helpers for AppPackager packager scripts.'
@@ -11,6 +11,9 @@
 
         # Download
         'Invoke-DownloadWithRetry'
+        'Get-RemoteFileStamp'
+        'Enter-VersionQueryMode'
+        'Invoke-QueryCurl'
         'Invoke-DownloadFromAddresses'
         'ConvertTo-SafeCurlUrl'
         'Invoke-CachedDownload'
@@ -80,6 +83,12 @@
         'New-PostgreSqlSuperuserSecretBlock'
         'New-TargetSecretBlock'
         'New-MsixWrapperContent'
+        'Get-MsixRegionScript'
+        'Get-MsixManifestDocument'
+        'Get-MsixPublisherId'
+        'New-MsixDetectionScript'
+        'Get-MsixReplacementWarning'
+        'Remove-EarlierStageInstaller'
 
         # ConfigMgr
         'New-MECMApplicationFromManifest'

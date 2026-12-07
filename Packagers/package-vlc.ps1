@@ -115,7 +115,7 @@ function Get-LatestVLCVersion {
     Write-Log "Directory listing URL        : $DirectoryListingUrl" -Quiet:$Quiet
 
     try {
-        $html = (& curl.exe -L --fail --silent --show-error $DirectoryListingUrl) -join "`n"
+        $html = (& Invoke-QueryCurl -L --fail --silent --show-error $DirectoryListingUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch VLC directory listing." }
 
         # Match filenames like vlc-3.0.23-win64.msi
@@ -308,6 +308,7 @@ function Invoke-PackageVLC {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $ver = Get-LatestVLCVersion -Quiet

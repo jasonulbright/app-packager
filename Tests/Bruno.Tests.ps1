@@ -22,7 +22,7 @@ BeforeAll {
 
 Describe 'Bruno release lookup' {
     It 'picks the x64 MSI, strips the v from the tag and reads the digest' {
-        function curl.exe { $global:LASTEXITCODE = 0; $script:releaseJson }
+        function Invoke-QueryCurl { $global:LASTEXITCODE = 0; $script:releaseJson }
         $r = Get-LatestBrunoRelease -Quiet
         $r.Version | Should -Be '4.3.0'
         $r.FileName | Should -Be 'bruno_4.3.0_x64_win.msi'
@@ -31,17 +31,17 @@ Describe 'Bruno release lookup' {
     }
 
     It 'returns null when the release has no x64 MSI' {
-        function curl.exe { $global:LASTEXITCODE = 0; '{ "tag_name": "v4.3.0", "assets": [ { "name": "bruno_4.3.0_arm64_win.msi" } ] }' }
+        function Invoke-QueryCurl { $global:LASTEXITCODE = 0; '{ "tag_name": "v4.3.0", "assets": [ { "name": "bruno_4.3.0_arm64_win.msi" } ] }' }
         Get-LatestBrunoRelease -Quiet | Should -BeNullOrEmpty
     }
 
     It 'returns null for a tag that is not a version' {
-        function curl.exe { $global:LASTEXITCODE = 0; '{ "tag_name": "nightly", "assets": [ { "name": "bruno_4.3.0_x64_win.msi", "browser_download_url": "u" } ] }' }
+        function Invoke-QueryCurl { $global:LASTEXITCODE = 0; '{ "tag_name": "nightly", "assets": [ { "name": "bruno_4.3.0_x64_win.msi", "browser_download_url": "u" } ] }' }
         Get-LatestBrunoRelease -Quiet | Should -BeNullOrEmpty
     }
 
     It 'returns no digest when GitHub publishes none' {
-        function curl.exe { $global:LASTEXITCODE = 0; '{ "tag_name": "v4.3.0", "assets": [ { "name": "bruno_4.3.0_x64_win.msi", "browser_download_url": "u" } ] }' }
+        function Invoke-QueryCurl { $global:LASTEXITCODE = 0; '{ "tag_name": "v4.3.0", "assets": [ { "name": "bruno_4.3.0_x64_win.msi", "browser_download_url": "u" } ] }' }
         $r = Get-LatestBrunoRelease -Quiet
         $r.Version | Should -Be '4.3.0'
         $r.FileName | Should -Be 'bruno_4.3.0_x64_win.msi'

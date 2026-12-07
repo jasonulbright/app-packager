@@ -8,6 +8,7 @@ ReleaseNotesUrl: https://www.teamviewer.com/en-us/whats-new/
 DownloadPageUrl: https://www.teamviewer.com/en-us/download/windows/
 SecurityAdvisoryUrl: https://www.teamviewer.com/en/trust-center/security-bulletins/
 IconSource: Installer
+VersionQueryTimeoutSeconds: 120
 LocalSource: Required
 SupportsInstallerTypes: EXE, MSI
 WsusSupport: Yes
@@ -599,6 +600,7 @@ function Invoke-PackageTeamViewerHost {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestTeamViewerHostVersion -Quiet

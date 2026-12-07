@@ -7,6 +7,7 @@ CPE: cpe:2.3:a:dell:command_update:*:*:*:*:*:*:*:*
 ReleaseNotesUrl: https://www.dell.com/support/kbdoc/en-us/000177325/dell-command-update
 DownloadPageUrl: https://www.dell.com/support/kbdoc/en-us/000177325/dell-command-update
 IconSource: Installer
+VersionQueryTimeoutSeconds: 120
 UpdateCadenceDays: 120
 WsusSupport: Yes
 ArpName: Dell Command * Update*
@@ -377,6 +378,7 @@ function Invoke-PackageDellCommandUpdate {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestDellCommandUpdateRelease -Quiet

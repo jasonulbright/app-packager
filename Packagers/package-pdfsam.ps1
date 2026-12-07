@@ -127,7 +127,7 @@ function Get-LatestPdfsamRelease {
 
     try {
         # The API rejects requests without a user agent.
-        $json = (curl.exe -L --fail --silent --show-error -H "User-Agent: app-packager" @(Get-GitHubApiCurlArgs) $GitHubApiUrl) -join "`n"
+        $json = (Invoke-QueryCurl -L --fail --silent --show-error -H "User-Agent: app-packager" @(Get-GitHubApiCurlArgs) $GitHubApiUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to query GitHub releases API." }
 
         $release = Select-GitHubReleaseByAsset -Releases @(ConvertFrom-Json $json) -AssetFilter { $_.name -match '^pdfsam-basic-.*-windows-x64\.msi$' }
@@ -327,6 +327,7 @@ function Invoke-PackagePdfsam {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestPdfsamRelease -Quiet

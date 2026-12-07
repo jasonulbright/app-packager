@@ -8,6 +8,7 @@ ReleaseNotesUrl: https://anydesk.com/en/changelog/windows
 DownloadPageUrl: https://anydesk.com/en/downloads/windows
 SecurityAdvisoryUrl: https://www.anydesk.com/en/security
 IconSource: Installer
+VersionQueryTimeoutSeconds: 120
 UpdateCadenceDays: 60
 WsusSupport: Yes
 ArpName: AnyDesk
@@ -296,6 +297,7 @@ function Invoke-PackageAnyDesk {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $download = Get-AnyDeskDownload -Quiet

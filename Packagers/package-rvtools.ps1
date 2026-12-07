@@ -142,7 +142,7 @@ function Test-RVToolsVersionPublished {
     param([Parameter(Mandatory)][string]$Version)
 
     $url = [string]::Format($DownloadUrlFormat, $Version)
-    $code = (curl.exe -L --silent --show-error --head --output NUL --write-out '%{http_code}' $url) -join ''
+    $code = (Invoke-QueryCurl -L --silent --show-error --head --output NUL --write-out '%{http_code}' $url) -join ''
     return ($code.Trim() -eq '200')
 }
 
@@ -372,6 +372,7 @@ function Invoke-PackageRVTools {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestRVToolsRelease -Quiet

@@ -109,7 +109,7 @@ function Get-LatestEverythingVersion {
     Write-Log "Voidtools downloads page     : $DownloadsPageUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $DownloadsPageUrl) -join ''
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadsPageUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch voidtools downloads page." }
 
         # Parse version from MSI filename pattern: Everything-{version}.x64.msi
@@ -306,6 +306,7 @@ function Invoke-PackageEverything {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestEverythingVersion -Quiet

@@ -7,6 +7,7 @@ CPE: cpe:2.3:a:wibu:codemeter_runtime:*:*:*:*:*:*:*:*
 ReleaseNotesUrl: https://www.wibu.com/support/user/user-software.html
 DownloadPageUrl: https://www.wibu.com/us/support/user/downloads-user-software.html
 IconSource: Installer
+VersionQueryTimeoutSeconds: 600
 UpdateCadenceDays: 90
 WsusSupport: Yes
 ArpName: CodeMeter Runtime Kit*
@@ -140,7 +141,7 @@ function Get-LatestCodeMeterRuntime {
     Write-Log "Download listing URL         : $DownloadListUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error -A $BrowserAgent $DownloadListUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error -A $BrowserAgent $DownloadListUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the user software listing: $DownloadListUrl" }
 
         # Narrow to the Windows runtime block: the same page also lists Linux
@@ -177,7 +178,7 @@ function Get-LatestCodeMeterRuntime {
         $best = $candidates | Sort-Object SortKey -Descending | Select-Object -First 1
 
         $detailUrl = $FileDetailUrl -f $best.Id
-        $detail = (curl.exe -L --fail --silent --show-error -A $BrowserAgent (ConvertTo-SafeCurlUrl $detailUrl)) -join "`n"
+        $detail = (Invoke-QueryCurl -L --fail --silent --show-error -A $BrowserAgent (ConvertTo-SafeCurlUrl $detailUrl)) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the file detail page: $detailUrl" }
 
         $linkRx = [regex]'href="(?<href>[^"]*directDownload[^"]*)"'
@@ -428,6 +429,7 @@ function Invoke-PackageCodeMeter {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $installer = Get-CodeMeterInstaller -Quiet

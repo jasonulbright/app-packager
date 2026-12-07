@@ -36,7 +36,7 @@
     ScriptName : start-apppackager.ps1
     Purpose    : Main window of AppPackager
     Owner      : CM Engineering
-    Version    : 2026.12.05.0178
+    Version    : 2026.12.06.0179
     Updated    : 2026-09-09
 #>
 
@@ -1439,6 +1439,8 @@ function Get-PackagerMetadata {
         SecurityAdvisoryUrl = $null
         Description       = $null
         UpdateCadenceDays = $null
+        VersionQueryTimeoutSeconds = $null
+        VersionQueryTimeoutError = $null
         SupportsVariants  = @()
         SupportsInstallModes = @()
         SupportsInstallerTypes = @()
@@ -1456,7 +1458,7 @@ function Get-PackagerMetadata {
 
     # Every key test below starts with the same prefix; one match per line
     # rules out the lines that carry no key, which are nearly all of them.
-    $keyLine = New-Object System.Text.RegularExpressions.Regex('^\s*(?:#\s*)?(?:Vendor|App|CMName|VendorUrl|CPE|ReleaseNotesUrl|DownloadPageUrl|SecurityAdvisoryUrl|SupportsVariants|SupportsInstallModes|SupportsInstallerTypes|LocalSource|ReviewBeforeStage|WsusSupport|ArpName|ArpVersion|ArpArch|UpdateCadenceDays|Application)\s*:', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    $keyLine = New-Object System.Text.RegularExpressions.Regex('^\s*(?:#\s*)?(?:Vendor|App|CMName|VendorUrl|CPE|ReleaseNotesUrl|DownloadPageUrl|SecurityAdvisoryUrl|SupportsVariants|SupportsInstallModes|SupportsInstallerTypes|LocalSource|ReviewBeforeStage|WsusSupport|ArpName|ArpVersion|ArpArch|UpdateCadenceDays|VersionQueryTimeoutSeconds|Application)\s*:', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
 
     $inSynopsis = $false
     foreach ($line in $lines) {
@@ -1505,6 +1507,14 @@ function Get-PackagerMetadata {
             if ($days -ge 1) { $meta.UpdateCadenceDays = $days }
             continue
         }
+        if ($null -eq $meta.VersionQueryTimeoutSeconds -and $null -eq $meta.VersionQueryTimeoutError -and $l -match '^\s*(?:#\s*)?VersionQueryTimeoutSeconds\s*:\s*(.*?)\s*$') {
+            # Seconds that the latest version query may run: 30 to 900. A value outside that range is reported, not taken.
+            $raw = $Matches[1]
+            $seconds = 0
+            if ($raw -match '^\d{1,4}$' -and [int]::TryParse($raw, [ref]$seconds) -and $seconds -ge 30 -and $seconds -le 900) { $meta.VersionQueryTimeoutSeconds = $seconds }
+            else { $meta.VersionQueryTimeoutError = "VersionQueryTimeoutSeconds '$raw' is not a whole number of seconds from 30 to 900." }
+            continue
+        }
         if (-not $meta.App             -and $l -match '^\s*(?:#\s*)?Application\s*:\s*(.+?)\s*$')     { $meta.App             = $Matches[1].Trim(); continue }
         }
 
@@ -1529,6 +1539,8 @@ function Get-PackagerMetadata {
         SecurityAdvisoryUrl = $meta.SecurityAdvisoryUrl
         Description       = $meta.Description
         UpdateCadenceDays = $meta.UpdateCadenceDays
+        VersionQueryTimeoutSeconds = $meta.VersionQueryTimeoutSeconds
+        VersionQueryTimeoutError = $meta.VersionQueryTimeoutError
         SupportsVariants  = @($meta.SupportsVariants)
         SupportsInstallModes = @($meta.SupportsInstallModes)
         SupportsInstallerTypes = @($meta.SupportsInstallerTypes)
@@ -2519,6 +2531,38 @@ function Compare-SemVer {
     catch { return 0 }
 }
 
+function Get-PackagerVersionQueryTimeout {
+    # Seconds that the latest version query of a packager may run: 30, or the value of the header tag
+    # VersionQueryTimeoutSeconds (30 to 900) of a packager whose query has to download a file. The one reader of the tag is
+    # Get-PackagerMetadata. A value outside the range is written to the log and 30 is used.
+    param([Parameter(Mandatory)][string]$PackagerPath)
+    try {
+        $meta = Get-PackagerMetadata -Path $PackagerPath
+        if ($meta.VersionQueryTimeoutError) {
+            Write-Log ("{0}: {1} 30 seconds are used." -f (Split-Path -Leaf $PackagerPath), $meta.VersionQueryTimeoutError) -Level WARN
+            return 30
+        }
+        if ($meta.VersionQueryTimeoutSeconds) { return [int]$meta.VersionQueryTimeoutSeconds }
+    }
+    catch { $null = $_ }
+    return 30
+}
+
+function Get-PackagerQueryWaitNotice {
+    # A line for the log pane when the latest version query of the packager downloads a file and may take longer than 30
+    # seconds, or an empty text. Without it the window shows only "Checking latest" for that time.
+    param([Parameter(Mandatory)][string]$PackagerPath)
+    try {
+        $meta = Get-PackagerMetadata -Path $PackagerPath
+        if (-not $meta.VersionQueryTimeoutError -and [int]$meta.VersionQueryTimeoutSeconds -gt 30) {
+            return ('Latest version: {0} downloads a file for this check and may take up to {1} seconds.' -f (Split-Path -Leaf $PackagerPath), [int]$meta.VersionQueryTimeoutSeconds)
+        }
+    }
+    catch { $null = $_ }
+    return ''
+}
+
+
 function Invoke-PackagerGetLatestVersion {
     param(
         [Parameter(Mandatory)][string]$PackagerPath,
@@ -2550,6 +2594,8 @@ function Invoke-PackagerGetLatestVersion {
     $psi.CreateNoWindow  = $true
     # The installer type of the application decides where a packager that offers both types reads its version (TeamViewer Host).
     if ($InstallerType -in @('EXE', 'MSI')) { $psi.EnvironmentVariables['APP_PACKAGER_INSTALLER_TYPE'] = $InstallerType }
+    # A download of a latest version check waits at most 30 seconds for a connection (Invoke-DownloadWithRetry). A stage has no such limit.
+    $psi.EnvironmentVariables['APP_PACKAGER_VERSION_QUERY'] = '1'
 
     $p = New-Object System.Diagnostics.Process
     try {
@@ -2560,11 +2606,15 @@ function Invoke-PackagerGetLatestVersion {
         $stderrTask = $p.StandardError.ReadToEndAsync()
 
         # Cancel ends the packager and the processes it started (curl.exe) within a fraction of a second.
-        $waited = Wait-RunChild -Process $p -TimeoutSeconds 30
+        $queryTimeout = Get-PackagerVersionQueryTimeout -PackagerPath $PackagerPath
+        if ($queryTimeout -gt 30) {
+            Write-Log ("Latest version query of {0}: the packager downloads a file for it and may take up to {1} seconds." -f (Split-Path -Leaf $PackagerPath), $queryTimeout) -Level INFO
+        }
+        $waited = Wait-RunChild -Process $p -TimeoutSeconds $queryTimeout
         if ($waited -eq 'Cancelled') { throw (New-Object System.OperationCanceledException 'The run was cancelled.') }
         if ($waited -eq 'TimedOut') {
             Stop-ProcessTreeById -ProcessId $p.Id
-            throw "Packager timed out after 30 seconds."
+            throw "Packager timed out after $queryTimeout seconds."
         }
 
         $stdout = if ($stdoutTask.Wait(5000)) { $stdoutTask.Result } else { '' }
@@ -11670,6 +11720,8 @@ function Invoke-MultiAppPipeline {
                         $State.Step = ('Check {0}/{1}: {2}' -f $i, $n, $app)
                         $row.Status = 'Checking latest...'
                         [void]$State.LogQueue.Enqueue(('Latest: {0} ({1})' -f $app, $scrName))
+                        $waitNotice = Get-PackagerQueryWaitNotice -PackagerPath $path
+                        if ($waitNotice) { $row.Status = 'Checking latest (download)...'; [void]$State.LogQueue.Enqueue($waitNotice) }
                         try {
                             $priorKnown = [string]$row.LatestVersion
                             $latest = Invoke-PackagerGetLatestVersion `
@@ -11957,6 +12009,8 @@ function Invoke-MultiAppPipeline {
                         & $setStep ('checking ' + $app)
                         $row.Status = 'Checking latest...'
                         [void]$State.LogQueue.Enqueue(('One Click: {0} ({1})' -f $app, $scrName))
+                        $waitNotice = Get-PackagerQueryWaitNotice -PackagerPath $path
+                        if ($waitNotice) { $row.Status = 'Checking latest (download)...'; [void]$State.LogQueue.Enqueue($waitNotice) }
                         $latest = $null
                         try {
                             $latest = Invoke-PackagerGetLatestVersion `
@@ -12369,6 +12423,8 @@ function Invoke-MultiAppPipeline {
                         # 1. Check latest
                         $row.Status = 'Checking latest...'
                         [void]$State.LogQueue.Enqueue(('One Click: {0} ({1})' -f $app, $scrName))
+                        $waitNotice = Get-PackagerQueryWaitNotice -PackagerPath $path
+                        if ($waitNotice) { $row.Status = 'Checking latest (download)...'; [void]$State.LogQueue.Enqueue($waitNotice) }
 
                         $latest = $null
                         try {

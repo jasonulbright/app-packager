@@ -8,6 +8,7 @@ ReleaseNotesUrl: https://www.teamviewer.com/en-us/whats-new/
 DownloadPageUrl: https://www.teamviewer.com/en-us/download/windows/
 SecurityAdvisoryUrl: https://www.teamviewer.com/en/trust-center/security-bulletins/
 IconSource: Installer
+VersionQueryTimeoutSeconds: 300
 WsusSupport: Yes
 ArpName: TeamViewer | TeamViewer [0-9]*
 
@@ -317,6 +318,7 @@ function Invoke-PackageTeamViewer {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestTeamViewerVersion -Quiet

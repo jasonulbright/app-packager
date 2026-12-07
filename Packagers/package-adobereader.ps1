@@ -250,7 +250,7 @@ function Get-AdobeAcrobatVersion {
     Write-Log "Release notes URL            : $AdobeReleaseNotesUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $AdobeReleaseNotesUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $AdobeReleaseNotesUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch Adobe release notes: $AdobeReleaseNotesUrl" }
 
         $verMatch = [regex]::Match($html, '\b(\d{2}\.\d{3}\.\d{5})\b')
@@ -306,7 +306,7 @@ function Get-AdobePatchInfo {
 function Test-AdobeDownloadUrl {
     param([Parameter(Mandatory)][string]$Url)
 
-    & curl.exe -I -L --fail --silent --show-error $Url 2>$null | Out-Null
+    & Invoke-QueryCurl -I -L --fail --silent --show-error $Url 2>$null | Out-Null
     return ($LASTEXITCODE -eq 0)
 }
 
@@ -354,7 +354,7 @@ function Resolve-AdobeInstallerPlan {
     }
     Write-Log "Update MSP available         : $($patchInfo.FileName)" -Quiet:$Quiet
 
-    $html = (curl.exe -L --fail --silent --show-error $AdobeReleaseNotesUrl) -join "`n"
+    $html = (Invoke-QueryCurl -L --fail --silent --show-error $AdobeReleaseNotesUrl) -join "`n"
     if ($LASTEXITCODE -ne 0) { throw "Failed to fetch Adobe release notes: $AdobeReleaseNotesUrl" }
 
     foreach ($candidateVersion in (Get-AdobeReleaseVersions -Html $html)) {
@@ -660,6 +660,7 @@ function Invoke-PackageAdobeReader {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-AdobeAcrobatVersion -Quiet

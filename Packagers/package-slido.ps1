@@ -126,7 +126,7 @@ function Get-LatestSlidoRelease {
 
     Write-Log "Slido package endpoint       : $LatestApiUrl" -Quiet:$Quiet
     try {
-        $json = (curl.exe -L --fail --silent --show-error $LatestApiUrl) -join ''
+        $json = (Invoke-QueryCurl -L --fail --silent --show-error $LatestApiUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to query $LatestApiUrl" }
         $package = ConvertFrom-Json $json
         $version = [string]$package.version
@@ -138,7 +138,7 @@ function Get-LatestSlidoRelease {
 
     if ($version -notmatch '^\d+\.\d+\.\d+\.\d+$' -or $downloadUrl -notmatch '\.msi$') {
         # The redirect target carries "<timestamp>_<four-part version>/SlidoAdmin_x64_v<x.y.z>.msi".
-        $location = (curl.exe --silent --show-error -o NUL -w "%{redirect_url}" $RedirectUrl) -join ''
+        $location = (Invoke-QueryCurl --silent --show-error -o NUL -w "%{redirect_url}" $RedirectUrl) -join ''
         if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($location)) { throw "Failed to resolve the Slido download redirect: $RedirectUrl" }
         $m = [regex]::Match($location, '_(\d+\.\d+\.\d+\.\d+)/[^/]+\.msi$')
         if (-not $m.Success) { throw "The Slido download redirect names no versioned MSI: $location" }
@@ -321,6 +321,7 @@ function Invoke-PackageSlido {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $rel = Get-LatestSlidoRelease -Quiet

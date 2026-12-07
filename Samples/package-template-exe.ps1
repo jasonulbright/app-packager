@@ -76,7 +76,7 @@ function Resolve-LatestRelease {
     Write-Log "GitHub releases API          : $GitHubApiUrl" -Quiet:$Quiet
 
     try {
-        $response = Invoke-RestMethod -Uri $GitHubApiUrl -UserAgent "AppPackager" -ErrorAction Stop
+        $response = Invoke-RestMethod -Uri $GitHubApiUrl -UserAgent "AppPackager" -TimeoutSec 30 -ErrorAction Stop
 
         # Strip common version prefixes (v1.2.3, desktop-v2026.3.1, etc.)
         $tag = [string]$response.tag_name
@@ -281,6 +281,7 @@ function Invoke-PackageApp {
 # ---------------------------------------------------------------------------
 
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $release = Resolve-LatestRelease -Quiet

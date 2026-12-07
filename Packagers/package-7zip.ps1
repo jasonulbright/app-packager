@@ -7,6 +7,7 @@ CPE: cpe:2.3:a:7-zip:7-zip:*:*:*:*:*:*:*:*
 ReleaseNotesUrl: https://www.7-zip.org/history.txt
 DownloadPageUrl: https://www.7-zip.org/download.html
 IconSource: External
+VersionQueryTimeoutSeconds: 120
 UpdateCadenceDays: 90
 SupportsVariants: Architecture
 SupportsInstallerTypes: EXE, MSI
@@ -119,7 +120,7 @@ function Resolve-7ZipX64MsiUrl {
     Write-Log "7-Zip download page          : $DownloadPageUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch 7-Zip download page: $DownloadPageUrl" }
 
         # Typical links: a/7z2501-x64.msi
@@ -160,7 +161,7 @@ function Resolve-7ZipArm64ExeUrl {
     param([switch]$Quiet, [ValidateSet('arm64', 'x64')][string]$Architecture = 'arm64')
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch 7-Zip download page: $DownloadPageUrl" }
 
         # Links are relative (a/7z2501-arm64.exe) or absolute GitHub release
@@ -491,6 +492,7 @@ function Invoke-Package7Zip {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         Initialize-Folder -Path $BaseDownloadRoot

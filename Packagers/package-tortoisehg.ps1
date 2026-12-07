@@ -140,7 +140,7 @@ function Get-LatestTortoiseHgRelease {
     Write-Log "TortoiseHg release archive   : $ReleaseIndexUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error -A "Mozilla/5.0" $ReleaseIndexUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error -A "Mozilla/5.0" $ReleaseIndexUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch TortoiseHg release index: $ReleaseIndexUrl" }
 
         $rx = [regex]'tortoisehg-(?<ver>\d+(\.\d+)+)-x64\.msi'
@@ -350,6 +350,7 @@ function Invoke-PackageTortoiseHg {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestTortoiseHgRelease -Quiet

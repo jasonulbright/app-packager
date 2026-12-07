@@ -76,7 +76,7 @@ function Get-LatestSsmsRelease {
     Write-Log "SSMS command-line doc URL    : $CommandLineDocUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $CommandLineDocUrl) -join ''
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $CommandLineDocUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to query SSMS command-line documentation." }
 
         $m = [regex]::Match(
@@ -360,6 +360,7 @@ function Invoke-PackageSsms {
 }
 
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $release = Get-LatestSsmsRelease -Quiet

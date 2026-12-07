@@ -6,6 +6,7 @@ VendorUrl: https://www.qoppa.com/
 ReleaseNotesUrl: https://www.qoppa.com/pdfstudioviewer/
 DownloadPageUrl: https://www.qoppa.com/pdfstudioviewer/download/
 IconSource: Installer
+VersionQueryTimeoutSeconds: 120
 UpdateCadenceDays: 180
 WsusSupport: No (DetectionNotMappable)
 ArpName: PDF Studio Viewer*
@@ -324,6 +325,7 @@ function Invoke-PackagePdfStudioViewer {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $version = Get-PdfStudioViewerVersion -Quiet

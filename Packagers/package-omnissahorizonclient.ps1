@@ -148,7 +148,7 @@ function Get-LatestHorizonClientRelease {
     Write-Log "Omnissa download group API   : $DlgListUrl" -Quiet:$Quiet
 
     try {
-        $listJson = (curl.exe -L --fail --silent --show-error $DlgListUrl) -join ''
+        $listJson = (Invoke-QueryCurl -L --fail --silent --show-error $DlgListUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to query the Omnissa download group list." }
 
         $list = ConvertFrom-Json $listJson
@@ -165,7 +165,7 @@ function Get-LatestHorizonClientRelease {
         Write-Log "Download group code          : $($group.code)" -Quiet:$Quiet
 
         $detailsUrl = $DlgDetailsUrl -f $group.code, $ProductId
-        $detailsJson = (curl.exe -L --fail --silent --show-error (ConvertTo-SafeCurlUrl $detailsUrl)) -join ''
+        $detailsJson = (Invoke-QueryCurl -L --fail --silent --show-error (ConvertTo-SafeCurlUrl $detailsUrl)) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to query download details for $($group.code)." }
 
         $details = ConvertFrom-Json $detailsJson
@@ -408,6 +408,7 @@ function Invoke-PackageHorizonClient {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestHorizonClientRelease -Quiet

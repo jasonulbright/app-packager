@@ -139,7 +139,7 @@ function Get-LatestSmarTTYRelease {
     Write-Log "SmarTTY download page        : $DownloadPageUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch SmarTTY download page: $DownloadPageUrl" }
 
         $rx = [regex]'href\s*=\s*"(?<href>[^"]*?/getfile/\d+/SmarTTY-(?<ver>\d+(?:\.\d+)+)\.msi)"'
@@ -355,6 +355,7 @@ function Invoke-PackageSmarTTY {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestSmarTTYRelease -Quiet

@@ -7,6 +7,7 @@ CPE: cpe:2.3:a:cake:clockify:*:*:*:*:*:windows:*:*
 ReleaseNotesUrl: https://clockify.me/help/whats-new
 DownloadPageUrl: https://clockify.me/apps
 IconSource: Installer
+VersionQueryTimeoutSeconds: 300
 UpdateCadenceDays: 30
 WsusSupport: Yes
 ArpName: Clockify
@@ -302,6 +303,7 @@ function Invoke-PackageClockify {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $localMsi = Get-ClockifyMsi -Quiet

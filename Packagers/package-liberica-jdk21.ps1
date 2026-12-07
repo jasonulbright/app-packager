@@ -134,7 +134,7 @@ function Get-LatestLibericaRelease {
     Write-Log "Liberica API URL             : $ApiUrl" -Quiet:$Quiet
 
     try {
-        $json = (& curl.exe -L --fail --silent --show-error $ApiUrl) -join ''
+        $json = (& Invoke-QueryCurl -L --fail --silent --show-error $ApiUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to query the Liberica releases API." }
 
         # Windows PowerShell 5.1 hands back the decoded JSON array as one object
@@ -360,6 +360,7 @@ function Invoke-PackageLibericaJDK21 {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $rel = Get-LatestLibericaRelease -Quiet

@@ -129,7 +129,7 @@ function Get-LatestNaps2Release {
 
     try {
         # The API rejects requests without a user agent.
-        $json = (curl.exe -L --fail --silent --show-error -H "User-Agent: app-packager" @(Get-GitHubApiCurlArgs) $GitHubApiUrl) -join "`n"
+        $json = (Invoke-QueryCurl -L --fail --silent --show-error -H "User-Agent: app-packager" @(Get-GitHubApiCurlArgs) $GitHubApiUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to query GitHub releases API." }
 
         $json = Select-GitHubReleaseJson -Json $json -Pattern '"browser_download_url":\s*"(?<url>[^"]*?/(?<file>naps2-(?<ver>\d+(?:\.\d+)+)-win-x64\.msi))"'
@@ -321,6 +321,7 @@ function Invoke-PackageNaps2 {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestNaps2Release -Quiet

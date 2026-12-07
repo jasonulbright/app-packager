@@ -139,7 +139,7 @@ function Get-LatestCloudCompareRelease {
     Write-Log "GitHub API URL               : $GitHubApiUrl" -Quiet:$Quiet
 
     try {
-        $json = (curl.exe -L --fail --silent --show-error -A "PowerShell" @(Get-GitHubApiCurlArgs) $GitHubApiUrl) -join ''
+        $json = (Invoke-QueryCurl -L --fail --silent --show-error -A "PowerShell" @(Get-GitHubApiCurlArgs) $GitHubApiUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch GitHub release info: $GitHubApiUrl" }
 
         $release = ConvertFrom-Json $json
@@ -153,7 +153,7 @@ function Get-LatestCloudCompareRelease {
         $fileName = "CloudCompare_v${version}_setup_x64.exe"
         $url      = "$ReleaseFileRoot$fileName"
 
-        $headers = (curl.exe -sS -I -L -A "Mozilla/5.0" (ConvertTo-SafeCurlUrl $url)) -join "`n"
+        $headers = (Invoke-QueryCurl -sS -I -L -A "Mozilla/5.0" (ConvertTo-SafeCurlUrl $url)) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Could not query the installer URL: $url" }
         if ($headers -notmatch '(?im)^\s*content-type:\s*application/') {
             throw "The composed installer URL does not serve a binary: $url"
@@ -346,6 +346,7 @@ function Invoke-PackageCloudCompare {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestCloudCompareRelease -Quiet

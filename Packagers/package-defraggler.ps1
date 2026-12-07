@@ -7,6 +7,7 @@ CPE: cpe:2.3:a:piriform:defraggler:*:*:*:*:*:*:*:*
 ReleaseNotesUrl: https://www.ccleaner.com/defraggler/version-history
 DownloadPageUrl: https://www.ccleaner.com/defraggler
 IconSource: Installer
+VersionQueryTimeoutSeconds: 120
 UpdateCadenceDays: 365
 WsusSupport: Yes
 ArpName: Defraggler
@@ -138,7 +139,7 @@ function Test-DefragglerBuildPublished {
     $url = $DownloadUrlFormat -f $Build
     $refusals = 0
     for ($attempt = 1; $attempt -le 4; $attempt++) {
-        $code = (curl.exe -sIL --max-time 20 -A $UserAgent -o NUL -w "%{http_code}" $url) -join ''
+        $code = (Invoke-QueryCurl -sIL --max-time 20 -A $UserAgent -o NUL -w "%{http_code}" $url) -join ''
         if ($LASTEXITCODE -eq 0 -and $code -eq '200') { return $true }
         if ($LASTEXITCODE -eq 0 -and $code -match '^4\d\d$') {
             $refusals++
@@ -418,6 +419,7 @@ function Invoke-PackageDefraggler {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestDefragglerRelease -Quiet

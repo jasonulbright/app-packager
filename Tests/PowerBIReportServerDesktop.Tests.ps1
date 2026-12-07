@@ -42,29 +42,29 @@ BeforeAll {
 
 Describe 'Power BI Desktop (Report Server) version' {
     It 'reads the newest Desktop version, not the report server version' {
-        function curl.exe { $global:LASTEXITCODE = 0; $script:ChangeLogHtml }
+        function Invoke-QueryCurl { $global:LASTEXITCODE = 0; $script:ChangeLogHtml }
         Get-PowerBIReportServerDesktopVersion -Quiet | Should -Be '2.158.1602.0'
     }
 
     It 'never takes the report server version when the Desktop list of a section is empty' {
-        function curl.exe { $global:LASTEXITCODE = 0; '<h3>Power BI Desktop (optimized for Power BI Report Server)</h3><p>No release.</p><h3>Power BI Report Server</h3><ul><li><p><em>Version: 1.27.9818.31285 (build 15.0.1122.106)</em></p></li></ul>' }
+        function Invoke-QueryCurl { $global:LASTEXITCODE = 0; '<h3>Power BI Desktop (optimized for Power BI Report Server)</h3><p>No release.</p><h3>Power BI Report Server</h3><ul><li><p><em>Version: 1.27.9818.31285 (build 15.0.1122.106)</em></p></li></ul>' }
         Get-PowerBIReportServerDesktopVersion -Quiet | Should -BeNullOrEmpty
     }
 
     It 'returns null when the change log has no Desktop entry' {
-        function curl.exe { $global:LASTEXITCODE = 0; '<h3>Power BI Report Server</h3><li>Version: 1.27.9818.31285</li>' }
+        function Invoke-QueryCurl { $global:LASTEXITCODE = 0; '<h3>Power BI Report Server</h3><li>Version: 1.27.9818.31285</li>' }
         Get-PowerBIReportServerDesktopVersion -Quiet | Should -BeNullOrEmpty
     }
 
     It 'returns null when the page cannot be read' {
-        function curl.exe { $global:LASTEXITCODE = 22; '' }
+        function Invoke-QueryCurl { $global:LASTEXITCODE = 22; '' }
         Get-PowerBIReportServerDesktopVersion -Quiet | Should -BeNullOrEmpty
     }
 }
 
 Describe 'Power BI Desktop (Report Server) download' {
     It 'takes the version from the change log and the Desktop installer from the Download Center page' {
-        function curl.exe {
+        function Invoke-QueryCurl {
             $global:LASTEXITCODE = 0
             if ("$args" -like '*changelog*') { $script:ChangeLogHtml } else { $script:DownloadCenterHtml }
         }
@@ -75,7 +75,7 @@ Describe 'Power BI Desktop (Report Server) download' {
     }
 
     It 'returns null when the page lists no Desktop installer' {
-        function curl.exe {
+        function Invoke-QueryCurl {
             $global:LASTEXITCODE = 0
             if ("$args" -like '*changelog*') { $script:ChangeLogHtml } else { '<script>window.__DLCDetails__={"dlcDetailsView":{"downloadFile":[{"name":"PowerBIReportServer.exe","url":"u"}]}}</script>' }
         }
@@ -83,7 +83,7 @@ Describe 'Power BI Desktop (Report Server) download' {
     }
 
     It 'returns null when the page has no metadata block' {
-        function curl.exe {
+        function Invoke-QueryCurl {
             $global:LASTEXITCODE = 0
             if ("$args" -like '*changelog*') { $script:ChangeLogHtml } else { '<html></html>' }
         }

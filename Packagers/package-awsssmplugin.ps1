@@ -136,7 +136,7 @@ function Get-LatestSsmPluginVersion {
     Write-Log "Version URL                  : $VersionUrl" -Quiet:$Quiet
 
     try {
-        $raw = (curl.exe -L --fail --silent --show-error $VersionUrl) -join ''
+        $raw = (Invoke-QueryCurl -L --fail --silent --show-error $VersionUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch version marker: $VersionUrl" }
 
         $version = $raw.Trim()
@@ -331,6 +331,7 @@ function Invoke-PackageSsmPlugin {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestSsmPluginVersion -Quiet

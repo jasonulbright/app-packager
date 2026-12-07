@@ -8,6 +8,7 @@ ReleaseNotesUrl: https://learn.microsoft.com/en-us/sql/connect/oledb/release-not
 DownloadPageUrl: https://learn.microsoft.com/en-us/sql/connect/oledb/download-oledb-driver-for-sql-server
 SecurityAdvisoryUrl: https://msrc.microsoft.com/update-guide
 IconSource: External
+VersionQueryTimeoutSeconds: 120
 WsusSupport: Yes
 ArpName: Microsoft OLE DB Driver 19 for SQL Server
 
@@ -115,7 +116,7 @@ function Resolve-OleDb19MsiUrl {
     Write-Log "FWLink URL                   : $FwLinkUrl" -Quiet:$Quiet
 
     try {
-        $final = (curl.exe -L --max-redirs 10 --silent --show-error --write-out "%{url_effective}" --output NUL $FwLinkUrl) -join ''
+        $final = (Invoke-QueryCurl -L --max-redirs 10 --silent --show-error --write-out "%{url_effective}" --output NUL $FwLinkUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to resolve URL: $FwLinkUrl" }
         if ([string]::IsNullOrWhiteSpace($final)) { throw "Could not resolve final MSI URL." }
         if ($final -notmatch '\.msi($|\?)') { throw "Resolved URL does not appear to be an MSI: $final" }
@@ -306,6 +307,7 @@ function Invoke-PackageOleDb19 {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         Initialize-Folder -Path $BaseDownloadRoot

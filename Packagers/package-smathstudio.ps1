@@ -138,7 +138,7 @@ function Get-LatestSMathRelease {
 
     try {
         # The site answers slowly at times; curl retries a timeout or a 5xx twice.
-        $html = (curl.exe -L --fail --silent --show-error --max-time 20 --retry 2 --retry-delay 5 $DownloadPageUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error --max-time 20 --retry 2 --retry-delay 5 $DownloadPageUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the SMath Studio download page (curl exit $LASTEXITCODE)." }
 
         $rx = [regex]'href\s*=\s*"(?<href>[^"]*?SMathStudioDesktop\.(?<ver>\d+(?:_\d+)+)\.Setup\.msi)"'
@@ -337,6 +337,7 @@ function Invoke-PackageSMath {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestSMathRelease -Quiet

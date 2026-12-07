@@ -1,5 +1,38 @@
 # Changelog
 
+## [2026.12.06.0179] - 2026-12-06
+
+### Fixed
+
+- Package Unity Hub from the vendor MSIX, with script detection.
+- Package AxCrypt from the vendor MSIX, together with Windows App Runtime 1.7.
+- Remove every provisioned package of an identity when an MSIX application uninstalls.
+- Publish AxCrypt with Overwrite, or delete the old MSI application of that version.
+- Remove the old AxCrypt MSI from the share and stage folders before publishing.
+- Drop the earlier MSI or EXE installer from AxCrypt and Unity Hub stages.
+- Warn when a Skip publish of MSIX finds an application without MSIX detection.
+- Keep Discover finding Unity Hub 3 and AxCrypt from the earlier installers.
+- Find older releases named "Name - version (x64)" for supersedence and Check ConfigMgr.
+- Provision AxCrypt, Unity Hub and Oh My Posh for all regions on Windows.
+- Provision App Installer and PowerShell 7 (MSIX) for all regions on Windows.
+- Remove the App Installer and PowerShell 7 (MSIX) bundles with the bundle filter.
+- Add the x86 Windows App Runtime to the AxCrypt content.
+- Provision App Installer x86 dependency packages with the x64 ones on x64 Windows.
+- State that Windows can keep the App Installer user copies at uninstall.
+- Accept a version with a spaced pre-release word, such as 2.5 beta.
+- Rank a pre-release below its release when you pick the application to supersede.
+- Rank a version with a bit width as a release, not a pre-release.
+- Read pre-release words in capital letters under the Turkish language setting.
+- Keep an empty Apps entry out of the distribution overrides in the site file.
+- Keep the App Packager Desktop distribution overrides when you save or export the site file.
+- Read both spellings of the distribution point group name in the site file.
+- Use the App Packager Desktop distribution point group when both differ, and list the other.
+- Wait longer for the latest version of packagers that download a file.
+- Reuse the AxCrypt download when the file on the server has not changed.
+- Stop a latest version check that cannot connect to the vendor.
+- Keep secrets out of the site file you save, export or fill from earlier settings.
+- Keep lists and time values of Desktop overrides when you save.
+
 ## [2026.12.05.0178] - 2026-12-05
 
 ### Fixed

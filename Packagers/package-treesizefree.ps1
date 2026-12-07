@@ -120,7 +120,7 @@ function Get-LatestTreeSizeFreeVersion {
     Write-Log "Change log URL               : $ChangeLogUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $ChangeLogUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $ChangeLogUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch TreeSize Free change log: $ChangeLogUrl" }
 
         $rx = [regex]'Version\s+(?<ver>[\d.]+)</h3>'
@@ -343,6 +343,7 @@ function Invoke-PackageTreeSizeFree {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestTreeSizeFreeVersion -Quiet

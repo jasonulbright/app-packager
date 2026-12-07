@@ -71,7 +71,7 @@ function Get-PowerBIDownloadInfo {
     Write-Log "Power BI Download Center URL : $DownloadCenterUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $DownloadCenterUrl) -join ''
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadCenterUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to query Microsoft Download Center." }
 
         $jsonMatch = [regex]::Match(
@@ -239,6 +239,7 @@ function Invoke-PackagePowerBIDesktop {
 }
 
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-PowerBIDownloadInfo -Quiet

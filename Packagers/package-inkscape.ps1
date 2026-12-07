@@ -103,7 +103,7 @@ function Get-LatestInkscapeVersion {
 
     try {
         # Use the home page (fast) instead of /release/ (slow, JS-heavy)
-        $html = (curl.exe -L --fail --silent --show-error $HomePageUrl) -join ''
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $HomePageUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch Inkscape home page." }
 
         # Parse version from "Current Stable Version" or MSI link or general pattern
@@ -150,7 +150,7 @@ function Invoke-StageInkscape {
     # gallery suffix, so it must be read off the release page rather than
     # composed from the version.
     $releasePage = "https://inkscape.org/release/inkscape-${version}/windows/64-bit/msi/dl/"
-    $html = (curl.exe -L --fail --silent --show-error (ConvertTo-SafeCurlUrl $releasePage)) -join "`n"
+    $html = (Invoke-QueryCurl -L --fail --silent --show-error (ConvertTo-SafeCurlUrl $releasePage)) -join "`n"
     if ($LASTEXITCODE -ne 0 -or $html -notmatch 'href="(/gallery/item/\d+/inkscape-[^"]+?\.msi)"') {
         throw "Could not locate the MSI link on $releasePage"
     }
@@ -300,6 +300,7 @@ function Invoke-PackageInkscape {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestInkscapeVersion -Quiet

@@ -115,7 +115,7 @@ function Get-PowerBIReportServerDesktopVersion {
 
     Write-Log "Change log URL               : $ChangeLogUrl" -Quiet:$Quiet
     try {
-        $html = (curl.exe -L --fail --silent --show-error --max-time 60 $ChangeLogUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error --max-time 60 $ChangeLogUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to read the change log of Power BI Report Server." }
 
         $match = [regex]::Match(
@@ -143,7 +143,7 @@ function Get-PowerBIReportServerDownloadInfo {
 
     Write-Log "Download Center URL          : $DownloadCenterUrl" -Quiet:$Quiet
     try {
-        $html = (curl.exe -L --fail --silent --show-error --max-time 60 $DownloadCenterUrl) -join ''
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error --max-time 60 $DownloadCenterUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to query Microsoft Download Center." }
 
         $jsonMatch = [regex]::Match(
@@ -334,6 +334,7 @@ function Invoke-PackagePowerBIReportServerDesktop {
 }
 
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $latest = Get-PowerBIReportServerDesktopVersion -Quiet

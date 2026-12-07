@@ -141,7 +141,7 @@ function Get-LatestWireGuardRelease {
     Write-Log "Download index URL           : $DownloadIndexUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $DownloadIndexUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadIndexUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the WireGuard download index." }
 
         $rx = [regex]'href\s*=\s*"(?<file>wireguard-amd64-(?<ver>\d+(?:\.\d+)+)\.msi)"'
@@ -355,6 +355,7 @@ function Invoke-PackageWireGuard {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestWireGuardRelease -Quiet

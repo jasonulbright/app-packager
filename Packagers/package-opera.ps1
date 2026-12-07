@@ -112,7 +112,7 @@ function Get-LatestOperaVersion {
     Write-Log "Opera release listing URL    : $ReleaseListingUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $ReleaseListingUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $ReleaseListingUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch Opera release listing: $ReleaseListingUrl" }
 
         $rx = [regex]'href="(?<ver>\d+\.\d+\.\d+\.\d+)/"'
@@ -304,6 +304,7 @@ function Invoke-PackageOpera {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestOperaVersion -Quiet

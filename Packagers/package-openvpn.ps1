@@ -138,7 +138,7 @@ function Get-LatestOpenVpnRelease {
     Write-Log "OpenVPN release index        : $ReleaseIndexUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $ReleaseIndexUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $ReleaseIndexUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch OpenVPN release index: $ReleaseIndexUrl" }
 
         $rx = [regex]'OpenVPN-(?<ver>\d+\.\d+\.\d+)-I(?<build>\d+)-amd64\.msi'
@@ -354,6 +354,7 @@ function Invoke-PackageOpenVpn {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestOpenVpnRelease -Quiet

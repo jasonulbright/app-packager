@@ -136,7 +136,7 @@ function Get-LatestUrBackupClient {
     Write-Log "UrBackup download page       : $DownloadPageUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch UrBackup download page: $DownloadPageUrl" }
 
         $rx = [regex]'href\s*=\s*"(?<href>[^"]*?/Client/(?<ver>\d+\.\d+\.\d+)/UrBackup%20Client%20\d+\.\d+\.\d+%28x64%29\.msi)"'
@@ -344,6 +344,7 @@ function Invoke-PackageUrBackupClient {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestUrBackupClient -Quiet

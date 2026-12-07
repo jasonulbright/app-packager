@@ -7,6 +7,7 @@ CPE: cpe:2.3:a:amazon:workspaces:*:*:*:*:*:*:*:*
 ReleaseNotesUrl: https://docs.aws.amazon.com/workspaces/latest/userguide/amazon-workspaces-windows-client.html
 DownloadPageUrl: https://clients.amazonworkspaces.com/
 IconSource: Installer
+VersionQueryTimeoutSeconds: 900
 UpdateCadenceDays: 60
 WsusSupport: Yes
 ArpName: Amazon WorkSpaces
@@ -140,7 +141,7 @@ function Get-WorkSpacesOriginEtag {
     param([switch]$Quiet)
 
     try {
-        $headers = (curl.exe -sIL --fail --show-error $MsiDownloadUrl) -join "`n"
+        $headers = (Invoke-QueryCurl -sIL --fail --show-error $MsiDownloadUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { return $null }
         $m = [regex]::Match($headers, '(?im)^\s*etag\s*:\s*(?<tag>\S+)\s*$')
         if (-not $m.Success) { return $null }
@@ -348,6 +349,7 @@ function Invoke-PackageWorkSpaces {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $localMsi = Get-WorkSpacesMsi -Quiet

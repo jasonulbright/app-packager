@@ -120,7 +120,7 @@ function Resolve-XenCenterRelease {
 
     Write-Log "XenServer downloads page     : $DownloadPageUrl" -Quiet:$Quiet
 
-    $html = (curl.exe -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
+    $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
     if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the XenServer downloads page: $DownloadPageUrl" }
 
     $urlMatches = [regex]::Matches($html, $MsiUrlPattern)
@@ -322,6 +322,7 @@ function Invoke-PackageXenCenter {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $release = Resolve-XenCenterRelease -Quiet

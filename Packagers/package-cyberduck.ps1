@@ -131,7 +131,7 @@ function Get-LatestCyberduckRelease {
     Write-Log "Changelog feed URL           : $ChangelogFeedUrl" -Quiet:$Quiet
 
     try {
-        $xml = (curl.exe -L --fail --silent --show-error $ChangelogFeedUrl) -join "`n"
+        $xml = (Invoke-QueryCurl -L --fail --silent --show-error $ChangelogFeedUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the Cyberduck changelog feed." }
 
         $m = [regex]::Match($xml, '<enclosure[^>]*\burl="(?<url>[^"]*?Cyberduck-Installer-(?<ver>\d+(?:\.\d+)+)\.exe)"')
@@ -329,6 +329,7 @@ function Invoke-PackageCyberduck {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestCyberduckRelease -Quiet

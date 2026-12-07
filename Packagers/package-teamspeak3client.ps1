@@ -162,7 +162,7 @@ function Get-LatestTeamSpeak3ClientRelease {
     Write-Log "TeamSpeak download page      : $DownloadPageUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch TeamSpeak download page: $DownloadPageUrl" }
 
         $rx = [regex]'https://files\.teamspeak-services\.com/releases/client/(?<ver>\d+(?:\.\d+)+)/TeamSpeak3-Client-win64-(?<ver2>\d+(?:\.\d+)+)\.exe'
@@ -378,6 +378,7 @@ function Invoke-PackageTeamSpeak3Client {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestTeamSpeak3ClientRelease -Quiet

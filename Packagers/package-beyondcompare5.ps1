@@ -163,7 +163,7 @@ function Get-LatestBeyondCompare5Release {
     Write-Log "BC5 download page            : $DownloadPageUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error -A "Mozilla/5.0" $DownloadPageUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error -A "Mozilla/5.0" $DownloadPageUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the Beyond Compare 5 download page: $DownloadPageUrl" }
 
         $release = Get-BeyondCompare5ReleaseFromPage -Html $html
@@ -444,6 +444,7 @@ function Invoke-PackageBeyondCompare5 {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestBeyondCompare5Release -Quiet

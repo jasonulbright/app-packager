@@ -109,7 +109,7 @@ function Get-LatestWinRARVersion {
     Write-Log "Download page URL            : $DownloadPageUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $DownloadPageUrl) -join ''
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadPageUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch rarlab.com download page." }
 
         # Parse filename like "winrar-x64-720.exe" from the page
@@ -317,6 +317,7 @@ function Invoke-PackageWinRAR {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestWinRARVersion -Quiet

@@ -566,7 +566,9 @@ function Test-MecmApplicationTitle {
     # any text may follow it. "2FA" or "3D" is a word, not a version. When
     # the last word continues as a dotted version right before the dash,
     # <detail> may also be "Windows Server Hosting" followed only by release
-    # details: the vendor title of the ASP.NET hosting bundle. A
+    # details: the vendor title of the ASP.NET hosting bundle. Qualifier
+    # words of CMName may stand after the dash part ("Foo (x64)" accepts
+    # "Foo - 1.2 (x64)"). A
     # word of CMName that ends in a number may continue as a version
     # ("18" as "18.5.1.1") or carry an architecture ("7" as "7-x64"); vendor
     # product names put these in the middle ("Microsoft ODBC Driver
@@ -604,7 +606,8 @@ function Test-MecmApplicationTitle {
     $tokens = @([regex]::Matches($Title, $script:MecmTitleTokenPattern) | ForEach-Object { $_.Value })
     for ($i = 0; $i -lt $tokens.Count; $i++) {
         $token = $tokens[$i]
-        if ($next -eq $words.Count -and $token -eq '-') {
+        # Words that are left over and hold only qualifiers stand after the dash part; the class check above compared their values.
+        if ($token -eq '-' -and $next -gt 0 -and @($words | Select-Object -Skip $next | Where-Object { -not (Test-MecmQualifierWord $_) }).Count -eq 0) {
             $rest = @($tokens | Select-Object -Skip ($i + 1))
             if ($rest.Count -eq 0) { return $false }
             if ($lastContinued -and $rest.Count -ge 3 -and [string]::Equals(($rest[0..2] -join ' '), 'Windows Server Hosting', [System.StringComparison]::OrdinalIgnoreCase)) {
@@ -807,13 +810,37 @@ function Get-NaturalOrderKey {
     return [regex]::Replace($plain, '\d+', [System.Text.RegularExpressions.MatchEvaluator] { param($m) $m.Value.TrimStart('0').PadLeft(20, '0') })
 }
 
+# The one rule for a pre-release in a version text, for the order key, the supersedence compare and the text that [version] reads.
+# A pre-release is a letter after a hyphen (1.2.3-beta; an architecture or a bit width after the hyphen is none), or alpha, beta,
+# preview or rc after white space (1.2.3 beta). Case does not count, and the culture does not change what counts.
+$script:PreReleaseMarkerPattern = '-(?!(x64|x86|amd64|arm64|bit)(?![A-Za-z]))[A-Za-z]|\s(alpha|beta|preview|rc)(?![A-Za-z])'
+$script:SpacedPreReleaseWordPattern = '\s+(alpha|beta|preview|rc)(?![A-Za-z]).*$'
+
+function Test-VersionIsPreRelease {
+    <#
+    .SYNOPSIS
+        True when a version text names a pre-release.
+    #>
+    param([AllowNull()][AllowEmptyString()][string]$Version)
+    return [regex]::IsMatch(([string]$Version).Trim(), $script:PreReleaseMarkerPattern, 'IgnoreCase,CultureInvariant')
+}
+
+function Remove-VersionPreReleaseWord {
+    <#
+    .SYNOPSIS
+        A version text without a pre-release word that follows white space, and without what follows that word (2.5 beta 2 is 2.5).
+    #>
+    param([AllowNull()][AllowEmptyString()][string]$Version)
+    return [regex]::Replace([string]$Version, $script:SpacedPreReleaseWordPattern, '', 'IgnoreCase,CultureInvariant')
+}
+
 function Get-VersionOrderKey {
     <#
     .SYNOPSIS
         A text whose text order is the version order: the sort key of a version column and of a version pick.
     .DESCRIPTION
         The first four numbers of the version count, each of any size, and a missing number counts as zero ("3.7.4" is before
-        "3.15.2-x64"). At the same numbers a pre-release ("1.2.3-beta", or alpha, beta, preview or rc after a space) is first;
+        "3.15.2-x64"). At the same numbers a pre-release ("1.2.3-beta", or alpha, beta, preview or rc after white space) is first;
         an architecture suffix is no pre-release.
         The whole text then decides. A text that starts with no number is before every version. -NumbersOnly leaves out the
         whole text, so that two forms of one version have the same key.
@@ -825,7 +852,7 @@ function Get-VersionOrderKey {
     if ($match.Success) {
         $parts = @($match.Groups[1].Value.Split('.'))
         $numbers = foreach ($i in 0..3) { $(if ($i -lt $parts.Count) { $parts[$i].TrimStart('0') } else { '' }).PadLeft(20, '0') }
-        $release = $(if ($text -match '-(?!(x64|x86|amd64|arm64|bit)(?![A-Za-z]))[A-Za-z]| (alpha|beta|preview|rc)(?![A-Za-z])') { '0' } else { '1' })
+        $release = $(if (Test-VersionIsPreRelease -Version $text) { '0' } else { '1' })
         $key = '1' + ($numbers -join '') + $release
     }
     if ($NumbersOnly) { return $key }
@@ -942,5 +969,5 @@ Export-ModuleMember -Function @(
     'Resolve-CMDatabaseTarget', 'Split-CMSqlServerName', 'Join-CMSqlServerName', 'Get-CMInventorySnapshot', 'Find-DiscoveryCandidate', 'Get-DiscoveryStatusText',
     'Test-MecmApplicationTitle', 'Get-MecmApplicationNamePattern',
     'Get-MecmAppTitle', 'Get-MecmTitleExtraWordCount', 'Select-MecmApplicationMatch', 'Test-MecmTitleStartsWith', 'Find-MecmApplicationByName',
-    'Get-VersionOrderKey'
+    'Get-VersionOrderKey', 'Test-VersionIsPreRelease', 'Remove-VersionPreReleaseWord'
 )

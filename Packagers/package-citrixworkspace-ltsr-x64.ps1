@@ -170,7 +170,7 @@ function Get-CitrixWorkspaceLtsrRelease {
 
     Write-Log "Citrix update catalog        : $CatalogUrl" -Quiet:$Quiet
 
-    $xml = (curl.exe -L --fail --silent --show-error $CatalogUrl) -join ''
+    $xml = (Invoke-QueryCurl -L --fail --silent --show-error $CatalogUrl) -join ''
     if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the Citrix update catalog: $CatalogUrl" }
 
     $release = Get-CitrixWorkspaceLtsrFromCatalog -Xml $xml
@@ -594,6 +594,7 @@ function Invoke-PackageCitrixWorkspaceLTSR {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         Write-Output (Get-CitrixWorkspaceLtsrRelease -Quiet).Version

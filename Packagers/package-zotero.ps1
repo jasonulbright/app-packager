@@ -135,7 +135,7 @@ function Get-LatestZoteroRelease {
     Write-Log "Download redirector          : $RedirectorUrl" -Quiet:$Quiet
 
     try {
-        $headers = (curl.exe -s -S -I $RedirectorUrl) -join "`n"
+        $headers = (Invoke-QueryCurl -s -S -I $RedirectorUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to query Zotero download redirector: $RedirectorUrl" }
 
         $m = [regex]::Match($headers, '(?im)^location:\s*(?<url>\S+)\s*$')
@@ -332,6 +332,7 @@ function Invoke-PackageZotero {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestZoteroRelease -Quiet

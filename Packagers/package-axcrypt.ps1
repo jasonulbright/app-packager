@@ -6,26 +6,41 @@ VendorUrl: https://www.axcrypt.net/
 CPE: cpe:2.3:a:axcrypt:axcrypt:*:*:*:*:*:*:*:*
 ReleaseNotesUrl: https://www.axcrypt.net/download/
 DownloadPageUrl: https://www.axcrypt.net/download/
-IconSource: Installer
+IconSource: External
 UpdateCadenceDays: 90
-WsusSupport: Yes
+VersionQueryTimeoutSeconds: 300
+WsusSupport: No (InstallerTypeUnsupported|CustomInstall)
 ArpName: AxCrypt*
 
 .SYNOPSIS
-    Packages AxCrypt (x64) MSI for ConfigMgr.
+    Packages AxCrypt (x64) MSIX for ConfigMgr.
 
 .DESCRIPTION
-    Downloads the current AxCrypt x64 MSI from the vendor distribution host,
-    stages content to a versioned local folder with ARP detection metadata, and
-    creates a ConfigMgr Application with registry-based detection.
+    Downloads the current AxCrypt x64 MSIX from the vendor distribution host and
+    the x64 and x86 Windows App Runtime framework packages (provisioning on x64
+    Windows takes both), checks identity and signature, stages content to a versioned local
+    folder, and creates a ConfigMgr Application that provisions AxCrypt for every
+    user (Add-AppxProvisionedPackage with -DependencyPackagePath) with script
+    detection.
+
+    The package needs Windows 10 version 1809 (build 17763) or later. The
+    uninstall leaves the Windows App Runtime on the device.
+
+    A ConfigMgr site that holds the earlier AxCrypt MSI application at the same
+    version does not replace it. Remove axcrypt-3-appsetup-win_x64.msi from the
+    content folder on the share and from the local stage folder first. Then
+    publish with Overwrite, or delete that application and publish again. The
+    stage removes that file from the local folder when the earlier stage
+    manifest names it.
 
     Supports two-phase operation:
-      -StageOnly    Download, derive ARP detection from MSI properties, write manifest
+      -StageOnly    Download, verify, write manifest
       -PackageOnly  Read manifest, copy to network, create ConfigMgr application
 
-    NOTE: The vendor MSI URL is unversioned and always serves the current
-    release. The authoritative version is read from MSI properties after
-    download; the download page is only used for the no-download version query.
+    NOTE: The vendor MSIX address is unversioned and always serves the current
+    release. The version is the one of the package manifest, so a version query
+    needs the package. The file of an earlier query or stage is read again while
+    it has the size and the stamp of the file on the server.
 
 .PARAMETER SiteCode
     ConfigMgr site code PSDrive name (for example, "MCM").
@@ -52,12 +67,12 @@ ArpName: AxCrypt*
     Default: 30
 
 .PARAMETER StageOnly
-    Runs only the Stage phase: download installer, derive ARP detection from MSI
-    properties, generate content wrappers and stage manifest.
+    Runs only the Stage phase: download the package and the Windows App Runtime,
+    check both, generate content wrappers and the stage manifest.
 
 .PARAMETER PackageOnly
     Runs only the Package phase: read stage manifest, copy content to network,
-    create ConfigMgr application with registry-based detection.
+    create ConfigMgr application with script detection.
 
 .PARAMETER GetLatestVersionOnly
     Outputs only the latest available AxCrypt version string and exits.
@@ -95,93 +110,276 @@ if ($StageOnly -and $PackageOnly) {
 }
 
 # --- Configuration ---
-$DownloadPageUrl = "https://www.axcrypt.net/download/"
-$MsiDownloadUrl  = "https://downloader.axcrypt.net/windows/axcrypt-3-appsetup-win_x64.msi"
+$MsixDownloadUrl = "https://downloader1.axcrypt.net/windows/axcrypt-3-appsetup-win_x64.msix"
+$MsixFileName    = "axcrypt-3-appsetup-win_x64.msix"
+$PackageIdentity = "AxCrypt"
+$SignerName      = "AxCrypt AB"
+
+# The redistributable archive of the Windows App Runtime. Provisioning on x64 Windows takes the framework
+# packages of both architectures.
+$RuntimeZipUrl    = "https://aka.ms/windowsappsdk/1.7/1.7.260224002/Microsoft.WindowsAppRuntime.Redist.1.7.zip"
+$RuntimeZipName   = "Microsoft.WindowsAppRuntime.Redist.1.7.zip"
+$RuntimeZipSha256 = "C6E2D4C7D1E73899CC666093930E09349D288AA52DA1B6357A1F4917692F8D39"
+$RuntimeFileName  = "Microsoft.WindowsAppRuntime.1.7.msix"
+$RuntimeArchitectures = @('x64', 'x86')
 
 $VendorFolder = "AxCrypt"
 $AppFolder    = "AxCrypt"
 
 $BaseDownloadRoot = Join-Path $DownloadRoot "AxCrypt"
-$MsiFileName      = "axcrypt-3-appsetup-win_x64.msi"
+
+# The time budget of a version query, in seconds. The caller stops the query at the header tag VersionQueryTimeoutSeconds
+# (300), so the stamp request, the download and the work after it (the signature of the file, the manifest) have to fit in
+# it. The test of this packager asserts the sum.
+$QueryHeadLimitSec     = 20
+$QueryDownloadLimitSec = 240
 
 # --- Functions ---
 
 
-function Assert-AxCryptPayloadIsMsi {
-    <#
-    .SYNOPSIS
-        Throws unless the downloaded file starts with the OLE compound-document
-        signature that every MSI carries.
-    .DESCRIPTION
-        The distribution host answers 200 with an HTML page when a download key
-        no longer resolves, which would otherwise stage as a valid-looking MSI.
-    #>
+function Get-AxCryptStampLength {
+    # The size in bytes that a stamp text of Get-RemoteFileStamp holds, or -1.
+    param([AllowNull()][string]$Stamp)
+    $match = [regex]::Match([string]$Stamp, '(?:^|\|)content-length=(\d{1,15})(?:\||$)')
+    if ($match.Success) { return [int64]$match.Groups[1].Value }
+    return -1
+}
+
+
+function Remove-AxCryptDownload {
+    # Removes the downloaded MSIX and its stamp. A file that is locked stays; the next download replaces it.
     param([Parameter(Mandatory)][string]$Path)
-
-    $expected = [byte[]](0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1)
-    $buffer = New-Object byte[] $expected.Length
-
-    $stream = [System.IO.File]::OpenRead($Path)
-    try { $read = $stream.Read($buffer, 0, $buffer.Length) }
-    finally { $stream.Dispose() }
-
-    if ($read -lt $expected.Length) {
-        throw "Downloaded payload is too small to be an MSI: $Path"
+    foreach ($file in @($Path, "$Path.stamp")) {
+        try { if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force -ErrorAction Stop } } catch { $null = $_ }
     }
-    for ($i = 0; $i -lt $expected.Length; $i++) {
-        if ($buffer[$i] -ne $expected[$i]) {
-            throw "Downloaded payload is not an MSI (no OLE compound-document header): $Path"
+}
+
+
+function Remove-AxCryptStaleParts {
+    # A kill or a Cancel of an earlier run stops it before its cleanup, so its part files (the download and the stamp) stay.
+    # A part file that nothing wrote to for a long time belongs to no run any more, and this removes it.
+    param([Parameter(Mandatory)][string]$Path, [int]$OlderThanMinutes = 30)
+    $limit = (Get-Date).AddMinutes(-1 * $OlderThanMinutes)
+    $folder = Split-Path -Parent $Path
+    $pattern = '{0}.*.part' -f (Split-Path -Leaf $Path)
+    foreach ($file in @(Get-ChildItem -LiteralPath $folder -Filter $pattern -File -ErrorAction SilentlyContinue)) {
+        if ($file.LastWriteTime -lt $limit) {
+            try { Remove-Item -LiteralPath $file.FullName -Force -ErrorAction Stop } catch { $null = $_ }
         }
     }
 }
 
 
-function Get-AxCryptPublishedVersion {
+function Receive-AxCryptMsix {
     <#
     .SYNOPSIS
-        Returns the Windows version shown on the vendor download page.
-    .DESCRIPTION
-        The page lists one version per platform; the match is anchored on the
-        Windows card so a macOS or mobile version is never picked up.
-        Returns $null when the page layout no longer yields a match.
+        Downloads the MSIX to a file of its own, moves it to its place when it is complete, and then writes the stamp of the
+        server file next to it. A second process never reads a file that is not complete, and never finds a stamp for one.
     #>
-    param([switch]$Quiet)
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [AllowEmptyString()][string]$Stamp = '',
+        [switch]$Query,
+        [switch]$Quiet
+    )
 
+    $part = '{0}.{1}.part' -f $Path, [guid]::NewGuid().ToString('N')
+    $limits = @{}
+    # The version query has to end inside the wait that the header tag gives it; the stage may take as long as the download takes.
+    if ($Query) { $limits = @{ ConnectTimeoutSec = 30; MaxTimeSec = $QueryDownloadLimitSec; RetryCount = 0 } }
+    Remove-AxCryptDownload -Path $Path
     try {
-        $html = (curl.exe -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
-        if ($LASTEXITCODE -ne 0) { throw "Failed to fetch AxCrypt download page: $DownloadPageUrl" }
-
-        $m = [regex]::Match($html, '(?s)platform-icon-windows.*?Version\s+(?<ver>\d+(?:\.\d+){1,3})')
-        if (-not $m.Success) { return $null }
-
-        Write-Log "Published Windows version    : $($m.Groups['ver'].Value)" -Quiet:$Quiet
-        return $m.Groups['ver'].Value
+        Invoke-DownloadWithRetry -Url $MsixDownloadUrl -OutFile $part -Quiet:$Quiet @limits
+        Move-Item -LiteralPath $part -Destination $Path -Force -ErrorAction Stop
     }
-    catch {
-        Write-Log "Failed to read AxCrypt download page: $($_.Exception.Message)" -Level WARN -Quiet:$Quiet
-        return $null
+    finally { if (Test-Path -LiteralPath $part) { Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue } }
+    # A stamp that names another size than the file that arrived (the server told one size to the HEAD request and sent
+    # another) would make every later check download again, so such a stamp is not kept.
+    $expectedLength = Get-AxCryptStampLength -Stamp $Stamp
+    if ($Stamp -and $expectedLength -ne (Get-Item -LiteralPath $Path).Length) {
+        Write-Log "The size of the download is not the size that the server named; the stamp is not kept." -Level WARN -Quiet:$Quiet
+        $Stamp = ''
+    }
+    if ($Stamp) {
+        try {
+            $stampPart = '{0}.stamp.{1}.part' -f $Path, [guid]::NewGuid().ToString('N')
+            Set-Content -LiteralPath $stampPart -Value $Stamp -Encoding ASCII -ErrorAction Stop
+            Move-Item -LiteralPath $stampPart -Destination "$Path.stamp" -Force -ErrorAction Stop
+        }
+        catch {
+            # The stamp only saves a download later. Without it the next query downloads again.
+            Write-Log "The stamp of the download was not written: $($_.Exception.Message)" -Level WARN -Quiet:$Quiet
+            if ($stampPart -and (Test-Path -LiteralPath $stampPart)) { Remove-Item -LiteralPath $stampPart -Force -ErrorAction SilentlyContinue }
+        }
     }
 }
 
 
-function Get-AxCryptMsiVersion {
+function Read-AxCryptMsix {
+    # The identity of the MSIX, checked: name, architecture and four-number version. Throws for any other file.
+    param([Parameter(Mandatory)][string]$Path, [switch]$VerifySignature, [switch]$Quiet)
+
+    # The check of the shared downloader skips the name of a part file, so it runs here on the final file, also for a file that
+    # an earlier run left. It records the signer for the stage manifest and removes a file whose signature fails.
+    Test-DownloadedInstallerSignature -Path $Path -Quiet:$Quiet
+    $manifest = Get-MsixManifestDocument -Path $Path
+    $identity = $manifest.Package.Identity
+    if ([string]$identity.Name -ne $PackageIdentity) {
+        throw "MSIX identity is '$($identity.Name)' but '$PackageIdentity' was expected; refusing to stage an unexpected package."
+    }
+    if ([string]$identity.ProcessorArchitecture -ne 'x64') {
+        throw "MSIX architecture is '$($identity.ProcessorArchitecture)' but x64 was expected."
+    }
+    if ([string]$identity.Version -notmatch '^\d+(\.\d+){3}$') {
+        throw "MSIX identity version is not four numbers: '$($identity.Version)'."
+    }
+    $thumbprint = ''
+    if ($VerifySignature) { $thumbprint = Assert-VendorSignature -Path $Path -Name $SignerName }
+    return [pscustomobject]@{ Path = $Path; Version = [string]$identity.Version; Manifest = $manifest; Thumbprint = $thumbprint }
+}
+
+
+function Get-AxCryptPackage {
     <#
     .SYNOPSIS
-        Downloads the current MSI and returns its ProductVersion.
+        Returns the current MSIX (path, version, manifest and, with -VerifySignature, the thumbprint of the signer).
+    .DESCRIPTION
+        The file of an earlier query or stage is read again when it has the size and the stamp of the file on the server.
+        A file that fails the checks is deleted and downloaded once more. -Query is for the version query: its download has
+        time limits that end it inside the wait of the caller.
     #>
-    param([switch]$Quiet)
+    param([switch]$Quiet, [switch]$Query, [switch]$VerifySignature)
 
     Initialize-Folder -Path $BaseDownloadRoot
-    $localMsi = Join-Path $BaseDownloadRoot $MsiFileName
+    Remove-AxCryptStaleParts -Path (Join-Path $BaseDownloadRoot $MsixFileName)
+    $localMsix = Join-Path $BaseDownloadRoot $MsixFileName
+    $stampFile = "$localMsix.stamp"
 
-    Invoke-DownloadWithRetry -Url $MsiDownloadUrl -OutFile $localMsi -Quiet:$Quiet
-    Assert-AxCryptPayloadIsMsi -Path $localMsi
-
-    $props = Get-MsiPropertyMap -MsiPath $localMsi
-    if (-not $props -or [string]::IsNullOrWhiteSpace($props["ProductVersion"])) {
-        throw "Cannot read ProductVersion from AxCrypt MSI."
+    Write-Log "Download URL                 : $MsixDownloadUrl" -Quiet:$Quiet
+    # The version is the identity version inside the MSIX, so the query needs the file. A file that has the stamp of the
+    # server file (size, entity tag, change time) is read again instead of downloaded again.
+    $remoteStamp = Get-RemoteFileStamp -Url $MsixDownloadUrl -TimeoutSec $QueryHeadLimitSec
+    $keptStamp = ''
+    try { $keptStamp = ([string](Get-Content -LiteralPath $stampFile -Raw -ErrorAction SilentlyContinue)).Trim() } catch { $keptStamp = '' }
+    $expectedLength = Get-AxCryptStampLength -Stamp $remoteStamp
+    $reuse = $false
+    if ($remoteStamp -and $remoteStamp -ceq $keptStamp -and $expectedLength -ge 0 -and (Test-Path -LiteralPath $localMsix)) {
+        $reuse = ((Get-Item -LiteralPath $localMsix -ErrorAction SilentlyContinue).Length -eq $expectedLength)
     }
-    return $props["ProductVersion"]
+
+    if ($reuse) {
+        Write-Log "The file of the earlier download has the size and the stamp of the server file; it is not downloaded again." -Quiet:$Quiet
+        try { $package = Read-AxCryptMsix -Path $localMsix -VerifySignature:$VerifySignature -Quiet:$Quiet }
+        catch {
+            Write-Log "The file of the earlier download failed the check ($($_.Exception.Message)); it is downloaded again." -Level WARN -Quiet:$Quiet
+            $reuse = $false
+        }
+    }
+    if (-not $reuse) {
+        Receive-AxCryptMsix -Path $localMsix -Stamp $remoteStamp -Query:$Query -Quiet:$Quiet
+        $package = Read-AxCryptMsix -Path $localMsix -VerifySignature:$VerifySignature -Quiet:$Quiet
+    }
+
+    Write-Log "Latest AxCrypt version       : $($package.Version)" -Quiet:$Quiet
+    return $package
+}
+
+
+function Assert-VendorSignature {
+    <#
+    .SYNOPSIS
+        Throws unless the file has a valid signature of the named organization,
+        and returns the certificate thumbprint.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$Name
+    )
+
+    $signature = Get-AuthenticodeSignature -LiteralPath $Path
+    $subject = if ($signature.SignerCertificate) { [string]$signature.SignerCertificate.Subject } else { '' }
+    if ($signature.Status -ne 'Valid' -or $subject -notmatch ('^CN=' + [regex]::Escape($Name) + '(,|$)')) {
+        throw "The signature of $(Split-Path -Leaf $Path) is not a valid $Name signature (status: $($signature.Status), signer: $subject)."
+    }
+    return [string]$signature.SignerCertificate.Thumbprint
+}
+
+
+function Expand-WindowsAppRuntime {
+    <#
+    .SYNOPSIS
+        Writes the framework package of the redistributable archive to the
+        destination file.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$ZipPath,
+        [Parameter(Mandatory)][string]$Entry,
+        [Parameter(Mandatory)][string]$Destination
+    )
+
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($ZipPath)
+    try {
+        $found = @($zip.Entries | Where-Object { $_.FullName.Replace('\', '/') -ieq $Entry })
+        if ($found.Count -ne 1) { throw "The archive $(Split-Path -Leaf $ZipPath) has no $Entry." }
+        Initialize-Folder -Path (Split-Path -Parent $Destination)
+        [System.IO.Compression.ZipFileExtensions]::ExtractToFile($found[0], $Destination, $true)
+    }
+    finally { $zip.Dispose() }
+}
+
+
+function Assert-FrameworkDependency {
+    <#
+    .SYNOPSIS
+        Throws unless every required PackageDependency of the application is the
+        framework package, at the minimum version or newer.
+
+    .DESCRIPTION
+        Provisioning can report success while a framework package is missing, and
+        the application then does not run.
+    #>
+    param(
+        [Parameter(Mandatory)][xml]$Application,
+        [Parameter(Mandatory)][xml]$Framework
+    )
+
+    $staged = $Framework.Package.Identity
+    $needed = @($Application.SelectNodes("//*[local-name()='Dependencies']/*[local-name()='PackageDependency']"))
+    foreach ($dependency in $needed) {
+        if (@($dependency.Attributes | Where-Object { $_.LocalName -eq 'Optional' -and $_.Value -in 'true', '1' }).Count -gt 0) { continue }
+        $name = $dependency.GetAttribute('Name')
+        $minimum = $dependency.GetAttribute('MinVersion')
+        if ($name -ne [string]$staged.Name) {
+            throw "AxCrypt needs the framework package $name $minimum, which this packager does not stage."
+        }
+        if ([version]$staged.Version -lt [version]$minimum) {
+            throw "AxCrypt needs $name $minimum, and the staged package is $($staged.Version)."
+        }
+    }
+}
+
+
+function Get-WindowsAppRuntimeArchive {
+    <#
+    .SYNOPSIS
+        Returns the path of the redistributable archive with the pinned SHA-256.
+    #>
+    $local = Join-Path $BaseDownloadRoot $RuntimeZipName
+    if ((Test-Path -LiteralPath $local) -and (Get-FileHash -LiteralPath $local -Algorithm SHA256 -ErrorAction Stop).Hash -ne $RuntimeZipSha256) {
+        Remove-Item -LiteralPath $local -Force -ErrorAction Stop
+    }
+    if (-not (Test-Path -LiteralPath $local)) {
+        Write-Log "Downloading $RuntimeZipName..."
+        Invoke-DownloadWithRetry -Url $RuntimeZipUrl -OutFile $local
+    }
+    $actual = (Get-FileHash -LiteralPath $local -Algorithm SHA256 -ErrorAction Stop).Hash
+    if ($actual -ne $RuntimeZipSha256) {
+        Remove-Item -LiteralPath $local -Force -ErrorAction SilentlyContinue
+        throw "SHA256 mismatch for $RuntimeZipName (expected $RuntimeZipSha256, file $actual)."
+    }
+    return $local
 }
 
 
@@ -192,93 +390,74 @@ function Get-AxCryptMsiVersion {
 function Invoke-StageAxCrypt {
     Write-Log ""
     Write-Log ("=" * 60)
-    Write-Log "AxCrypt (x64) - STAGE phase"
+    Write-Log "AxCrypt (x64 MSIX) - STAGE phase"
     Write-Log ("=" * 60)
     Write-Log ""
 
-    Initialize-Folder -Path $BaseDownloadRoot
-
     # --- Download ---
-    # The MSI URL is unversioned, so a cached file from an earlier release
-    # would shadow the current one.
-    $localMsi = Join-Path $BaseDownloadRoot $MsiFileName
-    Write-Log "Local MSI path               : $localMsi"
-    Write-Log "Download URL                 : $MsiDownloadUrl"
-    Write-Log ""
-    Write-Log "Downloading AxCrypt MSI..."
-    Invoke-DownloadWithRetry -Url $MsiDownloadUrl -OutFile $localMsi
+    # The address is unversioned. The file of an earlier query is used again while it has the size and the stamp of the server file.
+    $package = Get-AxCryptPackage -VerifySignature
+    $version = $package.Version
+    $thumbprint = $package.Thumbprint
+    $publisherId = Get-MsixPublisherId -Publisher ([string]$package.Manifest.Package.Identity.Publisher)
 
-    Assert-AxCryptPayloadIsMsi -Path $localMsi
-
-    # --- Extract MSI properties ---
-    $props = Get-MsiPropertyMap -MsiPath $localMsi
-
-    $productName       = $props["ProductName"]
-    $productVersionRaw = $props["ProductVersion"]
-    $manufacturer      = $props["Manufacturer"]
-    $productCode       = $props["ProductCode"]
-
-    if ([string]::IsNullOrWhiteSpace($productVersionRaw)) { throw "MSI ProductVersion missing." }
-    if ([string]::IsNullOrWhiteSpace($productCode))       { throw "MSI ProductCode missing." }
-
-    Write-Log "MSI ProductName              : $productName"
-    Write-Log "MSI ProductVersion           : $productVersionRaw"
-    Write-Log "MSI Manufacturer             : $manufacturer"
-    Write-Log "MSI ProductCode              : $productCode"
+    Write-Log "MSIX publisher id            : $publisherId"
+    Write-Log "MSIX signer thumbprint       : $thumbprint"
     Write-Log ""
 
     # --- Versioned local content folder ---
-    $localContentPath = Join-Path $BaseDownloadRoot $productVersionRaw
+    $localContentPath = Join-Path $BaseDownloadRoot $version
     Initialize-Folder -Path $localContentPath
+    Copy-Item -LiteralPath $package.Path -Destination (Join-Path $localContentPath $MsixFileName) -Force -ErrorAction Stop
 
-    $stagedMsi = Join-Path $localContentPath $MsiFileName
-    if (-not (Test-Path -LiteralPath $stagedMsi)) {
-        Copy-Item -LiteralPath $localMsi -Destination $stagedMsi -Force -ErrorAction Stop
-        Write-Log "Copied MSI to staged folder  : $stagedMsi"
+    # --- Windows App Runtime ---
+    $runtimeZip = Get-WindowsAppRuntimeArchive
+    $dependencyFiles = @()
+    foreach ($architecture in $RuntimeArchitectures) {
+        $relative = "Dependencies\$architecture\$RuntimeFileName"
+        $runtime = Join-Path $localContentPath $relative
+        Expand-WindowsAppRuntime -ZipPath $runtimeZip -Entry "MSIX/win10-$architecture/$RuntimeFileName" -Destination $runtime
+        $null = Assert-VendorSignature -Path $runtime -Name 'Microsoft Corporation'
+        $framework = Get-MsixManifestDocument -Path $runtime
+        Assert-FrameworkDependency -Application $package.Manifest -Framework $framework
+        Write-Log "Dependency staged            : $relative $($framework.Package.Identity.Version)"
+        $dependencyFiles += $relative
     }
-    else {
-        Write-Log "Staged MSI exists. Skipping copy."
-    }
-
-    # --- Derive ARP detection from MSI properties ---
-    # For standard MSI installs the ARP uninstall key name is the ProductCode GUID.
-    $arpRegistryKey = "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\" + $productCode
-
-    Write-Log "ARP RegistryKey              : $arpRegistryKey"
-    Write-Log "ARP DisplayVersion           : $productVersionRaw"
     Write-Log ""
 
-    # --- Generate content wrappers ---
-    $wrapperContent = New-MsiWrapperContent -MsiFileName $MsiFileName
+    # --- Content wrappers ---
+    $wrappers = New-MsixWrapperContent -MsixFileName $MsixFileName -SignatureSha1 $thumbprint `
+        -PublisherId $publisherId -DependencyFileName $dependencyFiles
     Write-ContentWrappers -OutputPath $localContentPath `
-        -InstallPs1Content $wrapperContent.Install `
-        -UninstallPs1Content $wrapperContent.Uninstall
+        -InstallPs1Content $wrappers.Install `
+        -UninstallPs1Content $wrappers.Uninstall
 
     # --- Write stage manifest ---
-    $publisher = $manufacturer
-    if ([string]::IsNullOrWhiteSpace($publisher)) { $publisher = "AxCrypt AB" }
-
+    Remove-EarlierStageInstaller -ContentPath $localContentPath -InstallerFile $MsixFileName
     $manifestPath = Join-Path $localContentPath "stage-manifest.json"
     Write-StageManifest -Path $manifestPath -ManifestData @{
-        AppName         = "AxCrypt $productVersionRaw"
-        Publisher       = $publisher
-        SoftwareVersion = $productVersionRaw
-        InstallerFile   = $MsiFileName
-        InstallerType   = "MSI"
-        InstallArgs     = "/qn /norestart"
-        UninstallArgs   = "/qn /norestart"
-        ProductCode     = $productCode
+        AppName         = "AxCrypt $version"
+        Publisher       = "AxCrypt AB"
+        SoftwareVersion = $version
+        InstallerFile   = $MsixFileName
+        InstallerType   = "MSIX"
+        InstallArgs     = ""
+        UninstallArgs   = ""
         RunningProcess  = @("AxCrypt")
         Detection       = @{
-            Type                = "RegistryKeyValue"
-            RegistryKeyRelative = $arpRegistryKey
-            ValueName           = "DisplayVersion"
-            ExpectedValue       = $productVersionRaw
-            Is64Bit             = $true
+            Type           = "Script"
+            ScriptLanguage = "PowerShell"
+            ScriptText     = (New-MsixDetectionScript -PackageIdentity $PackageIdentity -PublisherId $publisherId -MinimumVersion $version)
         }
     }
 
+    # Save version marker for Package phase
+    Set-Content -LiteralPath (Join-Path $BaseDownloadRoot "staged-version.txt") -Value $version -Encoding ASCII -ErrorAction Stop
+
     Write-Log ""
+    Write-Log "Detection                    : provisioned $PackageIdentity version $version or newer"
+    Write-Log "Note: for the earlier AxCrypt MSI application at this version, first remove axcrypt-3-appsetup-win_x64.msi from the content folder on the share and from the local stage folder." -Level WARN
+    Write-Log "Note: then publish with Overwrite, or delete that application and publish again." -Level WARN
     Write-Log "Stage complete               : $localContentPath"
 
     return $localContentPath
@@ -292,24 +471,20 @@ function Invoke-StageAxCrypt {
 function Invoke-PackageAxCrypt {
     Write-Log ""
     Write-Log ("=" * 60)
-    Write-Log "AxCrypt (x64) - PACKAGE phase"
+    Write-Log "AxCrypt (x64 MSIX) - PACKAGE phase"
     Write-Log ("=" * 60)
     Write-Log ""
 
     # --- Resolve version from local staging ---
     Initialize-Folder -Path $BaseDownloadRoot
 
-    $localMsi = Join-Path $BaseDownloadRoot $MsiFileName
-    if (-not (Test-Path -LiteralPath $localMsi)) {
-        throw "Local MSI not found - run Stage phase first: $localMsi"
+    $versionFile = Join-Path $BaseDownloadRoot "staged-version.txt"
+    if (-not (Test-Path -LiteralPath $versionFile)) {
+        throw "Version marker not found - run Stage phase first: $versionFile"
     }
+    $version = (Get-Content -LiteralPath $versionFile -Raw -ErrorAction Stop).Trim()
 
-    $props = Get-MsiPropertyMap -MsiPath $localMsi
-    if (-not $props -or [string]::IsNullOrWhiteSpace($props["ProductVersion"])) {
-        throw "Cannot read ProductVersion from cached MSI."
-    }
-
-    $localContentPath = Join-Path $BaseDownloadRoot $props["ProductVersion"]
+    $localContentPath = Join-Path $BaseDownloadRoot $version
     $manifestPath     = Join-Path $localContentPath "stage-manifest.json"
 
     # --- Read manifest ---
@@ -318,8 +493,7 @@ function Invoke-PackageAxCrypt {
     Write-Log "AppName                      : $($manifest.AppName)"
     Write-Log "Publisher                    : $($manifest.Publisher)"
     Write-Log "SoftwareVersion              : $($manifest.SoftwareVersion)"
-    Write-Log "Detection Key                : $($manifest.Detection.RegistryKeyRelative)"
-    Write-Log "Detection Value              : $($manifest.Detection.ExpectedValue)"
+    Write-Log "Detection type               : $($manifest.Detection.Type)"
     Write-Log ""
 
     # --- Network share ---
@@ -332,8 +506,7 @@ function Invoke-PackageAxCrypt {
     Write-Log "Network content path         : $networkContentPath"
     Write-Log ""
 
-    # --- Copy staged content to network (recursive: a variant split stages
-    # its payload in a subfolder) ---
+    # --- Copy staged content to network ---
     Sync-StagedContentToNetwork -LocalContentPath $localContentPath -NetworkContentPath $networkContentPath -Manifest $manifest
 
     # --- ConfigMgr application ---
@@ -349,14 +522,10 @@ function Invoke-PackageAxCrypt {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
-
-        $v = Get-AxCryptPublishedVersion -Quiet
-        if (-not $v) { $v = Get-AxCryptMsiVersion -Quiet }
-        if (-not $v) { exit 1 }
-
-        Write-Output $v
+        Write-Output (Get-AxCryptPackage -Quiet -Query).Version
         exit 0
     }
     catch {
@@ -371,7 +540,7 @@ try {
 
     Write-Log ""
     Write-Log ("=" * 60)
-    Write-Log "AxCrypt (x64) Auto-Packager starting"
+    Write-Log "AxCrypt (x64 MSIX) Auto-Packager starting"
     Write-Log ("=" * 60)
     Write-Log ""
     Write-Log ("RunAsUser                    : {0}\{1}" -f $env:USERDOMAIN,$env:USERNAME)
@@ -380,7 +549,7 @@ try {
     Write-Log "SiteCode                     : $SiteCode"
     Write-Log "FileServerPath               : $FileServerPath"
     Write-Log "BaseDownloadRoot             : $BaseDownloadRoot"
-    Write-Log "MsiDownloadUrl               : $MsiDownloadUrl"
+    Write-Log "MsixDownloadUrl              : $MsixDownloadUrl"
     Write-Log ""
 
     if ($StageOnly) {

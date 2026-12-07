@@ -7,6 +7,7 @@ CPE: cpe:2.3:a:mythicsoft:agent_ransack:*:*:*:*:*:*:*:*
 ReleaseNotesUrl: https://www.mythicsoft.com/agentransack/whatsnew/
 DownloadPageUrl: https://www.mythicsoft.com/agentransack/download/
 IconSource: Installer
+VersionQueryTimeoutSeconds: 300
 UpdateCadenceDays: 180
 WsusSupport: Yes
 ArpName: Agent Ransack
@@ -142,7 +143,7 @@ function Resolve-AgentRansackMsiArchive {
 
     Write-Log "Download page URL            : $DownloadPageUrl" -Quiet:$Quiet
 
-    $html = (curl.exe -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
+    $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
     if ($LASTEXITCODE -ne 0) { throw "Failed to fetch Agent Ransack download page: $DownloadPageUrl" }
 
     $rx = [regex]'href\s*=\s*"(?<href>[^"]*?agentransack_x64_msi_(?<build>\d+)\.zip)"'
@@ -398,6 +399,7 @@ function Invoke-PackageAgentRansack {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestAgentRansackVersion -Quiet

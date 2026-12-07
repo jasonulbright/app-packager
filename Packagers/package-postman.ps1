@@ -8,6 +8,7 @@ ReleaseNotesUrl: https://www.postman.com/release-notes/postman-app/
 DownloadPageUrl: https://www.postman.com/downloads/
 SecurityAdvisoryUrl: https://www.postman.com/trust/security/
 IconSource: Installer
+VersionQueryTimeoutSeconds: 600
 UpdateCadenceDays: 14
 WsusSupport: No (PerUserInstall|CustomInstall)
 ArpName: none
@@ -255,6 +256,7 @@ function Invoke-PackagePostman {
 }
 
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $release = Get-LatestPostmanRelease -Quiet

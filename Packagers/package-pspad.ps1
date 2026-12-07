@@ -129,7 +129,7 @@ function Get-LatestPSPadRelease {
     Write-Log "PSPad download page          : $DownloadPageUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch PSPad download page: $DownloadPageUrl" }
 
         $verMatch = [regex]::Match($html, 'current version\s+(?<ver>\d+(?:\.\d+)+)')
@@ -322,6 +322,7 @@ function Invoke-PackagePSPad {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestPSPadRelease -Quiet

@@ -116,7 +116,7 @@ function Get-Odbc18Version {
     Write-Log "Learn page URL               : $LearnPageUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $LearnPageUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $LearnPageUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch ODBC documentation page: $LearnPageUrl" }
 
         $verMatch = [regex]::Match($html, '\b(18\.\d+\.\d+\.\d+)\b')
@@ -139,7 +139,7 @@ function Resolve-Odbc18MsiUrl {
     Write-Log "FWLink URL                   : $FwLinkUrl" -Quiet:$Quiet
 
     try {
-        $final = (curl.exe -L --max-redirs 10 --silent --show-error --write-out "%{url_effective}" --output NUL $FwLinkUrl) -join ''
+        $final = (Invoke-QueryCurl -L --max-redirs 10 --silent --show-error --write-out "%{url_effective}" --output NUL $FwLinkUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to resolve URL: $FwLinkUrl" }
         if ([string]::IsNullOrWhiteSpace($final)) { throw "Could not resolve final MSI URL." }
         if ($final -notmatch '\.msi($|\?)') { throw "Resolved URL does not appear to be an MSI: $final" }
@@ -330,6 +330,7 @@ function Invoke-PackageOdbc18 {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-Odbc18Version -Quiet

@@ -23,8 +23,8 @@ ArpName: none
 
     The install script provisions the bundle for all users with
     Add-AppxProvisionedPackage, the dependencies for the processor
-    architecture and the license file included. It needs no Microsoft Store
-    and no network access. Provisioning reaches an existing user profile at
+    architecture (x64 and x86 on x64 Windows) and the license file included.
+    It needs no Microsoft Store and no network access. Provisioning reaches an existing user profile at
     the next sign-in; the script does not register the package for a user who
     is signed in.
 
@@ -39,6 +39,10 @@ ArpName: none
     because that profile is not loaded; detection reads the provisioning only.
     The effect of a Windows feature upgrade on the provisioned package is not
     verified.
+    Where Windows marks App Installer as part of Windows (seen on Windows 11
+    build 26200), Windows refuses to remove the user copies, and they stay.
+    An install of an older bundle on such a device then fails with Element
+    not found (0x80070490).
 
     Supports two-phase operation:
       -StageOnly    Download, verify, extract the dependencies, write manifest
@@ -123,7 +127,7 @@ $PackageIdentity = "Microsoft.DesktopAppInstaller"
 $BundleFileName  = "Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle"
 $DepsZipName     = "DesktopAppInstaller_Dependencies.zip"
 $DepsJsonName    = "DesktopAppInstaller_Dependencies.json"
-$Architectures   = @('x64', 'arm64')
+$Architectures   = @('x64', 'x86', 'arm64')
 
 $BaseDownloadRoot = Join-Path $DownloadRoot "AppInstaller"
 
@@ -188,7 +192,7 @@ function Get-WinGetRelease {
 
     Write-Log "GitHub releases API          : $GitHubApiUrl" -Quiet:$Quiet
 
-    $json = (curl.exe -L --fail --silent --show-error @(Get-GitHubApiCurlArgs) $GitHubApiUrl) -join ''
+    $json = (Invoke-QueryCurl -L --fail --silent --show-error @(Get-GitHubApiCurlArgs) $GitHubApiUrl) -join ''
     if ($LASTEXITCODE -ne 0) { throw "Failed to query the winget-cli releases API." }
 
     $release = Select-WinGetRelease -Json $json
@@ -300,13 +304,18 @@ function New-AppInstallerInstallScript {
         'try {',
         '    if ([Environment]::OSVersion.Version -lt [version]''10.0.17763'') { throw ''App Installer needs Windows 10 version 1809 (build 17763) or later.'' }',
         '    $processor = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }',
-        '    $folder = switch ($processor) { ''AMD64'' { ''x64'' } ''ARM64'' { ''arm64'' } default { throw "App Installer is not packaged for the $processor processor architecture." } }',
+        # Provisioning on x64 Windows needs the x64 and the x86 dependency packages.
+        '    $folders = @(switch ($processor) { ''AMD64'' { ''x64''; ''x86'' } ''ARM64'' { ''arm64'' } default { throw "App Installer is not packaged for the $processor processor architecture." } })',
         ('    $bundle = Join-Path $PSScriptRoot ''{0}''' -f $BundleFileName),
-        '    $dependencies = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot (''deps\'' + $folder)) -Filter ''*.appx'' | ForEach-Object { $_.FullName })',
-        '    if ($dependencies.Count -eq 0) { throw "No dependency packages for $folder in the content folder." }',
+        '    $dependencies = @(foreach ($folder in $folders) {',
+        '        $found = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot (''deps\'' + $folder)) -Filter ''*.appx'' | ForEach-Object { $_.FullName })',
+        '        if ($found.Count -eq 0) { throw "No dependency packages for $folder in the content folder." }',
+        '        $found',
+        '    })',
         '    $license = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter ''*_License1.xml'' | ForEach-Object { $_.FullName }) | Select-Object -First 1',
         '    if (-not $license) { throw ''The license file is missing from the content folder.'' }',
-        '    Add-AppxProvisionedPackage -Online -PackagePath $bundle -DependencyPackagePath $dependencies -LicensePath $license | Out-Null',
+        (Get-MsixRegionScript),
+        '    Add-AppxProvisionedPackage -Online -PackagePath $bundle -DependencyPackagePath $dependencies -LicensePath $license @regions | Out-Null',
         '}',
         'catch {',
         '    [Console]::Error.WriteLine($_.Exception.Message)',
@@ -323,7 +332,8 @@ function New-AppInstallerUninstallScript {
     return (@(
         '$ErrorActionPreference = ''Stop''',
         'try {',
-        ('    foreach ($package in @(Get-AppxPackage -AllUsers -Name ''{0}'')) {{' -f $PackageIdentity),
+        # Without the Bundle filter the query returns the main package, and a removal for all users works on the bundle.
+        ('    foreach ($package in @(Get-AppxPackage -AllUsers -PackageTypeFilter Bundle -Name ''{0}'')) {{' -f $PackageIdentity),
         '        # A profile that is not loaded fails with 0x80073D19; the provisioning is removed anyway.',
         '        try { Remove-AppxPackage -Package $package.PackageFullName -AllUsers -ErrorAction Stop } catch { }',
         '    }',
@@ -515,6 +525,7 @@ function Invoke-PackageAppInstaller {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $release = Get-WinGetRelease -Quiet

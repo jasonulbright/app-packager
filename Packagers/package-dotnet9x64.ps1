@@ -111,7 +111,7 @@ function Get-LatestDotNet9Version {
     Write-Log "Releases index URL           : $ReleasesIndexUrl" -Quiet:$Quiet
 
     try {
-        $json = (curl.exe -L --fail --silent --show-error $ReleasesIndexUrl) -join ''
+        $json = (Invoke-QueryCurl -L --fail --silent --show-error $ReleasesIndexUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch .NET release info: $ReleasesIndexUrl" }
 
         $releases = ConvertFrom-Json $json
@@ -302,6 +302,7 @@ function Invoke-PackageDotNet9 {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestDotNet9Version -Quiet

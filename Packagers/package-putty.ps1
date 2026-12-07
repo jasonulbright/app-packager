@@ -111,7 +111,7 @@ function Resolve-PuTTYLatestVersion {
     Write-Log "PuTTY download directory      : $DownloadDirUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $DownloadDirUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadDirUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch PuTTY download directory: $DownloadDirUrl" }
 
         if ($html -match 'putty-64bit-([0-9]+\.[0-9]+)-installer\.msi') {
@@ -321,6 +321,7 @@ function Invoke-PackagePuTTY {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Resolve-PuTTYLatestVersion -Quiet

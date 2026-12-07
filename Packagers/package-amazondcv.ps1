@@ -7,6 +7,7 @@ CPE: cpe:2.3:a:amazon:dcv:*:*:*:*:*:*:*:*
 ReleaseNotesUrl: https://docs.aws.amazon.com/dcv/latest/adminguide/doc-history-release-notes.html
 DownloadPageUrl: https://www.amazondcv.com/
 IconSource: Installer
+VersionQueryTimeoutSeconds: 300
 UpdateCadenceDays: 90
 WsusSupport: Yes
 ArpName: Amazon DCV Client | NICE DCV Client
@@ -300,6 +301,7 @@ function Invoke-PackageAmazonDcv {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $localMsi = Get-AmazonDcvMsi -Quiet

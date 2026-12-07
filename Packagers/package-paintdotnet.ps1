@@ -111,7 +111,7 @@ function Get-PaintDotNetRelease {
     Write-Log "GitHub releases API          : $GitHubApiUrl" -Quiet:$Quiet
 
     try {
-        $json = (curl.exe -L --fail --silent --show-error @(Get-GitHubApiCurlArgs) $GitHubApiUrl) -join ''
+        $json = (Invoke-QueryCurl -L --fail --silent --show-error @(Get-GitHubApiCurlArgs) $GitHubApiUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to query GitHub releases API." }
 
         $selected = Select-GitHubReleaseWithAsset -Releases @(ConvertFrom-Json $json) -AssetPattern '^paint\.net\..+\.winmsi\.x64\.zip$'
@@ -345,6 +345,7 @@ function Invoke-PackagePaintDotNet {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestPaintDotNetVersion -Quiet

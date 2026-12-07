@@ -140,7 +140,7 @@ function Resolve-AimpInstaller {
 
     Write-Log "Download redirector URL      : $DownloadRedirectorUrl" -Quiet:$Quiet
 
-    $final = (curl.exe -L --fail --silent --show-error --head --output NUL --write-out '%{url_effective}' $DownloadRedirectorUrl) -join ''
+    $final = (Invoke-QueryCurl -L --fail --silent --show-error --head --output NUL --write-out '%{url_effective}' $DownloadRedirectorUrl) -join ''
     if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($final)) {
         throw "Failed to resolve the AIMP download redirector: $DownloadRedirectorUrl"
     }
@@ -359,6 +359,7 @@ function Invoke-PackageAimp {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestAimpVersion -Quiet

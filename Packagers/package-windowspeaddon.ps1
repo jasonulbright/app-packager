@@ -8,6 +8,7 @@ ReleaseNotesUrl: https://learn.microsoft.com/windows-hardware/get-started/what-s
 DownloadPageUrl: https://learn.microsoft.com/windows-hardware/get-started/adk-install
 SecurityAdvisoryUrl: https://msrc.microsoft.com/update-guide
 IconSource: External
+VersionQueryTimeoutSeconds: 120
 UpdateCadenceDays: 180
 WsusSupport: No (DetectionNotMappable|PayloadInSubfolder)
 ArpName: Windows Assessment and Deployment Kit Windows Preinstallation Environment Add-ons*
@@ -399,6 +400,7 @@ function Invoke-PackageWinPeAddon {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $bootstrapper = Get-StagedBootstrapper -Quiet

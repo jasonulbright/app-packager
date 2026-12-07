@@ -137,7 +137,7 @@ function Get-LatestYubicoPivToolRelease {
     Write-Log "Release index URL            : $ReleaseIndexUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $ReleaseIndexUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $ReleaseIndexUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch Yubico PIV Tool release index: $ReleaseIndexUrl" }
 
         $rx = [regex]'href\s*=\s*"yubico-piv-tool-(?<ver>\d+(?:\.\d+)+)-win64\.msi"'
@@ -356,6 +356,7 @@ function Invoke-PackageYubicoPivTool {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestYubicoPivToolRelease -Quiet

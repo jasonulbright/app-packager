@@ -88,7 +88,7 @@ function Resolve-MsiUrl {
     Write-Log "Download page                : $DownloadPageUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch download page" }
 
         # TODO: replace this regex with one that targets the correct href.
@@ -289,6 +289,7 @@ function Invoke-PackageApp {
 # Must be fast: no staging, no wrappers, no manifest.
 
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         Initialize-Folder -Path $BaseDownloadRoot

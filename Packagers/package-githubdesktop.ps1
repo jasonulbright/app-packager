@@ -140,7 +140,7 @@ function Get-LatestGitHubDesktopRelease {
     Write-Log "Download endpoint            : $DownloadEndpoint" -Quiet:$Quiet
 
     try {
-        $resolved = (curl.exe -sIL --fail --show-error -A "Mozilla/5.0" -o NUL -w "%{url_effective}" $DownloadEndpoint) -join ''
+        $resolved = (Invoke-QueryCurl -sIL --fail --show-error -A "Mozilla/5.0" -o NUL -w "%{url_effective}" $DownloadEndpoint) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to resolve the GitHub Desktop download redirect: $DownloadEndpoint" }
 
         $version = ConvertFrom-GitHubDesktopDownloadUrl -Url $resolved
@@ -344,6 +344,7 @@ function Invoke-PackageGitHubDesktop {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestGitHubDesktopRelease -Quiet

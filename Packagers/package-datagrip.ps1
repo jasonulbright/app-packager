@@ -120,7 +120,7 @@ function Get-LatestDataGripVersion {
     Write-Log "Releases API URL             : $ReleasesApiUrl" -Quiet:$Quiet
 
     try {
-        $json = (curl.exe -L --fail --silent --show-error $ReleasesApiUrl) -join ''
+        $json = (Invoke-QueryCurl -L --fail --silent --show-error $ReleasesApiUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to query the JetBrains releases API." }
 
         $m = [regex]::Match($json, '"version":"(?<ver>\d+\.\d+(?:\.\d+)?)"')
@@ -301,6 +301,7 @@ function Invoke-PackageDataGrip {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestDataGripVersion -Quiet

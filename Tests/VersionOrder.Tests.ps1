@@ -44,7 +44,33 @@ Describe 'The other picks of a version' {
         InModuleScope AppPackagerCommon {
             Compare-SupersedenceVersion -A '3.15.2-x64' -B '3.15.2' | Should -Be 0
             Compare-SupersedenceVersion -A '3.15.2-beta' -B '3.15.2' | Should -Be -1
+            Compare-SupersedenceVersion -A '2.5-64-bit' -B '2.5' | Should -Be 0
             Compare-SupersedenceVersion -A '20250101000000.1' -B '9.1' | Should -Be 1
+        }
+    }
+
+    It 'reads a bit width as no pre-release in the order key and in supersedence: <Text>' -ForEach @(@{ Text = '2.5-64-bit' }) {
+        [string]::CompareOrdinal((Get-VersionOrderKey -Version '2.5 beta'), (Get-VersionOrderKey -Version $Text)) | Should -BeLessThan 0
+        [string]::CompareOrdinal((Get-VersionOrderKey -Version '2.4'), (Get-VersionOrderKey -Version $Text)) | Should -BeLessThan 0
+        InModuleScope AppPackagerCommon -Parameters @{ Text = $Text } {
+            param($Text)
+            Compare-SupersedenceVersion -A $Text -B '2.5' | Should -Be 0
+        }
+    }
+
+    It 'ranks a pre-release below its release for every white space before the word: <Name>' -ForEach @(
+        @{ Name = 'space'; Gap = ' ' }
+        @{ Name = 'tab'; Gap = "`t" }
+        @{ Name = 'two spaces'; Gap = '  ' }
+        @{ Name = 'no-break space'; Gap = [string][char]0x00A0 }
+    ) {
+        $beta = "2.5${Gap}beta"
+        [string]::CompareOrdinal((Get-VersionOrderKey -Version $beta), (Get-VersionOrderKey -Version '2.5')) | Should -BeLessThan 0
+        InModuleScope AppPackagerCommon -Parameters @{ Beta = $beta } {
+            param($Beta)
+            Compare-SupersedenceVersion -A $Beta -B '2.5' | Should -Be -1
+            $apps = @('2.5', $Beta | ForEach-Object { [pscustomobject]@{ Title = "App $($_.Length) $_"; SoftwareVersion = $_; IsExpired = $false } })
+            (Select-SupersedenceOldApplication -Applications $apps -NewTitle 'App 2.6' -NewVersion '2.6').Old.SoftwareVersion | Should -Be '2.5'
         }
     }
 
@@ -95,3 +121,27 @@ Describe 'The other picks of a version' {
         $setup.Directory.Parent.Name | Should -Be '130.1.71.118'
     }
 }
+
+Describe 'The one rule for a pre-release in a version text' {
+    It 'is written once, in the discovery module, and the other modules use it' {
+        $modules = Get-ChildItem -LiteralPath (Join-Path $script:Root 'Packagers') -Filter '*.psm1'
+        $hits = @($modules | Select-String -Pattern 'alpha\|beta\|preview\|rc' -SimpleMatch:$false)
+        @($hits | Group-Object { Split-Path -Leaf $_.Path }).Name | Should -Be @('AppPackagerDiscovery.psm1')
+        $hits.Count | Should -Be 2
+    }
+
+    It 'reads <Text> as a pre-release: <Expected>' -ForEach @(
+        @{ Text = '2.5-beta'; Expected = $true }, @{ Text = "2.5`tbeta"; Expected = $true }, @{ Text = '2.5 RC1'; Expected = $true }
+        @{ Text = '2.5 preview 3'; Expected = $true }, @{ Text = '2.5-64-bit'; Expected = $false }, @{ Text = '2.5-x64'; Expected = $false }
+        @{ Text = '2.5 esr'; Expected = $false }, @{ Text = '2.5'; Expected = $false }, @{ Text = ''; Expected = $false }
+    ) {
+        Test-VersionIsPreRelease -Version $Text | Should -Be $Expected
+    }
+
+    It 'takes the pre-release word and what follows it from a version text' {
+        Remove-VersionPreReleaseWord -Version '2.5 beta 2' | Should -Be '2.5'
+        Remove-VersionPreReleaseWord -Version "2.5`tRC1" | Should -Be '2.5'
+        Remove-VersionPreReleaseWord -Version '2.5 stable' | Should -Be '2.5 stable'
+    }
+}
+

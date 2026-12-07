@@ -112,7 +112,7 @@ function Get-LatestWebView2Version {
     Write-Log "WebView2 version API         : $EdgeVersionUrl" -Quiet:$Quiet
 
     try {
-        $json = (curl.exe -L --fail --silent --show-error $EdgeVersionUrl) -join ''
+        $json = (Invoke-QueryCurl -L --fail --silent --show-error $EdgeVersionUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch version info: $EdgeVersionUrl" }
 
         $response = ConvertFrom-Json $json
@@ -297,6 +297,7 @@ function Invoke-PackageWebView2 {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestWebView2Version -Quiet

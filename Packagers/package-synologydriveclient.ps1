@@ -136,7 +136,7 @@ function Get-LatestSynologyDriveClientRelease {
     Write-Log "Synology archive index       : $ArchiveIndexUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $ArchiveIndexUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $ArchiveIndexUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch Synology archive index: $ArchiveIndexUrl" }
 
         $rx = [regex]'href\s*=\s*"/download/Utility/SynologyDriveClient/(?<rel>(?<ver>\d+\.\d+\.\d+)-(?<build>\d+))"'
@@ -358,6 +358,7 @@ function Invoke-PackageSynologyDriveClient {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestSynologyDriveClientRelease -Quiet

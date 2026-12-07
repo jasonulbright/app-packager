@@ -164,7 +164,7 @@ function Get-LatestMsOpenJdkRelease {
     Write-Log "Latest alias URL             : $LatestAliasUrl" -Quiet:$Quiet
 
     try {
-        $target = (curl.exe -sIL --fail -o NUL -w '%{url_effective}' $LatestAliasUrl) -join ''
+        $target = (Invoke-QueryCurl -sIL --fail -o NUL -w '%{url_effective}' $LatestAliasUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to resolve the latest-version redirect: $LatestAliasUrl" }
 
         $version = ConvertFrom-MsOpenJdkDownloadUrl -Url $target -Major $FeatureVersion -Extension 'msi'
@@ -199,7 +199,7 @@ function Assert-MsOpenJdkFileHash {
         [Parameter(Mandatory)][string]$Sha256Url
     )
 
-    $content = (curl.exe -L --fail --silent --show-error $Sha256Url) -join "`n"
+    $content = (Invoke-QueryCurl -L --fail --silent --show-error $Sha256Url) -join "`n"
     if ($LASTEXITCODE -ne 0) { throw "Failed to download checksum file: $Sha256Url" }
 
     $fileName = Split-Path -Path $Path -Leaf
@@ -411,6 +411,7 @@ function Invoke-PackageMsOpenJdk17Msi {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $rel = Get-LatestMsOpenJdkRelease -Quiet

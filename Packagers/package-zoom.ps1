@@ -120,7 +120,7 @@ function Get-LatestZoomVersion {
     Write-Log "Zoom version probe URL       : $VersionProbeUrl" -Quiet:$Quiet
 
     try {
-        $effective = (curl.exe --silent --show-error --head --location `
+        $effective = (Invoke-QueryCurl --silent --show-error --head --location `
             --write-out "%{url_effective}" --output NUL $VersionProbeUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to probe Zoom download redirect: $VersionProbeUrl" }
 
@@ -311,6 +311,7 @@ function Invoke-PackageZoom {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestZoomVersion -Quiet

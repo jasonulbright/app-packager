@@ -138,7 +138,7 @@ function Get-LatestProtonVpnRelease {
     Write-Log "Release feed URL             : $ReleaseFeedUrl" -Quiet:$Quiet
 
     try {
-        $json = (curl.exe -L --fail --silent --show-error $ReleaseFeedUrl) -join ''
+        $json = (Invoke-QueryCurl -L --fail --silent --show-error $ReleaseFeedUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch Proton VPN release feed: $ReleaseFeedUrl" }
 
         $feed = ConvertFrom-Json $json
@@ -344,6 +344,7 @@ function Invoke-PackageProtonVpn {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestProtonVpnRelease -Quiet

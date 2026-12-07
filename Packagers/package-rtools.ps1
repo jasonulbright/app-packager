@@ -121,7 +121,7 @@ function Get-LatestRtoolsRelease {
     Write-Log "Rtools index                 : $IndexUrl" -Quiet:$Quiet
 
     try {
-        $index = (curl.exe -L --fail --silent --show-error $IndexUrl) -join "`n"
+        $index = (Invoke-QueryCurl -L --fail --silent --show-error $IndexUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the Rtools index: $IndexUrl" }
 
         # Lines are listed as rtools<major><minor>/rtools.html (rtools45 = 4.5).
@@ -132,7 +132,7 @@ function Get-LatestRtoolsRelease {
         $newest = $lines | Sort-Object { [version]$_.Line } -Descending | Select-Object -First 1
 
         $pageUrl = '{0}{1}/rtools.html' -f $IndexUrl, $newest.Folder
-        $page = (curl.exe -L --fail --silent --show-error (ConvertTo-SafeCurlUrl $pageUrl)) -join "`n"
+        $page = (Invoke-QueryCurl -L --fail --silent --show-error (ConvertTo-SafeCurlUrl $pageUrl)) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the Rtools page: $pageUrl" }
 
         # The aarch64 installer carries "-aarch64-" in its name, so this pattern
@@ -332,6 +332,7 @@ function Invoke-PackageRtools {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $rel = Get-LatestRtoolsRelease -Quiet

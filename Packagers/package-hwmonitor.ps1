@@ -137,7 +137,7 @@ function Resolve-HwMonitorInstallerUrl {
     $interstitial = "$DownloadBase/$FileName"
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error (ConvertTo-SafeCurlUrl $interstitial)) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error (ConvertTo-SafeCurlUrl $interstitial)) -join "`n"
         if ($LASTEXITCODE -eq 0) {
             $m = [regex]::Match($html, 'href\s*=\s*"(?<url>https?://[^"]*?' + [regex]::Escape($FileName) + ')"')
             if ($m.Success -and $m.Groups['url'].Value -ne $interstitial) {
@@ -166,7 +166,7 @@ function Get-LatestHwMonitorVersion {
     Write-Log "Download page URL            : $DownloadPageUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch HWMonitor download page: $DownloadPageUrl" }
 
         # Release files are hwmonitor_<version>.exe; the version carries two or
@@ -377,6 +377,7 @@ function Invoke-PackageHwMonitor {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestHwMonitorVersion -Quiet

@@ -120,7 +120,7 @@ function Get-LatestCCleanerVersion {
 
     try {
         # The vendor site answers 403 to a request without a browser user agent.
-        $html = (curl.exe -L --fail --silent --show-error -A 'Mozilla/5.0' $VersionHistoryUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error -A 'Mozilla/5.0' $VersionHistoryUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch CCleaner version history: $VersionHistoryUrl" }
 
         $rx = [regex]'v(?<ver>\d+\.\d+\.\d+)'
@@ -353,6 +353,7 @@ function Invoke-PackageCCleaner {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestCCleanerVersion -Quiet

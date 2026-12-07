@@ -118,7 +118,7 @@ function Get-LatestPythonVersion {
     Write-Log "Python versions API          : $VersionApiUrl" -Quiet:$Quiet
 
     try {
-        $json = (curl.exe -L --fail --silent --show-error $VersionApiUrl) -join ''
+        $json = (Invoke-QueryCurl -L --fail --silent --show-error $VersionApiUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch Python version info: $VersionApiUrl" }
 
         $cycles = ConvertFrom-Json $json
@@ -333,6 +333,7 @@ function Invoke-PackagePython {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $rel = Get-LatestPythonVersion -Quiet

@@ -273,6 +273,7 @@ function Invoke-PackageCorrettoJDK11X64 {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $rel = Get-LatestCorrettoRelease -FeatureVersion $FeatureVersion -Architecture $Architecture -Quiet

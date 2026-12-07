@@ -117,7 +117,7 @@ function Get-LatestLibreOfficeVersion {
     Write-Log "LibreOffice CDN stable       : $CdnStableUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $CdnStableUrl) -join ''
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $CdnStableUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to query LibreOffice CDN." }
 
         # Extract version folder names (e.g., "26.2.0/") from href attributes
@@ -134,7 +134,7 @@ function Get-LatestLibreOfficeVersion {
         $versions = @($versions)
         foreach ($candidate in $versions) {
             $msiUrl = "${CdnStableUrl}$candidate/win/x86_64/LibreOffice_${candidate}_Win_x86-64.msi"
-            $status = (curl.exe -L --silent --range 0-0 --output NUL --write-out '%{http_code}' --max-time 60 $msiUrl) -join ''
+            $status = (Invoke-QueryCurl -L --silent --range 0-0 --output NUL --write-out '%{http_code}' --max-time 60 $msiUrl) -join ''
             if ($status -in @('200', '206')) {
                 if ($candidate -ne $versions[0]) {
                     Write-Log "LibreOffice $($versions[0]) is listed but its installer is not served yet (HTTP $status on $candidate); using $candidate." -Level WARN -Quiet:$Quiet
@@ -344,6 +344,7 @@ function Invoke-PackageLibreOffice {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestLibreOfficeVersion -Quiet

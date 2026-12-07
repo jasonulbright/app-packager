@@ -141,7 +141,7 @@ function Get-LatestKDiff3Release {
     Write-Log "KDiff3 stable archive        : $ArchiveUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $ArchiveUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $ArchiveUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch KDiff3 archive index." }
 
         $rx = [regex]'kdiff3-(?<ver>\d+(?:\.\d+)+)-windows-x86_64\.exe'
@@ -334,6 +334,7 @@ function Invoke-PackageKDiff3 {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestKDiff3Release -Quiet

@@ -7,6 +7,7 @@ CPE: cpe:2.3:a:displaylink:displaylink_graphics:*:*:*:*:*:*:*:*
 ReleaseNotesUrl: https://support.displaylink.com/knowledgebase/topics/106669-windows-release-notes
 DownloadPageUrl: https://www.synaptics.com/products/displaylink-graphics/downloads/windows
 IconSource: Installer
+VersionQueryTimeoutSeconds: 300
 UpdateCadenceDays: 120
 WsusSupport: Yes
 ArpName: DisplayLink Graphics*
@@ -138,7 +139,7 @@ function Resolve-DisplayLinkInstallerUrl {
 
     Write-Log "DisplayLink download index   : $DownloadIndexUrl" -Quiet:$Quiet
 
-    $indexHtml = (curl.exe -L --fail --silent --show-error $DownloadIndexUrl) -join "`n"
+    $indexHtml = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadIndexUrl) -join "`n"
     if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the DisplayLink download index." }
 
     $rx = [regex]'downloads/windows-(?<major>\d+)\.(?<minor>\d+)-m(?<milestone>\d+)-public'
@@ -161,7 +162,7 @@ function Resolve-DisplayLinkInstallerUrl {
     Write-Log "Newest public release        : $($best.Label)" -Quiet:$Quiet
     Write-Log "Release page                 : $nodeUrl" -Quiet:$Quiet
 
-    $nodeHtml = (curl.exe -L --fail --silent --show-error "$nodeUrl`?filetype=exe") -join "`n"
+    $nodeHtml = (Invoke-QueryCurl -L --fail --silent --show-error "$nodeUrl`?filetype=exe") -join "`n"
     if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the DisplayLink release page: $nodeUrl" }
 
     $fileRx = [regex]'(?i)(?<href>/sites/default/files/exe_files/[^"'']+\.exe)'
@@ -369,6 +370,7 @@ function Invoke-PackageDisplayLink {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         Initialize-Folder -Path $BaseDownloadRoot

@@ -271,6 +271,7 @@ function Invoke-PackageTemurinJDK21 {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $rel = Get-LatestTemurinRelease -FeatureVersion $FeatureVersion -ImageType $ImageType -Architecture $Architecture -Quiet

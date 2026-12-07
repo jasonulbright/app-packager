@@ -180,7 +180,7 @@ function Get-LatestTableauRelease {
 
     Write-Log "Tableau release page         : $ReleasePageUrl" -Quiet:$Quiet
 
-    $html = (curl.exe -L --fail --silent --show-error @(Get-TableauBrowserCurlArgs) $ReleasePageUrl) -join "`n"
+    $html = (Invoke-QueryCurl -L --fail --silent --show-error @(Get-TableauBrowserCurlArgs) $ReleasePageUrl) -join "`n"
     if ($LASTEXITCODE -ne 0) { throw "Failed to read the Tableau release page: $ReleasePageUrl" }
 
     $version = Get-TableauVersionFromPage -Html $html
@@ -429,6 +429,7 @@ function Invoke-PackageTableau {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = if ($SourceFolder) { Get-TableauLocalInstaller -Quiet } else { Get-LatestTableauRelease -Quiet }

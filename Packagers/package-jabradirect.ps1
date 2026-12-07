@@ -142,7 +142,7 @@ function Get-LatestJabraDirectVersion {
     Write-Log "Release notes URL            : $ReleaseNotesUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error -A "Mozilla/5.0" $ReleaseNotesUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error -A "Mozilla/5.0" $ReleaseNotesUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the release-notes page: $ReleaseNotesUrl" }
 
         $version = Get-JabraDirectVersionFromPage -Html $html
@@ -394,6 +394,7 @@ function Invoke-PackageJabraDirect {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $version = Get-LatestJabraDirectVersion -Quiet

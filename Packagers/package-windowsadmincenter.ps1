@@ -8,6 +8,7 @@ ReleaseNotesUrl: https://learn.microsoft.com/windows-server/manage/windows-admin
 DownloadPageUrl: https://www.microsoft.com/evalcenter/download-windows-admin-center
 SecurityAdvisoryUrl: https://msrc.microsoft.com/update-guide
 IconSource: Installer
+VersionQueryTimeoutSeconds: 900
 UpdateCadenceDays: 90
 WsusSupport: Yes
 ArpName: Windows Admin Center*
@@ -362,6 +363,7 @@ function Invoke-PackageWindowsAdminCenter {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $installer = Get-StagedInstaller -Quiet

@@ -143,7 +143,7 @@ function Get-TyporaStableVersion {
     Write-Log "Typora release channel       : $ReleaseChannelUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $ReleaseChannelUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $ReleaseChannelUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch Typora release channel page: $ReleaseChannelUrl" }
 
         $rx = [regex]'<h2[^>]*>\s*(?<ver>\d+\.\d+\.\d+)\s*</h2>'
@@ -329,6 +329,7 @@ function Invoke-PackageTypora {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-TyporaStableVersion -Quiet

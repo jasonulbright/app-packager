@@ -21,6 +21,8 @@
         'Test-MecmTitleStartsWith'
         'Find-MecmApplicationByName'
         'Get-VersionOrderKey'
+        'Test-VersionIsPreRelease'
+        'Remove-VersionPreReleaseWord'
     )
     CmdletsToExport   = @()
     VariablesToExport = @()

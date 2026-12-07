@@ -148,7 +148,7 @@ function Get-LatestTightVNCRelease {
     Write-Log "TightVNC download page       : $DownloadPageUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error -A "Mozilla/5.0" $DownloadPageUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error -A "Mozilla/5.0" $DownloadPageUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch TightVNC download page: $DownloadPageUrl" }
 
         $rx = [regex]'https://www\.tightvnc\.com/download/(?<ver>\d+(\.\d+)+)/(?<file>tightvnc-\d+(\.\d+)+-gpl-setup-64bit\.msi)'
@@ -361,6 +361,7 @@ function Invoke-PackageTightVNC {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestTightVNCRelease -Quiet

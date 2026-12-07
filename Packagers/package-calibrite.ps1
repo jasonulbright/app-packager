@@ -140,7 +140,7 @@ function Resolve-CalibriteRelease {
     Write-Log "Release API URL              : $ReleaseApiUrl" -Quiet:$Quiet
 
     try {
-        $json = (curl.exe -L --fail --silent --show-error -H "Accept: application/vnd.github+json" @(Get-GitHubApiCurlArgs) $ReleaseApiUrl) -join "`n"
+        $json = (Invoke-QueryCurl -L --fail --silent --show-error -H "Accept: application/vnd.github+json" @(Get-GitHubApiCurlArgs) $ReleaseApiUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch Calibrite PROFILER release metadata." }
 
         $release = Select-GitHubReleaseByAsset -Releases @($json | ConvertFrom-Json) -AssetFilter { $_.name -match '^calibrite-PROFILER-Setup-\d+(\.\d+)+\.exe$' }
@@ -331,6 +331,7 @@ function Invoke-PackageCalibrite {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $r = Resolve-CalibriteRelease -Quiet

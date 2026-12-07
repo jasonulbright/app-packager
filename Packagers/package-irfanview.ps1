@@ -141,7 +141,7 @@ function Get-LatestIrfanViewRelease {
     Write-Log "IrfanView 64-bit page        : $Download64Url" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $Download64Url) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $Download64Url) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch IrfanView 64-bit download page." }
 
         $rx = [regex]'iview(?<digits>\d{3,4})_x64\.zip'
@@ -328,6 +328,7 @@ function Invoke-PackageIrfanView {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestIrfanViewRelease -Quiet

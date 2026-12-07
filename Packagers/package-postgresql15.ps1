@@ -121,7 +121,7 @@ function Get-LatestPostgreSQLVersion {
     Write-Log "Version API URL              : $VersionApiUrl" -Quiet:$Quiet
 
     try {
-        $json = (curl.exe -L --fail --silent --show-error $VersionApiUrl) -join ''
+        $json = (Invoke-QueryCurl -L --fail --silent --show-error $VersionApiUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to query endoflife.date API." }
 
         $cycles = ConvertFrom-Json $json
@@ -298,6 +298,7 @@ function Invoke-PackagePostgreSQL {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestPostgreSQLVersion -Quiet

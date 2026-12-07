@@ -137,7 +137,7 @@ function Get-LatestCalibreRelease {
     Write-Log "calibre dist redirect        : $DistRedirectUrl" -Quiet:$Quiet
 
     try {
-        $headers = (curl.exe -s -I --fail --show-error $DistRedirectUrl) -join "`n"
+        $headers = (Invoke-QueryCurl -s -I --fail --show-error $DistRedirectUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to query the calibre dist redirect: $DistRedirectUrl" }
 
         $m = [regex]::Match($headers, '(?im)^location:\s*(?<url>\S+calibre-64bit-(?<ver>\d+(?:\.\d+)+)\.msi)\s*$')
@@ -332,6 +332,7 @@ function Invoke-PackageCalibre {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestCalibreRelease -Quiet

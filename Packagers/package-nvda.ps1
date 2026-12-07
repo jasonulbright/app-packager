@@ -131,7 +131,7 @@ function Get-LatestNvdaRelease {
     Write-Log "NVDA update check endpoint   : $UpdateCheckUrl" -Quiet:$Quiet
 
     try {
-        $lines = curl.exe -L --fail --silent --show-error $UpdateCheckUrl
+        $lines = Invoke-QueryCurl -L --fail --silent --show-error $UpdateCheckUrl
         if ($LASTEXITCODE -ne 0) { throw "Failed to query the NVDA update-check endpoint." }
 
         $fields = @{}
@@ -372,6 +372,7 @@ function Invoke-PackageNvda {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestNvdaRelease -Quiet

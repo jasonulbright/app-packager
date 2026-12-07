@@ -137,7 +137,7 @@ function Get-LatestVagrantRelease {
     Write-Log "Vagrant releases index       : $ReleaseIndexUrl" -Quiet:$Quiet
 
     try {
-        $indexHtml = (curl.exe -L --fail --silent --show-error $ReleaseIndexUrl) -join "`n"
+        $indexHtml = (Invoke-QueryCurl -L --fail --silent --show-error $ReleaseIndexUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch Vagrant releases index: $ReleaseIndexUrl" }
 
         $verRx = [regex]'href\s*=\s*"[^"]*?/vagrant/(?<ver>\d+\.\d+\.\d+)/"'
@@ -152,7 +152,7 @@ function Get-LatestVagrantRelease {
         $ordered = @($versions) | Sort-Object { [version]$_ } -Descending
         foreach ($v in $ordered) {
             $versionUrl = "$ReleaseIndexUrl$v/"
-            $html = (curl.exe -L --fail --silent --show-error (ConvertTo-SafeCurlUrl $versionUrl)) -join "`n"
+            $html = (Invoke-QueryCurl -L --fail --silent --show-error (ConvertTo-SafeCurlUrl $versionUrl)) -join "`n"
             if ($LASTEXITCODE -ne 0) { continue }
 
             $fileName = "vagrant_${v}_windows_amd64.msi"
@@ -356,6 +356,7 @@ function Invoke-PackageVagrant {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestVagrantRelease -Quiet

@@ -402,7 +402,7 @@ function Assert-DownloadAvailable {
     #>
     param([Parameter(Mandatory)][string]$Url, [string]$What = 'The installer file')
     $code = ''
-    try { $code = ([string]((curl.exe -L --silent --range 0-0 --output NUL --write-out '%{http_code}' --max-time 60 --max-redirs 10 $Url) -join '')).Trim() } catch { $code = 'error' }
+    try { $code = ([string]((Invoke-QueryCurl -L --silent --range 0-0 --output NUL --write-out '%{http_code}' --max-time 60 --max-redirs 10 $Url) -join '')).Trim() } catch { $code = 'error' }
     if ($code -notin @('200', '206')) {
         throw ("{0} is not published at {1} (HTTP status {2}). The version was announced before the file was published, or the file moved. Nothing was downloaded." -f $What, $Url, $(if ($code) { $code } else { 'none' }))
     }
@@ -449,7 +449,7 @@ function Invoke-DownloadFromAddresses {
         catch {
             # The error of the download does not say what the host answered; one more small request does.
             $code = ''
-            try { $code = ([string]((curl.exe -L --silent --range 0-0 --output NUL --write-out '%{http_code}' --max-time 30 --max-redirs 10 @ExtraCurlArgs (ConvertTo-SafeCurlUrl $url) 2>$null) -join '')).Trim() } catch { $code = '' }
+            try { $code = ([string]((Invoke-QueryCurl -L --silent --range 0-0 --output NUL --write-out '%{http_code}' --max-time 30 --max-redirs 10 @ExtraCurlArgs (ConvertTo-SafeCurlUrl $url) 2>$null) -join '')).Trim() } catch { $code = '' }
             $answer = if ($code -match '^[1-5]\d\d$') { "the host answers HTTP $code" } else { 'the host gives no HTTP answer' }
             $reason = '{0} ({1})' -f $_.Exception.Message, $answer
         }
@@ -944,6 +944,180 @@ function Get-RecordedInstallerSignature {
 }
 Export-ModuleMember -Function Test-DownloadedInstallerSignature, Get-RecordedInstallerSignature
 
+function Invoke-CurlDownload {
+    <#
+    .SYNOPSIS
+        Runs curl.exe with the given arguments and gives its exit code. A function of its own so that a test can replace it.
+    #>
+    param([Parameter(Mandatory)][string[]]$Arguments)
+
+    # Windows PowerShell 5.1 turns curl's stderr text into a terminating error under ErrorAction Stop,
+    # which skipped the exit code check and the fallback. Read the exit code instead.
+    $savedEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { & curl.exe @Arguments 2>$null } finally { $ErrorActionPreference = $savedEap }
+    return $LASTEXITCODE
+}
+
+function Get-AppPackagerUserAgent {
+    # The User-Agent text that Invoke-WebRequest of this host sends, built the same way, so that a vendor or a CDN that
+    # refuses a request without one answers as before. Windows PowerShell 5.1: "Mozilla/5.0 (Windows NT; Windows NT 10.0;
+    # en-US) WindowsPowerShell/5.1.x". PowerShell 7: "Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.x; en-US)
+    # PowerShell/7.x". A test compares the text with the one that Invoke-WebRequest sends to a listener.
+    $version = [System.Environment]::OSVersion.Version.ToString(2)
+    $culture = [System.Globalization.CultureInfo]::CurrentCulture.Name
+    if ($PSVersionTable.PSEdition -eq 'Core') {
+        return ('Mozilla/5.0 (Windows NT {0}; {1}; {2}) PowerShell/{3}' -f $version, [System.Runtime.InteropServices.RuntimeInformation]::OSDescription, $culture, $PSVersionTable.PSVersion)
+    }
+    return ('Mozilla/5.0 (Windows NT; Windows NT {0}; {1}) WindowsPowerShell/{2}' -f $version, $culture, $PSVersionTable.PSVersion)
+}
+
+function Get-DownloadFailureText {
+    # The cause of a failed HttpClient call, always one of a fixed set of sentences. Windows PowerShell 5.1 shows only "One or
+    # more errors occurred." for a Task failure, so every inner exception is read. The text of a .NET exception is never
+    # passed on: it can hold a host name, a port or a query. An unknown cause gives "The download failed (<type name>)."
+    param([Parameter(Mandatory)][System.Exception]$Exception)
+    $chain = New-Object System.Collections.Generic.List[object]
+    $e = $Exception
+    while ($e -and $chain.Count -lt 20) { $chain.Add($e); $e = $e.InnerException }
+    foreach ($e in $chain) {
+        if ($e -is [System.TimeoutException]) { return [string]$e.Message }
+    }
+    foreach ($e in $chain) {
+        if ($e -is [System.Net.Sockets.SocketException]) {
+            switch ($e.SocketErrorCode) {
+                'ConnectionRefused' { return 'The server refused the connection.' }
+                { $_ -in 'HostNotFound', 'NoData', 'TryAgain' } { return 'The host name does not resolve.' }
+                'TimedOut' { return 'The connection timed out.' }
+                { $_ -in 'NetworkUnreachable', 'HostUnreachable' } { return 'The network or the host cannot be reached.' }
+                { $_ -in 'ConnectionReset', 'ConnectionAborted', 'Shutdown', 'Disconnecting' } { return 'The server closed the connection.' }
+            }
+        }
+    }
+    foreach ($e in $chain) {
+        if ($e -is [System.Net.WebException]) {
+            switch ($e.Status) {
+                'NameResolutionFailure' { return 'The host name does not resolve.' }
+                'ConnectFailure' { return 'The connection did not open.' }
+                { $_ -in 'SecureChannelFailure', 'TrustFailure' } { return 'The TLS handshake failed.' }
+                'Timeout' { return 'The connection timed out.' }
+                { $_ -in 'ConnectionClosed', 'ReceiveFailure', 'SendFailure', 'KeepAliveFailure', 'PipelineFailure' } { return 'The server closed the connection.' }
+            }
+        }
+        if ($e -is [System.Security.Authentication.AuthenticationException]) { return 'The TLS handshake failed.' }
+        if ($e -is [System.IO.IOException] -and ([string]$e.Message) -match '(?i)handshake|\bSSL\b|\bTLS\b|secure channel|certificate') { return 'The TLS handshake failed.' }
+    }
+    foreach ($e in $chain) {
+        if ($e -is [System.IO.IOException] -and ([string]$e.Message) -match '(?i)forcibly closed|connection.*(closed|reset|aborted)|unexpected EOF|prematurely') { return 'The server closed the connection.' }
+        if ($e -is [System.Net.Http.HttpRequestException] -and ([string]$e.Message) -match 'status code does not indicate success: (\d{3})') { return ('The server answered with status {0}.' -f $Matches[1]) }
+    }
+    return ('The download failed ({0}).' -f $chain[$chain.Count - 1].GetType().Name)
+}
+
+$script:VersionQueryMode = $false
+# Limits of Invoke-QueryCurl, in seconds. A test sets other values in the module scope.
+$script:QueryCurlConnectSec = 30
+$script:QueryCurlMaxTimeSec = 120
+
+function Enter-VersionQueryMode {
+    <#
+    .SYNOPSIS
+        Marks the packager that runs as a latest version check, so that the downloads of Invoke-DownloadWithRetry wait at
+        most 30 seconds for a connection.
+    .DESCRIPTION
+        Every packager calls this first in its -GetLatestVersionOnly branch, so the limit also holds when a person or a script
+        starts the packager with that switch. The mark is a variable of this module, not of the process: every packager
+        imports the module again with -Force when it starts, which clears the mark, so a stage in the same console after a
+        query has no connect limit. The app and Invoke-AppPackagerBuild.ps1 start the query as a child process and set the
+        environment variable APP_PACKAGER_VERSION_QUERY for that child only. The direct reads of pages and APIs have their
+        limits through Invoke-QueryCurl.
+    #>
+    $script:VersionQueryMode = $true
+}
+
+function Invoke-QueryCurl {
+    <#
+    .SYNOPSIS
+        Runs curl.exe for a read of a page, an API answer or the headers of a file in a version query, with a limit for the
+        connection and a limit for the whole read.
+    .DESCRIPTION
+        Takes the arguments of curl.exe as they are (a list inside the arguments is spread). The limits come first, so an
+        argument of the caller (--max-time) replaces them. The output is the output of curl.exe, and $LASTEXITCODE is its exit
+        code. A download of a file does not use this function: it goes through Invoke-DownloadWithRetry.
+    #>
+    $flat = New-Object System.Collections.Generic.List[string]
+    foreach ($argument in $args) {
+        if ($argument -is [System.Array]) { foreach ($inner in $argument) { $flat.Add([string]$inner) } }
+        else { $flat.Add([string]$argument) }
+    }
+    $all = @('--connect-timeout', [string]$script:QueryCurlConnectSec, '--max-time', [string]$script:QueryCurlMaxTimeSec) + $flat.ToArray()
+    $savedEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { & curl.exe @all } finally { $ErrorActionPreference = $savedEap }
+    $code = $LASTEXITCODE
+    Set-Variable -Name LASTEXITCODE -Value $code -Scope Global
+}
+
+function Invoke-BoundedWebDownload {
+    <#
+    .SYNOPSIS
+        Downloads a file through the system proxy and gives up when TimeoutSec seconds in total have passed.
+
+    .DESCRIPTION
+        Invoke-WebRequest -TimeoutSec limits only the wait for the headers, so a body that trickles in has no end. This
+        function waits for the headers and for every read of the body with the time that is left, and throws when it is
+        used up. It starts no job and no runspace and calls no script block on another thread.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Url,
+        [Parameter(Mandatory)][string]$OutFile,
+        [Parameter(Mandatory)][ValidateRange(1, 3600)][double]$TimeoutSec
+    )
+
+    Add-Type -AssemblyName System.Net.Http -ErrorAction Stop
+    $timer = [System.Diagnostics.Stopwatch]::StartNew()
+    $handler = New-Object System.Net.Http.HttpClientHandler
+    $client = $null; $response = $null; $stream = $null; $file = $null
+    try {
+        try {
+            $handler.AllowAutoRedirect = $true
+            $handler.MaxAutomaticRedirections = 20
+            [System.Net.WebRequest]::DefaultWebProxy.Credentials = [System.Net.CredentialCache]::DefaultNetworkCredentials
+            $handler.Proxy = [System.Net.WebRequest]::DefaultWebProxy
+            $client = New-Object System.Net.Http.HttpClient($handler)
+            $client.Timeout = [System.Threading.Timeout]::InfiniteTimeSpan
+            $client.DefaultRequestHeaders.UserAgent.ParseAdd((Get-AppPackagerUserAgent))
+
+            $task = $client.GetAsync($Url, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead)
+            if (-not $task.Wait([int][math]::Max(1, ($TimeoutSec - $timer.Elapsed.TotalSeconds) * 1000))) {
+                $client.CancelPendingRequests()
+                throw (New-Object System.TimeoutException(('The server sent no answer in {0} seconds.' -f $TimeoutSec)))
+            }
+            $response = $task.Result
+            [void]$response.EnsureSuccessStatusCode()
+            $streamTask = $response.Content.ReadAsStreamAsync()
+            if (-not $streamTask.Wait([int][math]::Max(1, ($TimeoutSec - $timer.Elapsed.TotalSeconds) * 1000))) { throw (New-Object System.TimeoutException(('The transfer passed {0} seconds.' -f $TimeoutSec))) }
+            $stream = $streamTask.Result
+            $file = [System.IO.File]::Create($OutFile)
+            $buffer = New-Object byte[] 81920
+            while ($true) {
+                $read = $stream.ReadAsync($buffer, 0, $buffer.Length)
+                if (-not $read.Wait([int][math]::Max(1, ($TimeoutSec - $timer.Elapsed.TotalSeconds) * 1000))) { throw (New-Object System.TimeoutException(('The transfer passed {0} seconds.' -f $TimeoutSec))) }
+                if ($read.Result -le 0) { break }
+                $file.Write($buffer, 0, $read.Result)
+            }
+        }
+        catch { throw (Get-DownloadFailureText -Exception $_.Exception) }
+    }
+    finally {
+        if ($file) { $file.Dispose() }
+        if ($stream) { $stream.Dispose() }
+        if ($response) { $response.Dispose() }
+        if ($client) { $client.Dispose() }
+        $handler.Dispose()
+    }
+}
+
 function Invoke-DownloadWithRetry {
     <#
     .SYNOPSIS
@@ -960,6 +1134,11 @@ function Invoke-DownloadWithRetry {
         fallback sends default credentials to the system proxy (Kerberos/NTLM
         auth proxies) and suppresses the 5.1 progress bar that cripples
         download throughput. TLS 1.2 is forced at module import.
+
+        With -MaxTimeSec the whole call, curl and the fallback together, ends inside that time. The fallback then runs
+        through Invoke-BoundedWebDownload with the time that is left. A curl transfer that used all of the time (exit code
+        28 after about -MaxTimeSec seconds) does not start the fallback. Exit code 28 after a shorter time is a connection
+        that did not open, and the fallback still runs for it.
 
         Throws on final failure (both methods, all attempts).
 
@@ -978,27 +1157,43 @@ function Invoke-DownloadWithRetry {
 
         [int]$RetryDelaySec = 5,
 
+        # Seconds to wait for a connection (curl; the fallback without -MaxTimeSec). -1 (default): 30 in a latest version check (the
+        # mark of Enter-VersionQueryMode, or the environment variable APP_PACKAGER_VERSION_QUERY=1 that the app sets for the child), and no limit otherwise, so
+        # that the download of a stage keeps its own pace. 0: the limit of the tool.
+        # MaxTimeSec: seconds that the call may take in total, 0 for no limit.
+        [ValidateRange(-1, 3600)][int]$ConnectTimeoutSec = -1,
+
+        [ValidateRange(0, 3600)][int]$MaxTimeSec = 0,
+
         [switch]$Quiet
     )
 
     $Url = ConvertTo-SafeCurlUrl $Url
+    if ($ConnectTimeoutSec -lt 0) { $ConnectTimeoutSec = if ($script:VersionQueryMode -or $env:APP_PACKAGER_VERSION_QUERY -eq '1') { 30 } else { 0 } }
 
     $maxAttempts = 1 + $RetryCount
     $lastCurlExit = 0
+    $fallbackTried = $false
+    $total = [System.Diagnostics.Stopwatch]::StartNew()
 
     for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
+        if ($MaxTimeSec -gt 0 -and $total.Elapsed.TotalSeconds -ge $MaxTimeSec - 1) { break }
         if ($attempt -gt 1) {
             Write-Log ("Retrying download (attempt {0} of {1}) after {2}s delay..." -f $attempt, $maxAttempts, $RetryDelaySec) -Level WARN -Quiet:$Quiet
             Start-Sleep -Seconds $RetryDelaySec
         }
 
-        $allArgs = @('-L', '--fail', '--silent', '--show-error') + $ExtraCurlArgs + @('-o', $OutFile, $Url)
-        # Windows PowerShell 5.1 turns curl's stderr text into a terminating error under ErrorAction Stop,
-        # which skipped the exit code check and the fallback. Read the exit code instead.
-        $savedEap = $ErrorActionPreference
-        $ErrorActionPreference = 'Continue'
-        try { & curl.exe @allArgs 2>$null } finally { $ErrorActionPreference = $savedEap }
-        $exitCode = $LASTEXITCODE
+        $limitArgs = @()
+        if ($ConnectTimeoutSec -gt 0) { $limitArgs += @('--connect-timeout', [string]$ConnectTimeoutSec) }
+        $curlLimit = 0
+        if ($MaxTimeSec -gt 0) {
+            $curlLimit = [int][math]::Max(1, [math]::Floor($MaxTimeSec - $total.Elapsed.TotalSeconds))
+            $limitArgs += @('--max-time', [string]$curlLimit)
+        }
+        $allArgs = @('-L', '--fail', '--silent', '--show-error') + $limitArgs + $ExtraCurlArgs + @('-o', $OutFile, $Url)
+        $curlTimer = [System.Diagnostics.Stopwatch]::StartNew()
+        $exitCode = Invoke-CurlDownload -Arguments $allArgs
+        $curlSeconds = $curlTimer.Elapsed.TotalSeconds
 
         if ($exitCode -eq 0) {
             Test-ReleaseAssetDigest -Url $Url -OutFile $OutFile -Quiet:$Quiet
@@ -1007,6 +1202,13 @@ function Invoke-DownloadWithRetry {
         }
 
         $lastCurlExit = $exitCode
+        if ($exitCode -eq 28 -and $curlLimit -gt 0 -and $curlSeconds -ge ($curlLimit - 2)) {
+            # The total time ran out inside curl. No time is left for the fallback.
+            Write-Log ("curl.exe stopped after {0} seconds (exit code 28, the time limit); the transfer is not repeated through Invoke-WebRequest." -f [int][math]::Round($curlSeconds)) -Level WARN -Quiet:$Quiet
+            if (Test-Path -LiteralPath $OutFile) { Remove-Item -LiteralPath $OutFile -Force -ErrorAction SilentlyContinue }
+            if ($attempt -lt $maxAttempts) { Write-Log ("Download attempt {0} failed. Will retry." -f $attempt) -Level WARN -Quiet:$Quiet }
+            continue
+        }
         Write-Log ("curl.exe failed (exit code {0}); falling back to Invoke-WebRequest." -f $exitCode) -Level WARN -Quiet:$Quiet
 
         # curl leaves a partial file when the transfer dies mid-stream; remove
@@ -1015,6 +1217,16 @@ function Invoke-DownloadWithRetry {
             Remove-Item -LiteralPath $OutFile -Force -ErrorAction SilentlyContinue
         }
 
+        $left = 0
+        if ($MaxTimeSec -gt 0) {
+            $left = $MaxTimeSec - $total.Elapsed.TotalSeconds
+            if ($left -lt 2) {
+                Write-Log 'No time is left for Invoke-WebRequest.' -Level WARN -Quiet:$Quiet
+                continue
+            }
+        }
+
+        $fallbackTried = $true
         $savedProgress = $ProgressPreference
         try {
             # Authenticated system proxies (the environments where curl fails)
@@ -1025,7 +1237,14 @@ function Invoke-DownloadWithRetry {
             # difference between KB/s and full line speed on large installers.
             $ProgressPreference = 'SilentlyContinue'
 
-            Invoke-WebRequest -Uri $Url -OutFile $OutFile -UseBasicParsing -ErrorAction Stop
+            if ($MaxTimeSec -gt 0) {
+                Invoke-BoundedWebDownload -Url $Url -OutFile $OutFile -TimeoutSec $left
+            }
+            else {
+                $webArgs = @{ Uri = $Url; OutFile = $OutFile; UseBasicParsing = $true; ErrorAction = 'Stop' }
+                if ($ConnectTimeoutSec -gt 0) { $webArgs['TimeoutSec'] = $ConnectTimeoutSec }
+                Invoke-WebRequest @webArgs
+            }
 
             Write-Log "Download succeeded through Invoke-WebRequest fallback." -Quiet:$Quiet
             Test-ReleaseAssetDigest -Url $Url -OutFile $OutFile -Quiet:$Quiet
@@ -1052,12 +1271,81 @@ function Invoke-DownloadWithRetry {
         $failedHost = try { ([System.Uri]$Url).Host } catch { $Url }
         $msg = "Download failed: the vendor download host does not resolve ($failedHost). The vendor site can be down, or the vendor removed the host. Try again later. Download address: $Url"
     }
-    else {
+    elseif ($fallbackTried) {
         $msg = "Download failed after $maxAttempts attempt(s) via both curl.exe and Invoke-WebRequest: $Url"
+    }
+    else {
+        $msg = "Download failed after $maxAttempts attempt(s) via curl.exe (the time limit of $MaxTimeSec seconds ran out): $Url"
     }
     Write-Log $msg -Level ERROR -Quiet:$Quiet
     throw $msg
 }
+
+function Get-RemoteFileStamp {
+    <#
+    .SYNOPSIS
+        A text that names one state of a file on a server: its size, entity tag and change time from a HEAD request.
+        Empty when the request fails or the server does not tell the size and one more of the three.
+
+    .DESCRIPTION
+        The request goes through HttpClient with the credentials of the user for the system proxy, as the download
+        fallback does, so it works where curl.exe does not see the proxy. A redirect is followed, and the headers of the
+        last response count. The text has the form content-length=N|etag=...|last-modified=... (only the headers present).
+        A caller that keeps the text with a downloaded file can read the file again while the text is unchanged.
+
+        The request asks for the file as it is stored (Accept-Encoding identity) and the client does not unpack an answer.
+        Invoke-WebRequest -Headers does not replace the default Accept-Encoding of PowerShell 7, and a compressed answer has
+        no content-length, so that route gave an empty stamp on 7 and a full stamp on 5.1.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Url,
+        [ValidateRange(1, 600)][int]$TimeoutSec = 20
+    )
+
+    $handler = $null; $client = $null; $request = $null; $response = $null
+    try {
+        $Url = ConvertTo-SafeCurlUrl $Url
+        Add-Type -AssemblyName System.Net.Http -ErrorAction Stop
+        [System.Net.WebRequest]::DefaultWebProxy.Credentials = [System.Net.CredentialCache]::DefaultNetworkCredentials
+        $handler = New-Object System.Net.Http.HttpClientHandler
+        $handler.AllowAutoRedirect = $true
+        $handler.MaxAutomaticRedirections = 10
+        $handler.AutomaticDecompression = [System.Net.DecompressionMethods]::None
+        $handler.Proxy = [System.Net.WebRequest]::DefaultWebProxy
+        $client = New-Object System.Net.Http.HttpClient($handler)
+        $client.Timeout = [TimeSpan]::FromSeconds($TimeoutSec)
+        $request = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Head, $Url)
+        [void]$request.Headers.TryAddWithoutValidation('Accept-Encoding', 'identity')
+        $request.Headers.UserAgent.ParseAdd((Get-AppPackagerUserAgent))
+        $response = $client.SendAsync($request, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
+        [void]$response.EnsureSuccessStatusCode()
+
+        $found = @{}
+        $sets = @($response.Headers)
+        if ($response.Content) { $sets += $response.Content.Headers }
+        foreach ($set in $sets) {
+            foreach ($pair in $set) { $found[([string]$pair.Key).ToLowerInvariant()] = (@($pair.Value) -join ',') }
+        }
+        $parts = @()
+        $hasLength = $false
+        foreach ($name in 'content-length', 'etag', 'last-modified') {
+            $value = $found[$name]
+            if ([string]::IsNullOrWhiteSpace($value)) { continue }
+            if ($name -eq 'content-length') { $hasLength = $true }
+            $parts += ('{0}={1}' -f $name, $value.Trim())
+        }
+        if (-not $hasLength -or $parts.Count -lt 2) { return '' }
+        return ($parts -join '|')
+    }
+    catch { return '' }
+    finally {
+        if ($response) { $response.Dispose() }
+        if ($request) { $request.Dispose() }
+        if ($client) { $client.Dispose() }
+        if ($handler) { $handler.Dispose() }
+    }
+}
+Export-ModuleMember -Function Get-RemoteFileStamp
 
 function Invoke-CachedDownload {
     <#
@@ -3531,6 +3819,24 @@ function New-MsiWrapperContent {
     }
 }
 
+function Get-MsixRegionScript {
+    <#
+    .SYNOPSIS
+        Returns the lines of a generated install script that set $regions for
+        the call to Add-AppxProvisionedPackage.
+
+    .DESCRIPTION
+        Without a region list, Windows provisions a package only if it is
+        pinned to the Start layout. -Regions applies to client Windows, version
+        1803 (build 17134) and later.
+    #>
+    return (@(
+        '$regions = @{}',
+        'try { $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }',
+        'if ($os.ProductType -eq 1 -and [int]$os.BuildNumber -ge 17134) { $regions[''Regions''] = ''all'' }'
+    ) -join "`r`n")
+}
+
 function New-MsixWrapperContent {
     <#
     .SYNOPSIS
@@ -3554,6 +3860,11 @@ function New-MsixWrapperContent {
                          (including new accounts) get the app. Uninstall
                          uses Remove-AppxProvisionedPackage.
                          When false, installs per-user through Add-AppxPackage.
+        -DependencyFileName : framework packages in the content folder, as
+                         paths below it. The install hands them to the one
+                         call that installs the package.
+        -PublisherId   : optional publisher id of the package. The uninstall
+                         then removes only packages of that publisher.
         -SignatureSha1 : optional SHA1 thumbprint of the expected signing
                          certificate. When set, install.ps1 verifies the
                          MSIX is signed by that cert before invoking the
@@ -3563,7 +3874,9 @@ function New-MsixWrapperContent {
     param(
         [Parameter(Mandatory)][string]$MsixFileName,
         [bool]$Provisioned = $true,
-        [string]$SignatureSha1 = ''
+        [string]$SignatureSha1 = '',
+        [string[]]$DependencyFileName = @(),
+        [string]$PublisherId = ''
     )
 
     # The file name lands inside single-quoted literals in the generated scripts.
@@ -3579,51 +3892,68 @@ function New-MsixWrapperContent {
         )
     }
 
-    if ($Provisioned) {
-        $installBody = @(
-            'try { Add-AppxProvisionedPackage -Online -PackagePath $msixPath -SkipLicense -ErrorAction Stop | Out-Null } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }'
+    $dependencyLines = @()
+    $dependencyArgument = ''
+    if ($DependencyFileName.Count -gt 0) {
+        $list = ($DependencyFileName | ForEach-Object { "(Join-Path `$PSScriptRoot '" + (ConvertTo-SingleQuotedContent $_) + "')" }) -join ', '
+        $dependencyLines = @(
+            ('$dependencies = @({0})' -f $list),
+            'foreach ($dependency in $dependencies) { if (-not (Test-Path -LiteralPath $dependency)) { [Console]::Error.WriteLine("Dependency package not found: $dependency"); exit 1 } }'
         )
-        $uninstallBody = @(
-            'Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem',
-            ('$msixPath = Join-Path $PSScriptRoot ''{0}''' -f $MsixFileName),
-            'if (-not (Test-Path -LiteralPath $msixPath)) { exit 0 }',
-            '# Provisioned-package removal needs the PackageName, which is stored',
-            '# inside the MSIX AppxManifest. Import-Metadata pattern: read the',
-            '# manifest during install and stash the name; for the uninstall path',
-            '# re-read the manifest on the client.',
-            '$zip = [System.IO.Compression.ZipFile]::OpenRead($msixPath)',
+        $dependencyArgument = if ($Provisioned) { ' -DependencyPackagePath $dependencies' } else { ' -DependencyPath $dependencies' }
+    }
+
+    $readManifest = @(
+        'Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem',
+        ('$msixPath = Join-Path $PSScriptRoot ''{0}''' -f $MsixFileName),
+        'if (-not (Test-Path -LiteralPath $msixPath)) { exit 0 }',
+        '$zip = [System.IO.Compression.ZipFile]::OpenRead($msixPath)',
+        'try {',
+        '    $entry = $zip.GetEntry(''AppxManifest.xml'')',
+        '    if (-not $entry) { Write-Error ''AppxManifest.xml not found in MSIX''; exit 4 }',
+        '    $reader = New-Object System.IO.StreamReader($entry.Open())',
+        '    try { [xml]$manifest = $reader.ReadToEnd() } finally { $reader.Dispose() }',
+        '} finally { $zip.Dispose() }',
+        '$name = $manifest.Package.Identity.Name'
+    )
+
+    $publisherFilter = ''
+    $installedFilter = ''
+    if (-not [string]::IsNullOrWhiteSpace($PublisherId)) {
+        $publisher = ConvertTo-SingleQuotedContent $PublisherId
+        $publisherFilter = " -and `$_.PackageName -like '*_$publisher'"
+        $installedFilter = " | Where-Object { `$_.PublisherId -eq '$publisher' }"
+    }
+
+    if ($Provisioned) {
+        $installBody = $dependencyLines + @(
+            (Get-MsixRegionScript),
+            ('try {{ Add-AppxProvisionedPackage -Online -PackagePath $msixPath{0} -SkipLicense -ErrorAction Stop @regions | Out-Null }} catch {{ [Console]::Error.WriteLine($_.Exception.Message); exit 1 }}' -f $dependencyArgument)
+        )
+        # Both removals run even when the first one fails: a user copy that is newer than the provisioned
+        # package refuses the deprovision, while the removal for all users then takes the provisioning
+        # entry away. The result is the provisioning entry that is left, judged only after a failure.
+        $uninstallBody = $readManifest + @(
+            ('$mine = {{ @(Get-AppxProvisionedPackage -Online -ErrorAction Stop | Where-Object {{ $_.DisplayName -eq $name{0} }}) }}' -f $publisherFilter),
+            '$failure = $null',
             'try {',
-            '    $entry = $zip.GetEntry(''AppxManifest.xml'')',
-            '    if (-not $entry) { Write-Error ''AppxManifest.xml not found in MSIX''; exit 4 }',
-            '    $reader = New-Object System.IO.StreamReader($entry.Open())',
-            '    try { [xml]$manifest = $reader.ReadToEnd() } finally { $reader.Dispose() }',
-            '} finally { $zip.Dispose() }',
-            '$identity = $manifest.Package.Identity',
-            '$pkgFullName = ''{0}_{1}_{2}__{3}'' -f $identity.Name, $identity.Version, $identity.ProcessorArchitecture, $identity.PublisherId',
-            '$prov = Get-AppxProvisionedPackage -Online -ErrorAction Stop | Where-Object { $_.PackageName -eq $pkgFullName -or $_.DisplayName -eq $identity.Name }',
+            '    foreach ($package in (& $mine)) { Remove-AppxProvisionedPackage -Online -PackageName $package.PackageName -ErrorAction Stop | Out-Null }',
+            '} catch { $failure = $_.Exception.Message }',
             'try {',
-            '    if ($prov) { Remove-AppxProvisionedPackage -Online -PackageName $prov.PackageName -ErrorAction Stop | Out-Null }',
-            '    Get-AppxPackage -AllUsers -Name $identity.Name -ErrorAction Stop | ForEach-Object { Remove-AppxPackage -Package $_.PackageFullName -AllUsers -ErrorAction Stop }',
-            '} catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }',
+            ('    Get-AppxPackage -AllUsers -Name $name -ErrorAction Stop{0} | ForEach-Object {{ Remove-AppxPackage -Package $_.PackageFullName -AllUsers -ErrorAction Stop }}' -f $installedFilter),
+            '} catch { if (-not $failure) { $failure = $_.Exception.Message } }',
+            'if ($failure) {',
+            '    try { $left = @(& $mine) } catch { [Console]::Error.WriteLine($failure); exit 1 }',
+            '    if ($left.Count -gt 0) { [Console]::Error.WriteLine($failure); exit 1 }',
+            '}',
             'exit 0'
         )
     } else {
-        $installBody = @(
-            'try { Add-AppxPackage -Path $msixPath -ErrorAction Stop } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }'
+        $installBody = $dependencyLines + @(
+            ('try {{ Add-AppxPackage -Path $msixPath{0} -ErrorAction Stop }} catch {{ [Console]::Error.WriteLine($_.Exception.Message); exit 1 }}' -f $dependencyArgument)
         )
-        $uninstallBody = @(
-            'Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem',
-            ('$msixPath = Join-Path $PSScriptRoot ''{0}''' -f $MsixFileName),
-            'if (-not (Test-Path -LiteralPath $msixPath)) { exit 0 }',
-            '$zip = [System.IO.Compression.ZipFile]::OpenRead($msixPath)',
-            'try {',
-            '    $entry = $zip.GetEntry(''AppxManifest.xml'')',
-            '    if (-not $entry) { Write-Error ''AppxManifest.xml not found in MSIX''; exit 4 }',
-            '    $reader = New-Object System.IO.StreamReader($entry.Open())',
-            '    try { [xml]$manifest = $reader.ReadToEnd() } finally { $reader.Dispose() }',
-            '} finally { $zip.Dispose() }',
-            '$name = $manifest.Package.Identity.Name',
-            'try { Get-AppxPackage -Name $name -ErrorAction Stop | Remove-AppxPackage -ErrorAction Stop } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }',
+        $uninstallBody = $readManifest + @(
+            ('try {{ Get-AppxPackage -Name $name -ErrorAction Stop{0} | Remove-AppxPackage -ErrorAction Stop }} catch {{ [Console]::Error.WriteLine($_.Exception.Message); exit 1 }}' -f $installedFilter),
             'exit 0'
         )
     }
@@ -3638,6 +3968,145 @@ function New-MsixWrapperContent {
         Install   = ($installLines -join "`r`n")
         Uninstall = ($uninstallBody -join "`r`n")
     }
+}
+
+function Get-MsixManifestDocument {
+    <#
+    .SYNOPSIS
+        Returns AppxManifest.xml of an MSIX or APPX package as an XML document.
+    #>
+    param([Parameter(Mandatory)][string]$Path)
+
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($Path)
+    try {
+        $entry = $zip.GetEntry('AppxManifest.xml')
+        if (-not $entry) { throw "AppxManifest.xml not found in the package: $Path" }
+        $reader = New-Object System.IO.StreamReader($entry.Open())
+        try { [xml]$manifest = $reader.ReadToEnd() } finally { $reader.Dispose() }
+    }
+    finally { $zip.Dispose() }
+
+    return $manifest
+}
+
+function Get-MsixPublisherId {
+    <#
+    .SYNOPSIS
+        Returns the 13-character publisher id that completes a package full name.
+
+    .DESCRIPTION
+        The first 64 bits of the SHA-256 of the UTF-16LE publisher string, padded
+        with one zero bit and written in 5-bit groups over the Crockford base32
+        alphabet.
+    #>
+    param([Parameter(Mandatory)][string]$Publisher)
+
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { $digest = $sha.ComputeHash([System.Text.Encoding]::Unicode.GetBytes($Publisher)) }
+    finally { $sha.Dispose() }
+
+    $bits = ''
+    foreach ($byte in $digest[0..7]) { $bits += [Convert]::ToString($byte, 2).PadLeft(8, '0') }
+    $bits += '0'
+
+    $alphabet = '0123456789abcdefghjkmnpqrstvwxyz'
+    $id = ''
+    for ($i = 0; $i -lt 65; $i += 5) { $id += $alphabet[[Convert]::ToInt32($bits.Substring($i, 5), 2)] }
+    return $id
+}
+
+function Get-MsixReplacementWarning {
+    <#
+    .SYNOPSIS
+        Returns the warning for an MSIX publish that leaves an application of
+        another installer type in place, or nothing.
+
+    .DESCRIPTION
+        The MSIX detections name the provisioning store, an Appx cmdlet or the
+        WindowsApps folder, and a Windows app package deployment type names its
+        technology. A model with none of them was made for another installer
+        type. An empty model gives no warning.
+    #>
+    param(
+        [Parameter(Mandatory)]$Manifest,
+        [Parameter(Mandatory)][string]$ApplicationName,
+        [AllowEmptyString()][string]$ApplicationModel = ''
+    )
+
+    if ([string]$Manifest.InstallerType -ne 'MSIX') { return }
+    if ([string]::IsNullOrWhiteSpace($ApplicationModel)) { return }
+    if ($ApplicationModel -match 'AppxAllUserStore|Get-AppxProvisionedPackage|Get-AppxPackage|WindowsApps|Windows8App') { return }
+    return "The ConfigMgr application '$ApplicationName' detects no MSIX package, so this MSIX stage does not replace it by itself. Remove the installer file of the earlier type from the content folder on the share and from the local stage folder first. Then publish with Overwrite, or delete that application and publish again."
+}
+
+function Remove-EarlierStageInstaller {
+    <#
+    .SYNOPSIS
+        Removes the installer that an earlier MSI or EXE stage of the same
+        folder recorded.
+
+    .DESCRIPTION
+        Every file of a version folder becomes content, and the share refuses a
+        file that the manifest does not name. Only the file that the earlier
+        stage manifest names as its installer is removed, and never the
+        installer of the new stage. Call it before the new manifest is written.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$ContentPath,
+        [Parameter(Mandatory)][string]$InstallerFile
+    )
+
+    $manifestPath = Join-Path $ContentPath 'stage-manifest.json'
+    if (-not (Test-Path -LiteralPath $manifestPath)) { return }
+    try { $earlier = Get-Content -LiteralPath $manifestPath -Raw -ErrorAction Stop | ConvertFrom-Json }
+    catch {
+        Write-Log "The earlier stage manifest cannot be read: $($_.Exception.Message)" -Level WARN
+        return
+    }
+
+    $type = [string]$earlier.InstallerType
+    $name = [string]$earlier.InstallerFile
+    if ($type -notin 'MSI', 'EXE') { return }
+    if ($name -notmatch '^[^\\/:]+\.(msi|exe)$' -or $name -eq $InstallerFile) { return }
+    $path = Join-Path $ContentPath $name
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return }
+    Remove-Item -LiteralPath $path -Force -ErrorAction Stop
+    Write-Log "Removed the installer of the earlier $type stage: $name"
+}
+
+function New-MsixDetectionScript {
+    <#
+    .SYNOPSIS
+        Returns a detection script: the provisioned package at the packaged
+        version or newer.
+
+    .DESCRIPTION
+        Provisioning writes one key per package full name under the all-user
+        store, and removing the provisioning removes the key. The script reads
+        the 64-bit view, so it needs no elevation and gives the same answer from
+        a 32-bit host.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$PackageIdentity,
+        [Parameter(Mandatory)][string]$PublisherId,
+        [Parameter(Mandatory)][string]$MinimumVersion
+    )
+
+    return (@(
+        ('$minimum = [version]''{0}''' -f ([version]$MinimumVersion)),
+        '$base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)',
+        '$store = $base.OpenSubKey(''SOFTWARE\Microsoft\Windows\CurrentVersion\Appx\AppxAllUserStore\Applications'')',
+        'if ($store) {',
+        '    foreach ($key in $store.GetSubKeyNames()) {',
+        ('        if ($key -match (''^'' + [regex]::Escape(''{0}'') + ''_(?<v>\d+(\.\d+){{1,3}})_[^_]+_[^_]*_'' + [regex]::Escape(''{1}'') + ''$'')) {{' -f (ConvertTo-SingleQuotedContent $PackageIdentity), (ConvertTo-SingleQuotedContent $PublisherId)),
+        '            if ([version]$Matches[''v''] -ge $minimum) { Write-Output ''Installed''; break }',
+        '        }',
+        '    }',
+        '}',
+        'exit 0'
+    ) -join "`r`n")
 }
 
 function New-ExeWrapperContent {
@@ -4369,10 +4838,13 @@ function Get-SupersedenceMsiProductVersion {
 
 function ConvertTo-SupersedenceVersionText {
     # A version string that [version] can parse, or the input unchanged when it is not one. A build or pre-release
-    # suffix after + or -, a trailing channel word, and a fifth number are dropped; a bare number reads as N.0.
+    # suffix after + or -, a spaced pre-release word (2.5 beta, 2.5 RC1) with what follows it, a trailing channel word,
+    # the space before it, and a fifth number are dropped; a bare number reads as N.0.
     param([AllowNull()][string]$Value)
     $text = [regex]::Replace(([string]$Value).Trim(), '[+-].*$', '')
-    $text = [regex]::Replace($text, '[A-Za-z]+$', '')
+    Import-SupersedenceVersionRule
+    $text = Remove-VersionPreReleaseWord -Version $text
+    $text = [regex]::Replace($text, '[A-Za-z]+$', '').TrimEnd()
     $text = [regex]::Replace($text, '^((\d+\.){3}\d+)\..*$', '$1')
     return [regex]::Replace($text, '^(\d+)$', '$1.0')
 }
@@ -4398,9 +4870,10 @@ function Compare-SupersedenceVersion {
         if ($partsA[$i] -lt $partsB[$i]) { return -1 }
         if ($partsA[$i] -gt $partsB[$i]) { return 1 }
     }
-    # The same numbers: a pre-release (1.2.3-beta) is older than the release (1.2.3).
-    $preA = ([string]$A).Trim() -match '-(?!(x64|x86|amd64|arm64)(?![A-Za-z]))[A-Za-z]'
-    $preB = ([string]$B).Trim() -match '-(?!(x64|x86|amd64|arm64)(?![A-Za-z]))[A-Za-z]'
+    # The same numbers: a pre-release (1.2.3-beta, or alpha, beta, preview or rc after a space) is older than the release (1.2.3).
+    Import-SupersedenceVersionRule
+    $preA = Test-VersionIsPreRelease -Version $A
+    $preB = Test-VersionIsPreRelease -Version $B
     if ($preA -and -not $preB) { return -1 }
     if ($preB -and -not $preA) { return 1 }
     return 0
@@ -4505,6 +4978,12 @@ function Test-SupersedenceVersionInTitle {
     # True when the title of the application holds the version of this release.
     param([Parameter(Mandatory)][string]$Title, [Parameter(Mandatory)][string]$Version)
     return [regex]::IsMatch($Title, ('(?<![\w.])v?' + [regex]::Escape($Version) + '(?![\w.])'), 'IgnoreCase')
+}
+
+function Import-SupersedenceVersionRule {
+    # The pre-release rule lives in the discovery module, as the order key does; a packager child process loads it here.
+    if (Get-Command -Name Test-VersionIsPreRelease -ErrorAction SilentlyContinue) { return }
+    Import-Module -Name (Join-Path $PSScriptRoot 'AppPackagerDiscovery.psm1') -Global -DisableNameChecking -ErrorAction Stop
 }
 
 function Import-SupersedenceTitleRule {
@@ -6580,6 +7059,9 @@ function New-MECMApplicationFromManifest {
                             Write-Log "Task-sequence install        : disabled (deployment type requires user context or interaction)"
                         }
                         Write-Log "Application already exists    : $appName (v$existingVersion, unchanged)" -Level WARN
+                        $model = $cmApp.PSObject.Properties['SDMPackageXML']
+                        $replacement = Get-MsixReplacementWarning -Manifest $Manifest -ApplicationName $appName -ApplicationModel $(if ($model) { [string]$model.Value } else { '' })
+                        if ($replacement) { Write-Log $replacement -Level WARN }
                         if ($deferredSync) {
                             Write-Log "Network content              : unchanged; this stage differs from the content of the existing application and was not copied" -Level WARN
                         }
@@ -7653,7 +8135,7 @@ function Get-LatestTemurinRelease {
     Write-Log "Adoptium API URL             : $apiUrl" -Quiet:$Quiet
 
     try {
-        $json = (& curl.exe -L --fail --silent --show-error $apiUrl) -join ''
+        $json = (& Invoke-QueryCurl -L --fail --silent --show-error $apiUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to query Adoptium API." }
 
         $data = ConvertFrom-Json $json
@@ -7712,7 +8194,7 @@ function Get-LatestCorrettoRelease {
     Write-Log "Corretto GitHub API URL      : $apiUrl" -Quiet:$Quiet
 
     try {
-        $json = (& curl.exe -L --fail --silent --show-error -A "PowerShell" @(Get-GitHubApiCurlArgs) $apiUrl) -join ''
+        $json = (& Invoke-QueryCurl -L --fail --silent --show-error -A "PowerShell" @(Get-GitHubApiCurlArgs) $apiUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to query Corretto GitHub API." }
 
         $release = ConvertFrom-Json $json
@@ -7736,9 +8218,9 @@ function Get-LatestCorrettoRelease {
             $published = ''
             try {
                 $latestName = "amazon-corretto-$FeatureVersion-$Architecture-windows-jdk.msi"
-                $target = (& curl.exe -s --max-time 30 -o NUL -w '%{redirect_url}' "https://corretto.aws/downloads/latest/$latestName") -join ''
+                $target = (& Invoke-QueryCurl -s --max-time 30 -o NUL -w '%{redirect_url}' "https://corretto.aws/downloads/latest/$latestName") -join ''
                 if ($target.Trim() -ieq $downloadUrl) {
-                    $sumText = (& curl.exe -L --fail --silent --show-error --max-time 30 "https://corretto.aws/downloads/latest_sha256/$latestName") -join ' '
+                    $sumText = (& Invoke-QueryCurl -L --fail --silent --show-error --max-time 30 "https://corretto.aws/downloads/latest_sha256/$latestName") -join ' '
                     if ($LASTEXITCODE -eq 0 -and $sumText.Trim() -match '^(?<h>[0-9A-Fa-f]{64})\b') { $published = $Matches['h'] }
                 }
             }
@@ -7786,6 +8268,8 @@ $script:AppSiteScopedKeys = @(
     'DiscoverySqlServer', 'DiscoverySqlInstance', 'DiscoverySqlPort', 'DiscoverySqlDatabase'
 )
 $script:AppSiteStateKeys = @('LastCmVersion', 'LastCmChecked', 'LastCmSite')
+# A name that holds one of these words is a secret, in any case. The shared library (SuiteCommon) and App Packager Desktop carry
+# the same list. A name that only this app drops is lost from the shared site file, so a change is made in all three at once.
 $script:AppSiteSecretName = 'token|secret|password|passwd|apikey|api_key|credential|protected|webhook'
 
 function Get-AppSiteScopedKey {
@@ -7818,17 +8302,138 @@ function Get-AppSiteFolder {
     return (Get-SuiteSiteFolder -SiteCode $site)
 }
 
+function Get-AppSiteJsonObjectSpan {
+    # The start index and the length of every object that is the value of a top-level member of a JSON text, for the members
+    # that have the name (case is ignored, as the reader of a property does, and a \u escape in a name is read). An empty
+    # list when there is none. The scan knows strings and escapes, so a brace or a name inside a string is no structure.
+    # Safe in Windows PowerShell 5.1.
+    param([AllowNull()][string]$Text, [Parameter(Mandatory)][string]$Name)
+    $found = New-Object System.Collections.Generic.List[object]
+    if ([string]::IsNullOrEmpty($Text)) { return $found.ToArray() }
+    $depth = 0
+    $i = 0
+    $n = $Text.Length
+    while ($i -lt $n) {
+        $c = $Text[$i]
+        if ($c -eq '"') {
+            $start = $i + 1
+            $i++
+            while ($i -lt $n -and $Text[$i] -ne '"') { if ($Text[$i] -eq '\') { $i++ }; $i++ }
+            $token = if ($i -le $n) { $Text.Substring($start, [Math]::Min($i, $n) - $start) } else { '' }
+            $i++
+            if ($depth -eq 1) {
+                if ($token.Contains('\')) { try { $token = [regex]::Unescape($token) } catch { $token = '' } }
+                if ($token -ieq $Name) {
+                    $j = $i
+                    while ($j -lt $n -and [char]::IsWhiteSpace($Text[$j])) { $j++ }
+                    if ($j -lt $n -and $Text[$j] -eq ':') {
+                        $j++
+                        while ($j -lt $n -and [char]::IsWhiteSpace($Text[$j])) { $j++ }
+                        if ($j -lt $n -and $Text[$j] -eq '{') {
+                            $open = $j
+                            $level = 0
+                            while ($j -lt $n) {
+                                $d = $Text[$j]
+                                if ($d -eq '"') { $j++; while ($j -lt $n -and $Text[$j] -ne '"') { if ($Text[$j] -eq '\') { $j++ }; $j++ } }
+                                elseif ($d -eq '{') { $level++ }
+                                elseif ($d -eq '}') { $level--; if ($level -eq 0) { $found.Add([pscustomobject]@{ Start = $open; Length = $j - $open + 1 }); break } }
+                                $j++
+                            }
+                        }
+                    }
+                }
+            }
+            continue
+        }
+        if ($c -eq '{' -or $c -eq '[') { $depth++ }
+        elseif ($c -eq '}' -or $c -eq ']') { $depth-- }
+        $i++
+    }
+    return $found.ToArray()
+}
+
+function Resolve-AppSiteSpelling {
+    <#
+    .SYNOPSIS
+        The text of a site file in which the two spellings of the distribution point group name cannot meet.
+    .DESCRIPTION
+        This app writes DPGroupName and App Packager Desktop writes DpGroupName in ContentDistribution. A file whose
+        ContentDistribution holds both is refused by ConvertFrom-Json in Windows PowerShell 5.1 (two names that differ only in
+        case), so the whole file would read as missing. When both are there, the spelling of Desktop wins, as it does in Desktop:
+        the name of this app moves to DPGroupNameFromPowerShell, which nothing reads. Only the text of the ContentDistribution
+        object is looked at: Desktop writes DpGroupName inside DistributionOverrides too, and that is another setting. When only one
+        spelling is present, the text stays as it is: a property name is read without regard to case. A text that lacks one of the
+        two spellings is returned at once, without a scan.
+    #>
+    param([AllowNull()][string]$Text)
+    if ([string]::IsNullOrEmpty($Text)) { return $Text }
+    if ($Text.IndexOf('DPGroupName', [StringComparison]::Ordinal) -lt 0 -or $Text.IndexOf('DpGroupName', [StringComparison]::Ordinal) -lt 0) { return $Text }
+    $spans = @(Get-AppSiteJsonObjectSpan -Text $Text -Name 'ContentDistribution')
+    # From the last object to the first, so that a rename does not move the start of an earlier one.
+    for ($k = $spans.Count - 1; $k -ge 0; $k--) {
+        $span = $spans[$k]
+        $inner = $Text.Substring($span.Start, $span.Length)
+        if ($inner -cmatch '"DpGroupName"\s*:' -and $inner -cmatch '"DPGroupName"\s*:') {
+            $inner = [regex]::Replace($inner, '"DPGroupName"(\s*:)', '"DPGroupNameFromPowerShell"$1')
+            $Text = $Text.Substring(0, $span.Start) + $inner + $Text.Substring($span.Start + $span.Length)
+        }
+    }
+    return $Text
+}
+
+function Test-AppSiteJsonDateKind {
+    # $true when ConvertFrom-Json has the parameter DateKind (PowerShell 7.5 and later). A function of its own so that a test
+    # can answer for an older host.
+    return (Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind')
+}
+
+function ConvertFrom-AppSiteJToken {
+    # A Newtonsoft token as the objects that ConvertFrom-Json gives: an object, a list (as one list) or a value.
+    param($Token)
+    if ($null -eq $Token) { return $null }
+    if ($Token -is [Newtonsoft.Json.Linq.JObject]) {
+        $table = [ordered]@{}
+        foreach ($property in $Token.Properties()) { $table[[string]$property.Name] = (ConvertFrom-AppSiteJToken -Token $property.Value) }
+        return [pscustomobject]$table
+    }
+    if ($Token -is [Newtonsoft.Json.Linq.JArray]) {
+        $items = New-Object System.Collections.Generic.List[object]
+        foreach ($child in $Token.Children()) { $items.Add((ConvertFrom-AppSiteJToken -Token $child)) }
+        return , $items.ToArray()
+    }
+    $value = $Token.Value
+    if ($value -is [long] -and $value -ge [int]::MinValue -and $value -le [int]::MaxValue) { return [int]$value }
+    return $value
+}
+
+function ConvertFrom-AppSiteJsonText {
+    # The parsed value of a JSON text with every time text kept as text. PowerShell 7.5 and later: ConvertFrom-Json
+    # -DateKind String. PowerShell 7.0 to 7.4 turn a time text into a date, so the text is read with Newtonsoft.Json
+    # (DateParseHandling None). Windows PowerShell 5.1 keeps the text. Assign the result: a list result must not be
+    # wrapped in @().
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$Text)
+    if (Test-AppSiteJsonDateKind) { return ($Text | ConvertFrom-Json -ErrorAction Stop -DateKind String) }
+    if ($PSVersionTable.PSEdition -eq 'Core') {
+        $reader = New-Object Newtonsoft.Json.JsonTextReader((New-Object System.IO.StringReader($Text)))
+        try {
+            $reader.DateParseHandling = [Newtonsoft.Json.DateParseHandling]::None
+            $token = [Newtonsoft.Json.Linq.JToken]::ReadFrom($reader)
+        }
+        finally { $reader.Close() }
+        return (ConvertFrom-AppSiteJToken -Token $token)
+    }
+    return ($Text | ConvertFrom-Json -ErrorAction Stop)
+}
+
 function Read-AppSiteJson {
     # The parsed object, or $null when the file is missing, empty or not JSON.
     param([Parameter(Mandatory)][string]$Path)
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
     try {
-        $text = [IO.File]::ReadAllText($Path)
+        $text = Resolve-AppSiteSpelling -Text ([IO.File]::ReadAllText($Path))
         if ([string]::IsNullOrWhiteSpace($text)) { return $null }
         # PowerShell 7 turns an ISO text into a date; the contract keeps the text.
-        $splat = @{}
-        if ((Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind')) { $splat['DateKind'] = 'String' }
-        return ($text | ConvertFrom-Json -ErrorAction Stop @splat)
+        return (ConvertFrom-AppSiteJsonText -Text $text)
     }
     catch { return $null }
 }
@@ -7852,26 +8457,78 @@ function ConvertTo-AppSiteOrdered {
     return $copy
 }
 
-function Remove-AppSiteSecret {
-    # Drops every property whose name looks like a secret, at any depth. A site file never holds one.
-    param($Node)
-    if ($Node -is [pscustomobject]) {
-        foreach ($name in @($Node.PSObject.Properties.Name)) {
-            if ($name -match $script:AppSiteSecretName) { $Node.PSObject.Properties.Remove($name); continue }
-            Remove-AppSiteSecret -Node $Node.$name
-        }
+function ConvertTo-AppSiteCopy {
+    # A deep copy, so that a site file value never shares an object with the live preferences. A list is copied item by
+    # item and returned as one list (a one-item list and an empty list keep their form: the pipeline would unwrap them).
+    # An object is copied property by property, so that a time text stays text on every host (a JSON round trip turns it
+    # into a date on 7.0 to 7.4 and on 5.1, and the date is then written again in the zone of this computer). A date value
+    # (not a text) is copied as a text in the round-trip form, in a list and in an object alike.
+    # The result of a list is one array. Assign it ($copy = ConvertTo-AppSiteCopy ...). Do not wrap the call in @(): that
+    # puts the array into a second array.
+    param($Value)
+    if ($null -eq $Value) { return $null }
+    if ($Value -is [datetime]) { return $Value.ToString('o') }
+    if ($Value -is [datetimeoffset]) { return $Value.ToString('o') }
+    if ($Value -is [string] -or $Value -is [ValueType]) { return $Value }
+    if ($Value -is [System.Collections.IList]) {
+        $items = New-Object System.Collections.Generic.List[object]
+        foreach ($item in $Value) { $items.Add((ConvertTo-AppSiteCopy -Value $item)) }
+        return , $items.ToArray()
     }
-    elseif ($Node -is [System.Collections.IEnumerable] -and $Node -isnot [string]) {
-        foreach ($child in @($Node)) { Remove-AppSiteSecret -Node $child }
+    if ($Value -is [System.Collections.IDictionary]) {
+        $table = [ordered]@{}
+        foreach ($key in @($Value.Keys)) { $table[[string]$key] = (ConvertTo-AppSiteCopy -Value $Value[$key]) }
+        return [pscustomobject]$table
+    }
+    if (Test-AppSiteFileObject $Value) {
+        $table = [ordered]@{}
+        foreach ($property in $Value.PSObject.Properties) { $table[[string]$property.Name] = (ConvertTo-AppSiteCopy -Value $property.Value) }
+        return [pscustomobject]$table
+    }
+    # Any other object goes through JSON.
+    return (ConvertFrom-AppSiteJsonText -Text (ConvertTo-Json -InputObject $Value -Depth 12))
+}
+
+function Remove-AppSiteOverrideSecret {
+    # Drops every secret property from the DistributionOverrides value. The names directly under it are application ids and
+    # the names under Apps are package ids: an id is no secret, so the clean starts at the children of each entry.
+    param($Overrides)
+    if (-not (Test-AppSiteFileObject $Overrides)) { return }
+    foreach ($entry in @($Overrides.PSObject.Properties)) {
+        if ($entry.Name -ceq 'Apps' -and (Test-AppSiteFileObject $entry.Value)) {
+            foreach ($package in @($entry.Value.PSObject.Properties)) { Remove-AppSiteFileSecret -Node $package.Value }
+        }
+        else { Remove-AppSiteFileSecret -Node $entry.Value }
     }
 }
 
-function ConvertTo-AppSiteCopy {
-    # A deep copy through JSON, so that a site file value never shares an object with the live preferences.
-    param($Value)
-    if ($null -eq $Value) { return $null }
-    if ($Value -is [string] -or $Value -is [ValueType]) { return $Value }
-    return (ConvertTo-Json -InputObject $Value -Depth 12 | ConvertFrom-Json)
+function ConvertTo-AppSiteDistributionOverride {
+    <#
+    .SYNOPSIS
+        The DistributionOverrides value of a site file: the container Apps of this app when it holds an entry, and every
+        other name of the stored value, with no secret.
+    .DESCRIPTION
+        App Packager Desktop reads each name of DistributionOverrides as an application, so an empty Apps would show as one.
+        This app keeps its entries in Apps and leaves the container out while it is empty. The names that Desktop wrote
+        ($Stored) stay as they are, except a name that is Apps in any case: a property name is read without regard to case,
+        so that name belongs to the container of this app and cannot hold a second entry. A site file holds no secret, so the
+        finished merge is cleaned. The merge copies nothing: an array, an empty array and a time text of Desktop keep their
+        form, and the cleaning changes the objects of $Value and $Stored, which the caller does not use again.
+        Returns $null when nothing is left.
+    #>
+    param($Value, $Stored)
+    $result = [ordered]@{}
+    if (Test-AppSiteFileObject $Stored) {
+        foreach ($p in $Stored.PSObject.Properties) { if ($p.Name -ine 'Apps') { $result[$p.Name] = $p.Value } }
+    }
+    if ((Test-AppSiteFileObject $Value) -and $Value.PSObject.Properties['Apps']) {
+        $apps = $Value.PSObject.Properties['Apps'].Value
+        if ((Test-AppSiteFileObject $apps) -and @($apps.PSObject.Properties).Count -gt 0) { $result['Apps'] = $apps }
+    }
+    $merged = [pscustomobject]$result
+    Remove-AppSiteOverrideSecret -Overrides $merged
+    if (@($merged.PSObject.Properties).Count -eq 0) { return $null }
+    return $merged
 }
 
 function Get-AppSiteSettings {
@@ -7899,7 +8556,11 @@ function Save-AppSiteSettings {
     foreach ($key in $script:AppSiteScopedKeys) {
         if (-not $Prefs.PSObject.Properties[$key]) { continue }
         $value = ConvertTo-AppSiteCopy -Value $Prefs.$key
-        Remove-AppSiteSecret -Node $value
+        if ($key -ne 'DistributionOverrides') { Remove-AppSiteFileSecret -Node $value }
+        if ($key -eq 'DistributionOverrides') {
+            $value = ConvertTo-AppSiteDistributionOverride -Value $value -Stored $settings[$key]
+            if ($null -eq $value) { $settings.Remove($key); continue }
+        }
         $settings[$key] = $value
     }
     $parsed = ConvertFrom-SuiteSiteFolderName -Name $site
@@ -8055,7 +8716,11 @@ function Add-AppSiteMissingSettings {
     foreach ($key in $script:AppSiteScopedKeys) {
         if ($settings.Contains($key) -or -not $Source.PSObject.Properties[$key]) { continue }
         $value = ConvertTo-AppSiteCopy -Value $Source.$key
-        Remove-AppSiteSecret -Node $value
+        if ($key -ne 'DistributionOverrides') { Remove-AppSiteFileSecret -Node $value }
+        if ($key -eq 'DistributionOverrides') {
+            $value = ConvertTo-AppSiteDistributionOverride -Value $value -Stored $value
+            if ($null -eq $value) { continue }
+        }
         $settings[$key] = $value
         $added++
     }
@@ -8120,7 +8785,7 @@ $script:AppSiteFileBackupInfix = '.before-import-'
 $script:AppSiteFileMaxBackups = 5
 # The item ids are the ids of the scope manifest (docs\reference\site-data-contract.md); the keys are the names in settings.json.
 $script:AppSiteFileItems = @(
-    [pscustomobject]@{ Id = 'apd.content-distribution'; Label = 'Content distribution (DP group, test collection)'; Keys = @('ContentDistribution'); Environment = $false }
+    [pscustomobject]@{ Id = 'apd.content-distribution'; Label = 'Content distribution (distribution point group, test collection)'; Keys = @('ContentDistribution'); Environment = $false }
     [pscustomobject]@{ Id = 'apd.distribution-overrides'; Label = 'Distribution overrides for single applications'; Keys = @('DistributionOverrides'); Environment = $false }
     [pscustomobject]@{ Id = 'apd.destinations'; Label = 'One Click destination flags'; Keys = @('OneClick.Destinations', 'OneClick.DefaultDestinations'); Environment = $false }
     [pscustomobject]@{ Id = 'apd.hygiene-options'; Label = 'Site Hygiene options'; Keys = @('SiteHygiene', 'SiteHygieneLive'); Environment = $false }
@@ -8245,9 +8910,7 @@ function ConvertFrom-AppSiteFileJson {
     param([Parameter(Mandatory)][byte[]]$Bytes)
     try {
         $text = (New-Object System.Text.UTF8Encoding($false, $true)).GetString($Bytes)
-        $splat = @{}
-        if ((Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind')) { $splat['DateKind'] = 'String' }
-        $parsed = $text | ConvertFrom-Json -ErrorAction Stop @splat
+        $parsed = ConvertFrom-AppSiteJsonText -Text $text
         if ((Test-AppSiteFileObject $parsed)) { return $parsed }
         return $null
     }
@@ -8314,8 +8977,12 @@ function Export-AppSiteFile {
         $any = $false
         foreach ($key in $item.Keys) {
             if ($key.Split('.')[-1] -match $script:AppSiteSecretName) { continue }
-            $value = ConvertTo-AppSiteCopy -Value (Get-AppSiteFileValue -Object $source -Path $key)
-            Remove-AppSiteFileSecret -Node $value
+            $value = Get-AppSiteFileValue -Object $source -Path $key
+            # The source was read from the file just now and is not used again, so a copy is needed only where a value passes on as it is.
+            if ($key -ne 'DistributionOverrides') { $value = ConvertTo-AppSiteCopy -Value $value }
+            # An empty container Apps is no setting: Desktop would read it as an application. The merge also cleans the secrets.
+            if ($key -eq 'DistributionOverrides') { $value = ConvertTo-AppSiteDistributionOverride -Value $value -Stored $value }
+            else { Remove-AppSiteFileSecret -Node $value }
             if (Test-AppSiteFileEmpty -Value $value) { continue }
             Set-AppSiteFileValue -Object $settings -Path $key -Value $value
             $any = $true

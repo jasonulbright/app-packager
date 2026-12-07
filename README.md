@@ -30,7 +30,7 @@ Installs the latest release into `%LOCALAPPDATA%\AppPackager`. Only a zip crosse
 On an unrestricted network, the installer can do the whole flow itself - resolve the release from the GitHub API, download, verify SHA-256, extract:
 
 ```powershell
-curl.exe -Lso "$env:TEMP\ap.zip" https://github.com/jasonulbright/app-packager/releases/latest/download/AppPackager.zip; Expand-Archive "$env:TEMP\ap.zip" "$env:TEMP\ap-setup" -Force; & "$env:TEMP\ap-setup\install.ps1" -InstallPath 'D:\Tools\AppPackager' -Version 2026.12.05.0178
+curl.exe -Lso "$env:TEMP\ap.zip" https://github.com/jasonulbright/app-packager/releases/latest/download/AppPackager.zip; Expand-Archive "$env:TEMP\ap.zip" "$env:TEMP\ap-setup" -Force; & "$env:TEMP\ap-setup\install.ps1" -InstallPath 'D:\Tools\AppPackager' -Version 2026.12.06.0179
 ```
 
 Omitting `-ZipPath` makes it download and checksum-verify the requested release; `-InstallPath` picks the folder and `-Version` pins a release. `-Force` is required to replace a non-empty folder that holds no existing AppPackager install. If even the curl download is blocked, fetch the zip in a browser and run the same `-ZipPath` command against it.
@@ -609,7 +609,7 @@ The catalog grew from 108 to 284 across releases 1.4.0.16-1.4.0.24 by porting ev
 | package-awsssmplugin.ps1 | Amazon Web Services | Session Manager Plugin | File existence |
 | package-awstools.ps1 | Amazon | Amazon AWS Tools for Windows | RegistryKeyValue |
 | package-awsvpnclient.ps1 | Amazon | AWS VPN Client | RegistryKeyValue |
-| package-axcrypt.ps1 | AxCrypt | AxCrypt | RegistryKeyValue |
+| package-axcrypt.ps1 | AxCrypt | AxCrypt | Script |
 | package-azurecli.ps1 | Microsoft | Azure CLI (x64) | RegistryKeyValue |
 | package-azurefunctionscore.ps1 | Microsoft | Azure Functions Core Tools | RegistryKeyValue |
 | package-azurepowershell.ps1 | Microsoft | Azure PowerShell (Az module, x64) | RegistryKeyValue |
@@ -865,7 +865,7 @@ The catalog grew from 108 to 284 across releases 1.4.0.16-1.4.0.24 by porting ev
 | package-turbovnc.ps1 | The VirtualGL Project | TurboVNC | RegistryKeyValue |
 | package-typora.ps1 | Typora | Typora | File version |
 | package-ultravnc.ps1 | uvnc bvba | UltraVNC | RegistryKeyValue |
-| package-unityhub.ps1 | Unity Technologies | Unity Hub | File version |
+| package-unityhub.ps1 | Unity Technologies | Unity Hub | Script |
 | package-urbackupclient.ps1 | UrBackup | UrBackup Client | RegistryKeyValue |
 | package-vagrant.ps1 | HashiCorp | Vagrant | RegistryKeyValue |
 | package-veracrypt.ps1 | AM Crypto | VeraCrypt | RegistryKeyValue |
@@ -1049,6 +1049,7 @@ ArpName: 7-Zip [0-9]*
 | `DownloadPageUrl` | Link shown in the HTML report's Links column |
 | `SecurityAdvisoryUrl` | The vendor's security advisory page (https). Shown as `Vendor advisory` in the CVE window, the Open CVE Sources menu and every report. 94 packagers carry one; only pages that answered HTTP 200 were added. |
 | `UpdateCadenceDays` | Default cadence for Full Run's Report action. Integer days between vendor re-queries. Falls back to 7 when absent. Override per-app in App Flow. |
+| `VersionQueryTimeoutSeconds` | Seconds, 30 to 900, that the latest version query of the packager may run before the app stops it. Default 30. Every packager whose query downloads a file declares it. The value follows the size in MiB of the bytes that the query downloads (from a HEAD request, a range request or a test run): up to 50 MiB, 120; up to 150 MiB, 300; up to 300 MiB, 600; above 300 MiB, 900. At the top of each band the value allows a download rate of 3.5, 4.2 and 4.2 Mbit/s, and the last band allows 5 Mbit/s up to 536 MiB. A slower link ends the query at the value, and a larger file needs a faster link. A value outside 30 to 900 is written to the log and 30 is used. |
 | `IconSource` | Where the application icon comes from: `Installer`, `External`, or `None`. See [Application Icons](#application-icons). |
 | `SupportsVariants` | Comma-separated variant splits the packager can stage (`Architecture`, `Language`, `Network`). Enables the Architecture choice in Options, Applications, All Applications (the `Architecture` split). |
 | `SupportsInstallModes` | `CurrentUser, AllUsers` when the installer takes a mode switch and the packager uses the standard wrappers. Enables the Install Scope choice in Options, Applications, All Applications. |

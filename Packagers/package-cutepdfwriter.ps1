@@ -7,6 +7,7 @@ CPE: cpe:2.3:a:acrosoftware:cutepdf_writer:*:*:*:*:*:*:*:*
 ReleaseNotesUrl: https://www.cutepdf.com/Products/CutePDF/writer.asp
 DownloadPageUrl: https://www.cutepdf.com/products/cutepdf/writer.asp
 IconSource: Installer
+VersionQueryTimeoutSeconds: 120
 UpdateCadenceDays: 180
 WsusSupport: No (DetectionNotMappable)
 ArpName: CutePDF Writer*
@@ -328,6 +329,7 @@ function Invoke-PackageCutePdfWriter {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         Initialize-Folder -Path $BaseDownloadRoot

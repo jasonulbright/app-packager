@@ -367,6 +367,7 @@ function Get-CliPackagerLatestVersion {
     $startInfo.FileName = 'powershell.exe'
     $startInfo.WorkingDirectory = Split-Path -Parent $packagerPath
     Set-CliArgumentList -StartInfo $startInfo -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $packagerPath, '-GetLatestVersionOnly', '-DownloadRoot', $effectiveDownloadRoot)
+    $startInfo.EnvironmentVariables['APP_PACKAGER_VERSION_QUERY'] = '1'
     $startInfo.UseShellExecute = $false
     $startInfo.CreateNoWindow = $true
     $startInfo.RedirectStandardOutput = $true
