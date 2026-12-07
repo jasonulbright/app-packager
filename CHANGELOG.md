@@ -1,5 +1,12 @@
 # Changelog
 
+## [2026.12.07.0181] - 2026-12-07
+
+### Changed
+
+- Remove internal references from the lexicon copy.
+- Load the shared library under a portable PowerShell 7.
+
 ## [2026.12.07.0180] - 2026-12-07
 
 ### Fixed
