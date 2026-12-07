@@ -121,3 +121,27 @@ Describe 'The other picks of a version' {
         $setup.Directory.Parent.Name | Should -Be '130.1.71.118'
     }
 }
+
+Describe 'The one rule for a pre-release in a version text' {
+    It 'is written once, in the discovery module, and the other modules use it' {
+        $modules = Get-ChildItem -LiteralPath (Join-Path $script:Root 'Packagers') -Filter '*.psm1'
+        $hits = @($modules | Select-String -Pattern 'alpha\|beta\|preview\|rc' -SimpleMatch:$false)
+        @($hits | Group-Object { Split-Path -Leaf $_.Path }).Name | Should -Be @('AppPackagerDiscovery.psm1')
+        $hits.Count | Should -Be 2
+    }
+
+    It 'reads <Text> as a pre-release: <Expected>' -ForEach @(
+        @{ Text = '2.5-beta'; Expected = $true }, @{ Text = "2.5`tbeta"; Expected = $true }, @{ Text = '2.5 RC1'; Expected = $true }
+        @{ Text = '2.5 preview 3'; Expected = $true }, @{ Text = '2.5-64-bit'; Expected = $false }, @{ Text = '2.5-x64'; Expected = $false }
+        @{ Text = '2.5 esr'; Expected = $false }, @{ Text = '2.5'; Expected = $false }, @{ Text = ''; Expected = $false }
+    ) {
+        Test-VersionIsPreRelease -Version $Text | Should -Be $Expected
+    }
+
+    It 'takes the pre-release word and what follows it from a version text' {
+        Remove-VersionPreReleaseWord -Version '2.5 beta 2' | Should -Be '2.5'
+        Remove-VersionPreReleaseWord -Version "2.5`tRC1" | Should -Be '2.5'
+        Remove-VersionPreReleaseWord -Version '2.5 stable' | Should -Be '2.5 stable'
+    }
+}
+

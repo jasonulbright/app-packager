@@ -8,6 +8,7 @@ ReleaseNotesUrl: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-
 DownloadPageUrl: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
 SecurityAdvisoryUrl: https://msrc.microsoft.com/update-guide
 IconSource: None
+VersionQueryTimeoutSeconds: 120
 WsusSupport: Yes
 ArpName: Microsoft Visual C++ v14 Redistributable (x86) - * | Microsoft Visual C++ 2015-20?? Redistributable (x86) - *
 

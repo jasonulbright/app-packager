@@ -39,7 +39,8 @@ ArpName: AxCrypt*
 
     NOTE: The vendor MSIX address is unversioned and always serves the current
     release. The version is the one of the package manifest, so a version query
-    downloads the package.
+    needs the package. The file of an earlier query or stage is read again while
+    it has the size and the stamp of the file on the server.
 
 .PARAMETER SiteCode
     ConfigMgr site code PSDrive name (for example, "MCM").
@@ -130,62 +131,68 @@ $BaseDownloadRoot = Join-Path $DownloadRoot "AxCrypt"
 # --- Functions ---
 
 
-function Get-AxCryptRemoteStamp {
-    <#
-    .SYNOPSIS
-        A text that names one state of the file on the server: size, entity tag and change time of a HEAD request.
-        Empty when the server gives none of them or the request fails.
-    #>
-    param([Parameter(Mandatory)][string]$Url)
-
-    try {
-        $lines = @(curl.exe -L --silent --head --fail --max-time 20 $Url 2>$null)
-        if ($LASTEXITCODE -ne 0) { return '' }
-        # With redirects the output holds one header block for each response; the last block is the file.
-        $last = @()
-        foreach ($line in $lines) {
-            if ($line -match '^HTTP/') { $last = @() }
-            $last += [string]$line
-        }
-        $parts = foreach ($name in 'content-length', 'etag', 'last-modified') {
-            $hit = @($last | Where-Object { $_ -match ('^' + $name + ':\s*(.+?)\s*$') } | ForEach-Object { $Matches[1] })
-            if ($hit.Count -gt 0) { "$name=$($hit[0])" }
-        }
-        $parts = @($parts)
-        if ($parts.Count -lt 2 -or -not ($parts | Where-Object { $_ -like 'content-length=*' })) { return '' }
-        return ($parts -join '|')
-    }
-    catch { return '' }
+function Get-AxCryptStampLength {
+    # The size in bytes that a stamp text of Get-RemoteFileStamp holds, or -1.
+    param([AllowNull()][string]$Stamp)
+    $match = [regex]::Match([string]$Stamp, '(?:^|\|)content-length=(\d{1,15})(?:\||$)')
+    if ($match.Success) { return [int64]$match.Groups[1].Value }
+    return -1
 }
 
 
-function Get-AxCryptPackage {
+function Remove-AxCryptDownload {
+    # Removes the downloaded MSIX and its stamp. A file that is locked stays; the next download replaces it.
+    param([Parameter(Mandatory)][string]$Path)
+    foreach ($file in @($Path, "$Path.stamp")) {
+        try { if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force -ErrorAction Stop } } catch { $null = $_ }
+    }
+}
+
+
+function Receive-AxCryptMsix {
     <#
     .SYNOPSIS
-        Downloads the current MSIX, checks its identity and returns the path, the
-        version and the manifest.
+        Downloads the MSIX to a file of its own, moves it to its place when it is complete, and then writes the stamp of the
+        server file next to it. A second process never reads a file that is not complete, and never finds a stamp for one.
     #>
-    param([switch]$Quiet)
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [AllowEmptyString()][string]$Stamp = '',
+        [switch]$Query,
+        [switch]$Quiet
+    )
 
-    Initialize-Folder -Path $BaseDownloadRoot
-    $localMsix = Join-Path $BaseDownloadRoot $MsixFileName
-
-    Write-Log "Download URL                 : $MsixDownloadUrl" -Quiet:$Quiet
-    # The version is the identity version inside the MSIX, so the query needs the file. A file of an earlier query or stage
-    # that has the stamp of the server file (size, entity tag, change time) is read again instead of downloaded again.
-    $stampFile = "$localMsix.stamp"
-    $remoteStamp = Get-AxCryptRemoteStamp -Url $MsixDownloadUrl
-    $keptStamp = if (Test-Path -LiteralPath $stampFile) { (Get-Content -LiteralPath $stampFile -Raw).Trim() } else { '' }
-    if ($remoteStamp -and $remoteStamp -ceq $keptStamp -and (Test-Path -LiteralPath $localMsix)) {
-        Write-Log "The file of the earlier download has the stamp of the server file; it is not downloaded again." -Quiet:$Quiet
+    $part = '{0}.{1}.part' -f $Path, [guid]::NewGuid().ToString('N')
+    $limits = @{}
+    # The version query has to end inside the wait that the header tag gives it; the stage may take as long as the download takes.
+    if ($Query) { $limits = @{ ConnectTimeoutSec = 30; MaxTimeSec = 270; RetryCount = 0 } }
+    else { $limits = @{ ConnectTimeoutSec = 30 } }
+    Remove-AxCryptDownload -Path $Path
+    try {
+        Invoke-DownloadWithRetry -Url $MsixDownloadUrl -OutFile $part -Quiet:$Quiet @limits
+        Move-Item -LiteralPath $part -Destination $Path -Force -ErrorAction Stop
     }
-    else {
-        if (Test-Path -LiteralPath $stampFile) { Remove-Item -LiteralPath $stampFile -Force }
-        Invoke-DownloadWithRetry -Url $MsixDownloadUrl -OutFile $localMsix -Quiet:$Quiet
-        if ($remoteStamp) { Set-Content -LiteralPath $stampFile -Value $remoteStamp -Encoding ASCII }
+    finally { if (Test-Path -LiteralPath $part) { Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue } }
+    if ($Stamp) {
+        try {
+            $stampPart = '{0}.stamp.{1}.part' -f $Path, [guid]::NewGuid().ToString('N')
+            Set-Content -LiteralPath $stampPart -Value $Stamp -Encoding ASCII -ErrorAction Stop
+            Move-Item -LiteralPath $stampPart -Destination "$Path.stamp" -Force -ErrorAction Stop
+        }
+        catch {
+            # The stamp only saves a download later. Without it the next query downloads again.
+            Write-Log "The stamp of the download was not written: $($_.Exception.Message)" -Level WARN -Quiet:$Quiet
+            if ($stampPart -and (Test-Path -LiteralPath $stampPart)) { Remove-Item -LiteralPath $stampPart -Force -ErrorAction SilentlyContinue }
+        }
     }
+}
 
-    $manifest = Get-MsixManifestDocument -Path $localMsix
+
+function Read-AxCryptMsix {
+    # The identity of the MSIX, checked: name, architecture and four-number version. Throws for any other file.
+    param([Parameter(Mandatory)][string]$Path, [switch]$VerifySignature)
+
+    $manifest = Get-MsixManifestDocument -Path $Path
     $identity = $manifest.Package.Identity
     if ([string]$identity.Name -ne $PackageIdentity) {
         throw "MSIX identity is '$($identity.Name)' but '$PackageIdentity' was expected; refusing to stage an unexpected package."
@@ -196,9 +203,54 @@ function Get-AxCryptPackage {
     if ([string]$identity.Version -notmatch '^\d+(\.\d+){3}$') {
         throw "MSIX identity version is not four numbers: '$($identity.Version)'."
     }
+    $thumbprint = ''
+    if ($VerifySignature) { $thumbprint = Assert-VendorSignature -Path $Path -Name $SignerName }
+    return [pscustomobject]@{ Path = $Path; Version = [string]$identity.Version; Manifest = $manifest; Thumbprint = $thumbprint }
+}
 
-    Write-Log "Latest AxCrypt version       : $($identity.Version)" -Quiet:$Quiet
-    return [pscustomobject]@{ Path = $localMsix; Version = [string]$identity.Version; Manifest = $manifest }
+
+function Get-AxCryptPackage {
+    <#
+    .SYNOPSIS
+        Returns the current MSIX (path, version, manifest and, with -VerifySignature, the thumbprint of the signer).
+    .DESCRIPTION
+        The file of an earlier query or stage is read again when it has the size and the stamp of the file on the server.
+        A file that fails the checks is deleted and downloaded once more. -Query is for the version query: its download has
+        time limits that end it inside the wait of the caller.
+    #>
+    param([switch]$Quiet, [switch]$Query, [switch]$VerifySignature)
+
+    Initialize-Folder -Path $BaseDownloadRoot
+    $localMsix = Join-Path $BaseDownloadRoot $MsixFileName
+    $stampFile = "$localMsix.stamp"
+
+    Write-Log "Download URL                 : $MsixDownloadUrl" -Quiet:$Quiet
+    # The version is the identity version inside the MSIX, so the query needs the file. A file that has the stamp of the
+    # server file (size, entity tag, change time) is read again instead of downloaded again.
+    $remoteStamp = Get-RemoteFileStamp -Url $MsixDownloadUrl
+    $keptStamp = ''
+    try { $keptStamp = ([string](Get-Content -LiteralPath $stampFile -Raw -ErrorAction SilentlyContinue)).Trim() } catch { $keptStamp = '' }
+    $expectedLength = Get-AxCryptStampLength -Stamp $remoteStamp
+    $reuse = $false
+    if ($remoteStamp -and $remoteStamp -ceq $keptStamp -and $expectedLength -ge 0 -and (Test-Path -LiteralPath $localMsix)) {
+        $reuse = ((Get-Item -LiteralPath $localMsix -ErrorAction SilentlyContinue).Length -eq $expectedLength)
+    }
+
+    if ($reuse) {
+        Write-Log "The file of the earlier download has the size and the stamp of the server file; it is not downloaded again." -Quiet:$Quiet
+        try { $package = Read-AxCryptMsix -Path $localMsix -VerifySignature:$VerifySignature }
+        catch {
+            Write-Log "The file of the earlier download failed the check ($($_.Exception.Message)); it is downloaded again." -Level WARN -Quiet:$Quiet
+            $reuse = $false
+        }
+    }
+    if (-not $reuse) {
+        Receive-AxCryptMsix -Path $localMsix -Stamp $remoteStamp -Query:$Query -Quiet:$Quiet
+        $package = Read-AxCryptMsix -Path $localMsix -VerifySignature:$VerifySignature
+    }
+
+    Write-Log "Latest AxCrypt version       : $($package.Version)" -Quiet:$Quiet
+    return $package
 }
 
 
@@ -312,10 +364,10 @@ function Invoke-StageAxCrypt {
     Write-Log ""
 
     # --- Download ---
-    # The address is unversioned, so the package is downloaded again each time.
-    $package = Get-AxCryptPackage
+    # The address is unversioned. The file of an earlier query is used again while it has the size and the stamp of the server file.
+    $package = Get-AxCryptPackage -VerifySignature
     $version = $package.Version
-    $thumbprint = Assert-VendorSignature -Path $package.Path -Name $SignerName
+    $thumbprint = $package.Thumbprint
     $publisherId = Get-MsixPublisherId -Publisher ([string]$package.Manifest.Package.Identity.Publisher)
 
     Write-Log "MSIX publisher id            : $publisherId"
@@ -441,7 +493,7 @@ function Invoke-PackageAxCrypt {
 if ($GetLatestVersionOnly) {
     try {
         $ProgressPreference = 'SilentlyContinue'
-        Write-Output (Get-AxCryptPackage -Quiet).Version
+        Write-Output (Get-AxCryptPackage -Quiet -Query).Version
         exit 0
     }
     catch {

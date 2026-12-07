@@ -8,6 +8,7 @@ ReleaseNotesUrl: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-
 DownloadPageUrl: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
 SecurityAdvisoryUrl: https://msrc.microsoft.com/update-guide
 IconSource: None
+VersionQueryTimeoutSeconds: 120
 WsusSupport: No (CustomInstall|InstallerMissing)
 ArpName: none
 

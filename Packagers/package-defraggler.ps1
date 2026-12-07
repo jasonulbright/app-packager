@@ -7,6 +7,7 @@ CPE: cpe:2.3:a:piriform:defraggler:*:*:*:*:*:*:*:*
 ReleaseNotesUrl: https://www.ccleaner.com/defraggler/version-history
 DownloadPageUrl: https://www.ccleaner.com/defraggler
 IconSource: Installer
+VersionQueryTimeoutSeconds: 120
 UpdateCadenceDays: 365
 WsusSupport: Yes
 ArpName: Defraggler

@@ -8,6 +8,7 @@ ReleaseNotesUrl: https://learn.microsoft.com/en-us/officeupdates/update-history-
 DownloadPageUrl: https://www.microsoft.com/en-us/microsoft-365
 SecurityAdvisoryUrl: https://msrc.microsoft.com/update-guide
 IconSource: External
+VersionQueryTimeoutSeconds: 120
 SupportsVariants: Network
 WsusSupport: No (InstallerTypeUnsupported)
 ArpName: Microsoft 365 Apps for enterprise - *

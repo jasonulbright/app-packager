@@ -810,6 +810,30 @@ function Get-NaturalOrderKey {
     return [regex]::Replace($plain, '\d+', [System.Text.RegularExpressions.MatchEvaluator] { param($m) $m.Value.TrimStart('0').PadLeft(20, '0') })
 }
 
+# The one rule for a pre-release in a version text, for the order key, the supersedence compare and the text that [version] reads.
+# A pre-release is a letter after a hyphen (1.2.3-beta; an architecture or a bit width after the hyphen is none), or alpha, beta,
+# preview or rc after white space (1.2.3 beta). Case does not count, and the culture does not change what counts.
+$script:PreReleaseMarkerPattern = '-(?!(x64|x86|amd64|arm64|bit)(?![A-Za-z]))[A-Za-z]|\s(alpha|beta|preview|rc)(?![A-Za-z])'
+$script:SpacedPreReleaseWordPattern = '\s+(alpha|beta|preview|rc)(?![A-Za-z]).*$'
+
+function Test-VersionIsPreRelease {
+    <#
+    .SYNOPSIS
+        True when a version text names a pre-release.
+    #>
+    param([AllowNull()][AllowEmptyString()][string]$Version)
+    return [regex]::IsMatch(([string]$Version).Trim(), $script:PreReleaseMarkerPattern, 'IgnoreCase,CultureInvariant')
+}
+
+function Remove-VersionPreReleaseWord {
+    <#
+    .SYNOPSIS
+        A version text without a pre-release word that follows white space, and without what follows that word (2.5 beta 2 is 2.5).
+    #>
+    param([AllowNull()][AllowEmptyString()][string]$Version)
+    return [regex]::Replace([string]$Version, $script:SpacedPreReleaseWordPattern, '', 'IgnoreCase,CultureInvariant')
+}
+
 function Get-VersionOrderKey {
     <#
     .SYNOPSIS
@@ -828,7 +852,7 @@ function Get-VersionOrderKey {
     if ($match.Success) {
         $parts = @($match.Groups[1].Value.Split('.'))
         $numbers = foreach ($i in 0..3) { $(if ($i -lt $parts.Count) { $parts[$i].TrimStart('0') } else { '' }).PadLeft(20, '0') }
-        $release = $(if ($text -match '-(?!(x64|x86|amd64|arm64|bit)(?![A-Za-z]))[A-Za-z]|\s(alpha|beta|preview|rc)(?![A-Za-z])') { '0' } else { '1' })
+        $release = $(if (Test-VersionIsPreRelease -Version $text) { '0' } else { '1' })
         $key = '1' + ($numbers -join '') + $release
     }
     if ($NumbersOnly) { return $key }
@@ -945,5 +969,5 @@ Export-ModuleMember -Function @(
     'Resolve-CMDatabaseTarget', 'Split-CMSqlServerName', 'Join-CMSqlServerName', 'Get-CMInventorySnapshot', 'Find-DiscoveryCandidate', 'Get-DiscoveryStatusText',
     'Test-MecmApplicationTitle', 'Get-MecmApplicationNamePattern',
     'Get-MecmAppTitle', 'Get-MecmTitleExtraWordCount', 'Select-MecmApplicationMatch', 'Test-MecmTitleStartsWith', 'Find-MecmApplicationByName',
-    'Get-VersionOrderKey'
+    'Get-VersionOrderKey', 'Test-VersionIsPreRelease', 'Remove-VersionPreReleaseWord'
 )

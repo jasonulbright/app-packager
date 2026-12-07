@@ -978,6 +978,11 @@ function Invoke-DownloadWithRetry {
 
         [int]$RetryDelaySec = 5,
 
+        # Seconds to wait for a connection, and seconds that one transfer may take. 0 means no limit of this function.
+        [ValidateRange(0, 3600)][int]$ConnectTimeoutSec = 0,
+
+        [ValidateRange(0, 3600)][int]$MaxTimeSec = 0,
+
         [switch]$Quiet
     )
 
@@ -992,7 +997,10 @@ function Invoke-DownloadWithRetry {
             Start-Sleep -Seconds $RetryDelaySec
         }
 
-        $allArgs = @('-L', '--fail', '--silent', '--show-error') + $ExtraCurlArgs + @('-o', $OutFile, $Url)
+        $limitArgs = @()
+        if ($ConnectTimeoutSec -gt 0) { $limitArgs += @('--connect-timeout', [string]$ConnectTimeoutSec) }
+        if ($MaxTimeSec -gt 0) { $limitArgs += @('--max-time', [string]$MaxTimeSec) }
+        $allArgs = @('-L', '--fail', '--silent', '--show-error') + $limitArgs + $ExtraCurlArgs + @('-o', $OutFile, $Url)
         # Windows PowerShell 5.1 turns curl's stderr text into a terminating error under ErrorAction Stop,
         # which skipped the exit code check and the fallback. Read the exit code instead.
         $savedEap = $ErrorActionPreference
@@ -1025,7 +1033,9 @@ function Invoke-DownloadWithRetry {
             # difference between KB/s and full line speed on large installers.
             $ProgressPreference = 'SilentlyContinue'
 
-            Invoke-WebRequest -Uri $Url -OutFile $OutFile -UseBasicParsing -ErrorAction Stop
+            $webArgs = @{ Uri = $Url; OutFile = $OutFile; UseBasicParsing = $true; ErrorAction = 'Stop' }
+            if ($MaxTimeSec -gt 0) { $webArgs['TimeoutSec'] = $MaxTimeSec }
+            Invoke-WebRequest @webArgs
 
             Write-Log "Download succeeded through Invoke-WebRequest fallback." -Quiet:$Quiet
             Test-ReleaseAssetDigest -Url $Url -OutFile $OutFile -Quiet:$Quiet
@@ -1058,6 +1068,48 @@ function Invoke-DownloadWithRetry {
     Write-Log $msg -Level ERROR -Quiet:$Quiet
     throw $msg
 }
+
+function Get-RemoteFileStamp {
+    <#
+    .SYNOPSIS
+        A text that names one state of a file on a server: its size, entity tag and change time from a HEAD request.
+        Empty when the request fails or the server does not tell the size and one more of the three.
+
+    .DESCRIPTION
+        The request goes through Invoke-WebRequest with the credentials of the user for the system proxy, as the download
+        fallback does, so it works where curl.exe does not see the proxy. A redirect is followed, and the headers of the
+        last response count. The text has the form content-length=N|etag=...|last-modified=... (only the headers present).
+        A caller that keeps the text with a downloaded file can read the file again while the text is unchanged.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Url,
+        [ValidateRange(1, 600)][int]$TimeoutSec = 20
+    )
+
+    $savedProgress = $ProgressPreference
+    try {
+        $Url = ConvertTo-SafeCurlUrl $Url
+        [System.Net.WebRequest]::DefaultWebProxy.Credentials = [System.Net.CredentialCache]::DefaultNetworkCredentials
+        $ProgressPreference = 'SilentlyContinue'
+        $response = Invoke-WebRequest -Uri $Url -Method Head -UseBasicParsing -TimeoutSec $TimeoutSec -MaximumRedirection 10 -ErrorAction Stop
+        $parts = @()
+        $hasLength = $false
+        foreach ($name in 'content-length', 'etag', 'last-modified') {
+            $value = $null
+            foreach ($key in @($response.Headers.Keys)) {
+                if ([string]$key -ieq $name) { $value = [string]@($response.Headers[$key])[0]; break }
+            }
+            if ([string]::IsNullOrWhiteSpace($value)) { continue }
+            if ($name -eq 'content-length') { $hasLength = $true }
+            $parts += ('{0}={1}' -f $name, $value.Trim())
+        }
+        if (-not $hasLength -or $parts.Count -lt 2) { return '' }
+        return ($parts -join '|')
+    }
+    catch { return '' }
+    finally { $ProgressPreference = $savedProgress }
+}
+Export-ModuleMember -Function Get-RemoteFileStamp
 
 function Invoke-CachedDownload {
     <#
@@ -4554,7 +4606,8 @@ function ConvertTo-SupersedenceVersionText {
     # the space before it, and a fifth number are dropped; a bare number reads as N.0.
     param([AllowNull()][string]$Value)
     $text = [regex]::Replace(([string]$Value).Trim(), '[+-].*$', '')
-    $text = [regex]::Replace($text, '\s+(alpha|beta|preview|rc)(?![A-Za-z]).*$', '', 'IgnoreCase,CultureInvariant')
+    Import-SupersedenceVersionRule
+    $text = Remove-VersionPreReleaseWord -Version $text
     $text = [regex]::Replace($text, '[A-Za-z]+$', '').TrimEnd()
     $text = [regex]::Replace($text, '^((\d+\.){3}\d+)\..*$', '$1')
     return [regex]::Replace($text, '^(\d+)$', '$1.0')
@@ -4582,9 +4635,9 @@ function Compare-SupersedenceVersion {
         if ($partsA[$i] -gt $partsB[$i]) { return 1 }
     }
     # The same numbers: a pre-release (1.2.3-beta, or alpha, beta, preview or rc after a space) is older than the release (1.2.3).
-    $preRelease = '-(?!(x64|x86|amd64|arm64|bit)(?![A-Za-z]))[A-Za-z]|\s(alpha|beta|preview|rc)(?![A-Za-z])'
-    $preA = [regex]::IsMatch(([string]$A).Trim(), $preRelease, 'IgnoreCase,CultureInvariant')
-    $preB = [regex]::IsMatch(([string]$B).Trim(), $preRelease, 'IgnoreCase,CultureInvariant')
+    Import-SupersedenceVersionRule
+    $preA = Test-VersionIsPreRelease -Version $A
+    $preB = Test-VersionIsPreRelease -Version $B
     if ($preA -and -not $preB) { return -1 }
     if ($preB -and -not $preA) { return 1 }
     return 0
@@ -4689,6 +4742,12 @@ function Test-SupersedenceVersionInTitle {
     # True when the title of the application holds the version of this release.
     param([Parameter(Mandatory)][string]$Title, [Parameter(Mandatory)][string]$Version)
     return [regex]::IsMatch($Title, ('(?<![\w.])v?' + [regex]::Escape($Version) + '(?![\w.])'), 'IgnoreCase')
+}
+
+function Import-SupersedenceVersionRule {
+    # The pre-release rule lives in the discovery module, as the order key does; a packager child process loads it here.
+    if (Get-Command -Name Test-VersionIsPreRelease -ErrorAction SilentlyContinue) { return }
+    Import-Module -Name (Join-Path $PSScriptRoot 'AppPackagerDiscovery.psm1') -Global -DisableNameChecking -ErrorAction Stop
 }
 
 function Import-SupersedenceTitleRule {
@@ -7973,7 +8032,8 @@ $script:AppSiteScopedKeys = @(
     'DiscoverySqlServer', 'DiscoverySqlInstance', 'DiscoverySqlPort', 'DiscoverySqlDatabase'
 )
 $script:AppSiteStateKeys = @('LastCmVersion', 'LastCmChecked', 'LastCmSite')
-$script:AppSiteSecretName = 'token|secret|password|passwd|apikey|api_key|credential|protected|webhook'
+# A name that holds one of these words is a secret, in any case. The same list is in the shared library and in App Packager Desktop.
+$script:AppSiteSecretName = 'token|secret|password|passwd|pwd|api[-_ ]?key|private[-_ ]?key|access[-_ ]?key|authorization|connection[-_ ]?string|credential|protected|webhook'
 
 function Get-AppSiteScopedKey {
     <#
@@ -8118,20 +8178,6 @@ function ConvertTo-AppSiteOrdered {
     return $copy
 }
 
-function Remove-AppSiteSecret {
-    # Drops every property whose name looks like a secret, at any depth. A site file never holds one.
-    param($Node)
-    if ($Node -is [pscustomobject]) {
-        foreach ($name in @($Node.PSObject.Properties.Name)) {
-            if ($name -match $script:AppSiteSecretName) { $Node.PSObject.Properties.Remove($name); continue }
-            Remove-AppSiteSecret -Node $Node.$name
-        }
-    }
-    elseif ($Node -is [System.Collections.IEnumerable] -and $Node -isnot [string]) {
-        foreach ($child in @($Node)) { Remove-AppSiteSecret -Node $child }
-    }
-}
-
 function ConvertTo-AppSiteCopy {
     # A deep copy through JSON, so that a site file value never shares an object with the live preferences.
     param($Value)
@@ -8140,29 +8186,44 @@ function ConvertTo-AppSiteCopy {
     return (ConvertTo-Json -InputObject $Value -Depth 12 | ConvertFrom-Json)
 }
 
+function Remove-AppSiteOverrideSecret {
+    # Drops every secret property from the DistributionOverrides value. The names directly under it are application ids and
+    # the names under Apps are package ids: an id is no secret, so the clean starts at the children of each entry.
+    param($Overrides)
+    if (-not (Test-AppSiteFileObject $Overrides)) { return }
+    foreach ($entry in @($Overrides.PSObject.Properties)) {
+        if ($entry.Name -ceq 'Apps' -and (Test-AppSiteFileObject $entry.Value)) {
+            foreach ($package in @($entry.Value.PSObject.Properties)) { Remove-AppSiteFileSecret -Node $package.Value }
+        }
+        else { Remove-AppSiteFileSecret -Node $entry.Value }
+    }
+}
+
 function ConvertTo-AppSiteDistributionOverride {
     <#
     .SYNOPSIS
         The DistributionOverrides value of a site file: the container Apps of this app when it holds an entry, and every
-        other name of the stored value.
+        other name of the stored value, with no secret.
     .DESCRIPTION
         App Packager Desktop reads each name of DistributionOverrides as an application, so an empty Apps would show as one.
         This app keeps its entries in Apps and leaves the container out while it is empty. The names that Desktop wrote
         ($Stored) stay as they are, except a name that is Apps in any case: a property name is read without regard to case,
-        so that name belongs to the container of this app and cannot hold a second entry. Returns $null when nothing is left.
+        so that name belongs to the container of this app and cannot hold a second entry. A site file holds no secret, so the
+        finished merge is cleaned. The merge copies nothing: an array, an empty array and a time text of Desktop keep their
+        form, and the cleaning changes the objects of $Value and $Stored, which the caller does not use again.
+        Returns $null when nothing is left.
     #>
     param($Value, $Stored)
     $result = [ordered]@{}
-    if ($Stored -is [pscustomobject]) {
-        foreach ($p in $Stored.PSObject.Properties) { if ($p.Name -ine 'Apps') { $result[$p.Name] = ConvertTo-AppSiteCopy -Value $p.Value } }
+    if (Test-AppSiteFileObject $Stored) {
+        foreach ($p in $Stored.PSObject.Properties) { if ($p.Name -ine 'Apps') { $result[$p.Name] = $p.Value } }
     }
-    if ($Value -is [pscustomobject] -and $Value.PSObject.Properties['Apps']) {
+    if ((Test-AppSiteFileObject $Value) -and $Value.PSObject.Properties['Apps']) {
         $apps = $Value.PSObject.Properties['Apps'].Value
-        if ($apps -is [pscustomobject] -and @($apps.PSObject.Properties).Count -gt 0) { $result['Apps'] = $apps }
+        if ((Test-AppSiteFileObject $apps) -and @($apps.PSObject.Properties).Count -gt 0) { $result['Apps'] = $apps }
     }
-    # The names that Desktop wrote come back whole, and a site file holds no secret: the finished merge is cleaned once more.
     $merged = [pscustomobject]$result
-    Remove-AppSiteSecret -Node $merged
+    Remove-AppSiteOverrideSecret -Overrides $merged
     if (@($merged.PSObject.Properties).Count -eq 0) { return $null }
     return $merged
 }
@@ -8192,7 +8253,7 @@ function Save-AppSiteSettings {
     foreach ($key in $script:AppSiteScopedKeys) {
         if (-not $Prefs.PSObject.Properties[$key]) { continue }
         $value = ConvertTo-AppSiteCopy -Value $Prefs.$key
-        Remove-AppSiteSecret -Node $value
+        if ($key -ne 'DistributionOverrides') { Remove-AppSiteFileSecret -Node $value }
         if ($key -eq 'DistributionOverrides') {
             $value = ConvertTo-AppSiteDistributionOverride -Value $value -Stored $settings[$key]
             if ($null -eq $value) { $settings.Remove($key); continue }
@@ -8352,7 +8413,7 @@ function Add-AppSiteMissingSettings {
     foreach ($key in $script:AppSiteScopedKeys) {
         if ($settings.Contains($key) -or -not $Source.PSObject.Properties[$key]) { continue }
         $value = ConvertTo-AppSiteCopy -Value $Source.$key
-        Remove-AppSiteSecret -Node $value
+        if ($key -ne 'DistributionOverrides') { Remove-AppSiteFileSecret -Node $value }
         if ($key -eq 'DistributionOverrides') {
             $value = ConvertTo-AppSiteDistributionOverride -Value $value -Stored $value
             if ($null -eq $value) { continue }
@@ -8615,10 +8676,12 @@ function Export-AppSiteFile {
         $any = $false
         foreach ($key in $item.Keys) {
             if ($key.Split('.')[-1] -match $script:AppSiteSecretName) { continue }
-            $value = ConvertTo-AppSiteCopy -Value (Get-AppSiteFileValue -Object $source -Path $key)
-            Remove-AppSiteFileSecret -Node $value
-            # An empty container Apps is no setting: Desktop would read it as an application.
+            $value = Get-AppSiteFileValue -Object $source -Path $key
+            # The source was read from the file just now and is not used again, so a copy is needed only where a value passes on as it is.
+            if ($key -ne 'DistributionOverrides') { $value = ConvertTo-AppSiteCopy -Value $value }
+            # An empty container Apps is no setting: Desktop would read it as an application. The merge also cleans the secrets.
             if ($key -eq 'DistributionOverrides') { $value = ConvertTo-AppSiteDistributionOverride -Value $value -Stored $value }
+            else { Remove-AppSiteFileSecret -Node $value }
             if (Test-AppSiteFileEmpty -Value $value) { continue }
             Set-AppSiteFileValue -Object $settings -Path $key -Value $value
             $any = $true

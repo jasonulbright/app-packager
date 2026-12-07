@@ -8,6 +8,7 @@ ReleaseNotesUrl: https://learn.microsoft.com/sql/database-engine/configure-windo
 DownloadPageUrl: https://www.microsoft.com/download/details.aspx?id=104781
 SecurityAdvisoryUrl: https://msrc.microsoft.com/update-guide
 IconSource: External
+VersionQueryTimeoutSeconds: 300
 UpdateCadenceDays: 180
 WsusSupport: No (CustomInstall)
 ArpName: none

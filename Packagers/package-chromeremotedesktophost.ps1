@@ -8,6 +8,7 @@ ReleaseNotesUrl: https://chromereleases.googleblog.com/
 DownloadPageUrl: https://remotedesktop.google.com/access
 SecurityAdvisoryUrl: https://chromereleases.googleblog.com/
 IconSource: Installer
+VersionQueryTimeoutSeconds: 120
 UpdateCadenceDays: 30
 WsusSupport: Yes
 ArpName: Chrome Remote Desktop Host

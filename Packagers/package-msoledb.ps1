@@ -8,6 +8,7 @@ ReleaseNotesUrl: https://learn.microsoft.com/en-us/sql/connect/oledb/release-not
 DownloadPageUrl: https://learn.microsoft.com/en-us/sql/connect/oledb/download-oledb-driver-for-sql-server
 SecurityAdvisoryUrl: https://msrc.microsoft.com/update-guide
 IconSource: External
+VersionQueryTimeoutSeconds: 120
 WsusSupport: Yes
 ArpName: Microsoft OLE DB Driver 19 for SQL Server
 

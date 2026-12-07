@@ -7,6 +7,7 @@ CPE: cpe:2.3:a:google:drive:*:*:*:*:*:*:*:*
 ReleaseNotesUrl: https://support.google.com/a/answer/7577057
 DownloadPageUrl: https://support.google.com/a/answer/7577057
 IconSource: Installer
+VersionQueryTimeoutSeconds: 300
 UpdateCadenceDays: 30
 WsusSupport: No (DetectionNotMappable)
 ArpName: Google Drive

@@ -7,6 +7,7 @@ CPE: cpe:2.3:a:parallels:remote_application_server:*:*:*:*:*:*:*:*
 ReleaseNotesUrl: https://www.parallels.com/products/ras/resources/
 DownloadPageUrl: https://www.parallels.com/products/ras/download/links/
 IconSource: Installer
+VersionQueryTimeoutSeconds: 300
 UpdateCadenceDays: 60
 WsusSupport: Yes
 ArpName: Parallels Client*

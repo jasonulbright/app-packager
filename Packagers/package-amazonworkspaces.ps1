@@ -7,6 +7,7 @@ CPE: cpe:2.3:a:amazon:workspaces:*:*:*:*:*:*:*:*
 ReleaseNotesUrl: https://docs.aws.amazon.com/workspaces/latest/userguide/amazon-workspaces-windows-client.html
 DownloadPageUrl: https://clients.amazonworkspaces.com/
 IconSource: Installer
+VersionQueryTimeoutSeconds: 300
 UpdateCadenceDays: 60
 WsusSupport: Yes
 ArpName: Amazon WorkSpaces

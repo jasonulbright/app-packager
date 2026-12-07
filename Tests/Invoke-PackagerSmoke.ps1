@@ -641,6 +641,19 @@ function Get-LatestSmokeArguments {
     )
 }
 
+function Get-LatestSmokeTimeout {
+    # Seconds that the live latest check of a packager may run: -LatestTimeoutSec, or the longer time that the header tag
+    # VersionQueryTimeoutSeconds (30 to 900) of a packager that downloads a file for its version asks for.
+    param([Parameter(Mandatory)][System.IO.FileInfo]$File)
+    foreach ($line in @([System.IO.File]::ReadLines($File.FullName) | Select-Object -First 200)) {
+        if ($line -match '^\s*(?:#\s*)?VersionQueryTimeoutSeconds\s*:\s*(\d{1,4})\s*$') {
+            $seconds = [int]$Matches[1]
+            if ($seconds -ge 30 -and $seconds -le 900) { return [Math]::Max($LatestTimeoutSec, $seconds) }
+        }
+    }
+    return $LatestTimeoutSec
+}
+
 function ConvertTo-LatestSmokeResult {
     param(
         [Parameter(Mandatory)][System.IO.FileInfo]$File,
@@ -649,7 +662,7 @@ function ConvertTo-LatestSmokeResult {
 
     $result = $Result
     if ($result.TimedOut) {
-        return New-SmokeResult -Script $File.Name -Check 'Latest live' -Status Fail -Detail ("Timed out after {0}s." -f $LatestTimeoutSec)
+        return New-SmokeResult -Script $File.Name -Check 'Latest live' -Status Fail -Detail ("Timed out after {0}s." -f (Get-LatestSmokeTimeout -File $File))
     }
     if ($result.ExitCode -ne 0) {
         $detail = ($result.StdErr.Trim(), $result.StdOut.Trim() | Where-Object { $_ }) -join ' '
@@ -751,7 +764,7 @@ foreach ($file in $files) {
 # keep the packager order.
 if ($IncludeLatest) {
     $jobs = @($files | Where-Object { $SkipLatest -notcontains $_.Name } | ForEach-Object {
-        [pscustomobject]@{ Key = $_.Name; FileName = $powershellExe; ArgumentList = (Get-LatestSmokeArguments -File $_); TimeoutSec = $LatestTimeoutSec }
+        [pscustomobject]@{ Key = $_.Name; FileName = $powershellExe; ArgumentList = (Get-LatestSmokeArguments -File $_); TimeoutSec = (Get-LatestSmokeTimeout -File $_) }
     })
     $latestResults = if ($jobs.Count -gt 0) { Invoke-ChildProcessBatch -Jobs $jobs -ThrottleLimit $ThrottleLimit } else { @{} }
     foreach ($file in $files) {

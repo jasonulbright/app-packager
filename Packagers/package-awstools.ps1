@@ -7,6 +7,7 @@ CPE: cpe:2.3:a:amazon:aws_tools_for_windows:*:*:*:*:*:*:*:*
 ReleaseNotesUrl: https://github.com/aws/aws-tools-for-powershell/blob/main/changelogs/CHANGELOG.ALL.md
 DownloadPageUrl: https://aws.amazon.com/powershell/
 IconSource: None
+VersionQueryTimeoutSeconds: 300
 UpdateCadenceDays: 180
 WsusSupport: Yes
 ArpName: AWS Tools for Windows*

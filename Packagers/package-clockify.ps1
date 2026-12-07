@@ -7,6 +7,7 @@ CPE: cpe:2.3:a:cake:clockify:*:*:*:*:*:windows:*:*
 ReleaseNotesUrl: https://clockify.me/help/whats-new
 DownloadPageUrl: https://clockify.me/apps
 IconSource: Installer
+VersionQueryTimeoutSeconds: 120
 UpdateCadenceDays: 30
 WsusSupport: Yes
 ArpName: Clockify

@@ -27,6 +27,11 @@
 - Keep the App Packager Desktop distribution overrides when you save or export the site file.
 - Read both spellings of the distribution point group name in the site file.
 - Use the App Packager Desktop distribution point group when both differ, and list the other.
+- Wait longer for the latest version of packagers that download a file to read it.
+- Reuse the AxCrypt download when the file on the server has not changed.
+- Stop an AxCrypt version check that cannot connect, instead of waiting without limit.
+- Keep secrets out of the site file you save, export or fill from earlier settings.
+- Keep lists and time values of App Packager Desktop overrides as they were when you save.
 
 ## [2026.12.05.0178] - 2026-12-05
 

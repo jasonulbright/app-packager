@@ -319,3 +319,79 @@ Describe 'The two spellings of the DP group name in the site settings file' {
         }
     }
 }
+
+Describe 'The secrets and the form of the stored overrides of Desktop' {
+    BeforeEach { $script:Fx = New-Fixture }
+    AfterEach { Remove-Fixture -Fixture $script:Fx }
+
+    It 'keeps lists, empty lists and time texts of a stored override as they were' {
+        Write-SiteSettingsText '{ "SiteCode": "AB1", "DistributionOverrides": { "catalog:0123456789abcdef": { "DpGroupName": "D", "Tags": ["a"], "Empty": [], "Changed": "2026-12-06T10:00:00+02:00", "Two": ["x", "y"] } } }'
+        $apps = [pscustomobject]@{ 'package-example' = [pscustomobject]@{ DpGroup = 'Edge DPs'; TestCollection = '' } }
+        Save-AppSiteSettings -Prefs (New-Prefs -Apps $apps) | Should -BeTrue
+        $text = Read-SiteSettingsText
+        $text | Should -Match '"Tags":\s*\[\s*"a"\s*\]'
+        $text | Should -Match '"Empty":\s*\[\s*\]'
+        $text | Should -Match '"Changed":\s*"2026-12-06T10:00:00\+02:00"'
+        $text | Should -Match '"Two":\s*\[\s*"x",\s*"y"\s*\]'
+    }
+
+    It 'keeps the entry of an application whose id holds a secret word, and cleans its children' {
+        Write-SiteSettingsText '{ "SiteCode": "AB1", "DistributionOverrides": { "catalog:password-manager": { "DpGroupName": "Keep DPG", "ApiKey": "dummy-key", "Nested": { "Authorization": "dummy-auth", "Fine": 1 } } } }'
+        $apps = [pscustomobject]@{ 'package-token-tool' = [pscustomobject]@{ DpGroup = 'Edge DPs'; TestCollection = ''; Password = 'dummy-pass' } }
+        Save-AppSiteSettings -Prefs (New-Prefs -Apps $apps) | Should -BeTrue
+        $text = Read-SiteSettingsText
+        $text | Should -Not -Match 'dummy-key|dummy-auth|dummy-pass|ApiKey|Authorization'
+        $o = ($text | ConvertFrom-Json).DistributionOverrides
+        $o.'catalog:password-manager'.DpGroupName | Should -Be 'Keep DPG'
+        $o.'catalog:password-manager'.Nested.Fine | Should -Be 1
+        $o.Apps.'package-token-tool'.DpGroup | Should -Be 'Edge DPs'
+    }
+
+    It 'has one cleaner of secrets for the site file' {
+        InModuleScope AppPackagerCommon {
+            Get-Command -Name Remove-AppSiteSecret -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+            Get-Command -Name Remove-AppSiteFileSecret -ErrorAction SilentlyContinue | Should -Not -BeNullOrEmpty
+        }
+    }
+
+    It 'treats the name <Name> as a secret at any depth and inside lists' -ForEach @(
+        @{ Name = 'Api-Key' }, @{ Name = 'Api Key' }, @{ Name = 'ApiKey' }, @{ Name = 'api_key' }, @{ Name = 'Pwd' }, @{ Name = 'PrivateKey' }
+        @{ Name = 'Private-Key' }, @{ Name = 'AccessKey' }, @{ Name = 'Authorization' }, @{ Name = 'ConnectionString' }, @{ Name = 'Connection-String' }
+        @{ Name = 'Token' }, @{ Name = 'ClientSecret' }, @{ Name = 'Password' }, @{ Name = 'Passwd' }, @{ Name = 'Credential' }, @{ Name = 'ProtectedValue' }, @{ Name = 'WebhookUrl' }
+    ) {
+        InModuleScope AppPackagerCommon -Parameters @{ Name = $Name } {
+            param($Name)
+            $node = [pscustomobject]@{ Keep = 'yes'; Inner = [pscustomobject]@{ Keep = 'yes' }; List = @([pscustomobject]@{ Keep = 'yes' }) }
+            foreach ($target in @($node, $node.Inner, $node.List[0])) { $target | Add-Member -NotePropertyName $Name -NotePropertyValue 'dummy' }
+            Remove-AppSiteFileSecret -Node $node
+            @($node.PSObject.Properties.Name) | Should -Not -Contain $Name
+            @($node.Inner.PSObject.Properties.Name) | Should -Not -Contain $Name
+            @($node.List[0].PSObject.Properties.Name) | Should -Not -Contain $Name
+            $node.Keep | Should -Be 'yes'
+            $node.Inner.Keep | Should -Be 'yes'
+        }
+    }
+
+    It 'keeps the names of the site settings that hold no secret word' -ForEach @(
+        @{ Name = 'DpGroupName' }, @{ Name = 'TestCollectionName' }, @{ Name = 'AutoDistribute' }, @{ Name = 'ProviderMachine' }, @{ Name = 'SiteCode' }, @{ Name = 'KeyboardLayout' }
+    ) {
+        InModuleScope AppPackagerCommon -Parameters @{ Name = $Name } {
+            param($Name)
+            $node = [pscustomobject]@{}
+            $node | Add-Member -NotePropertyName $Name -NotePropertyValue 'v'
+            Remove-AppSiteFileSecret -Node $node
+            @($node.PSObject.Properties.Name) | Should -Contain $Name
+        }
+    }
+
+    It 'writes the entry of an application id that Desktop wrote in any case of Apps under the one Apps of this app' {
+        InModuleScope AppPackagerCommon {
+            $stored = '{"apps":{"old":{"DpGroup":"X"}},"catalog:0123456789abcdef":{"DpGroupName":"D","ApiKey":"dummy"}}' | ConvertFrom-Json
+            $value = '{"Apps":{"package-x":{"DpGroup":"G","TestCollection":""}}}' | ConvertFrom-Json
+            $merged = ConvertTo-AppSiteDistributionOverride -Value $value -Stored $stored
+            @($merged.PSObject.Properties.Name) | Should -Be @('catalog:0123456789abcdef', 'Apps')
+            @($merged.'catalog:0123456789abcdef'.PSObject.Properties.Name) | Should -Be @('DpGroupName')
+        }
+    }
+}
+
