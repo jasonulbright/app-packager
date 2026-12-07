@@ -389,6 +389,7 @@ Describe 'The secrets and the form of the stored overrides of Desktop' {
     It 'treats the name <Name> as a secret at any depth and inside lists' -ForEach @(
         @{ Name = 'ApiKey' }, @{ Name = 'api_key' }
         @{ Name = 'Token' }, @{ Name = 'ClientSecret' }, @{ Name = 'Password' }, @{ Name = 'Passwd' }, @{ Name = 'Credential' }, @{ Name = 'ProtectedValue' }, @{ Name = 'WebhookUrl' }
+        @{ Name = 'Api-Key' }, @{ Name = 'apikey' }, @{ Name = 'Pwd' }, @{ Name = 'PrivateKey' }, @{ Name = 'private_key' }, @{ Name = 'AccessKey' }, @{ Name = 'access-key' }, @{ Name = 'Authorization' }, @{ Name = 'ConnectionString' }, @{ Name = 'connection_string' }
     ) {
         InModuleScope AppPackagerCommon -Parameters @{ Name = $Name } {
             param($Name)
@@ -407,7 +408,7 @@ Describe 'The secrets and the form of the stored overrides of Desktop' {
         # The shared library (SuiteCommon) and Desktop (SiteDataMigration) carry the same list. A name that only this app drops
         # is lost from the shared site file, so a change of the list is made in all three at once.
         InModuleScope AppPackagerCommon {
-            $script:AppSiteSecretName | Should -BeExactly 'token|secret|password|passwd|apikey|api_key|credential|protected|webhook'
+            $script:AppSiteSecretName | Should -BeExactly 'token|secret|password|passwd|pwd|apikey|api_key|api-key|privatekey|private_key|private-key|accesskey|access_key|access-key|authorization|connectionstring|connection_string|connection-string|credential|protected|webhook'
         }
     }
 

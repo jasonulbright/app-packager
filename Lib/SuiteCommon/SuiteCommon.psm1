@@ -1334,7 +1334,7 @@ function Start-SuiteSiteWatch {
 # See docs\reference\handoff-contract.md. The header fields (Producer, CreatedUtc, Site and the schema version and kind)
 # let a consumer show the source and the age of the data and refuse a file that it does not know.
 
-$script:SuiteHandoffForbiddenNames = 'token|secret|password|apikey|credential|webhook'
+$script:SuiteHandoffForbiddenNames = 'token|secret|password|passwd|pwd|apikey|api_key|api-key|privatekey|private_key|private-key|accesskey|access_key|access-key|authorization|connectionstring|connection_string|connection-string|credential|webhook'
 $script:SuiteHandoffTooDeep = '(nesting deeper than 12 levels)'
 
 function Get-SuiteHandoffPath {
@@ -1397,8 +1397,9 @@ function Write-SuiteHandoff {
         Writes the JSON text of a handoff file for a site, through a temp file and a swap. Returns Ok, Path and Message. Never throws.
     .DESCRIPTION
         The text must be a JSON object. The writer refuses text that has a property whose name holds token, secret, password,
-        apikey, credential or webhook. The file is UTF-8 with no byte order mark. The previous file stays whole when the
-        write fails. The file is overwritten at each run: one file per kind, no history.
+        passwd, pwd, apikey, privatekey, accesskey, authorization, connectionstring, credential or webhook.
+        A _ or - between the words of api key, private key, access key and connection string also counts.
+        The file is UTF-8 with no byte order mark. The previous file stays whole when the write fails. The file is overwritten at each run: one file per kind, no history.
     #>
     [CmdletBinding()]
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification='Writes one handoff file through a temp file; the caller names the file.')]
@@ -4402,7 +4403,7 @@ $script:SuiteMigrationGlobalIds = @(
     'suite.update-planner-prefs', 'suite.pivots-library', 'suite.handoff-stage-manifest', 'suite.detection-installer'
 )
 $script:SuiteMigrationSecretIds = @('ps.secrets-dpapi', 'ps.teamviewer-token', 'ps.monitor-secrets')
-$script:SuiteMigrationSecretName = 'token|secret|password|passwd|apikey|api_key|credential|protected|webhook'
+$script:SuiteMigrationSecretName = 'token|secret|password|passwd|pwd|apikey|api_key|api-key|privatekey|private_key|private-key|accesskey|access_key|access-key|authorization|connectionstring|connection_string|connection-string|credential|protected|webhook'
 
 function Get-SuiteMigrationHash {
     param([Parameter(Mandatory)][string]$Path)

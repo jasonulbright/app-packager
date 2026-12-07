@@ -8270,7 +8270,7 @@ $script:AppSiteScopedKeys = @(
 $script:AppSiteStateKeys = @('LastCmVersion', 'LastCmChecked', 'LastCmSite')
 # A name that holds one of these words is a secret, in any case. The shared library (SuiteCommon) and App Packager Desktop carry
 # the same list. A name that only this app drops is lost from the shared site file, so a change is made in all three at once.
-$script:AppSiteSecretName = 'token|secret|password|passwd|apikey|api_key|credential|protected|webhook'
+$script:AppSiteSecretName = 'token|secret|password|passwd|pwd|apikey|api_key|api-key|privatekey|private_key|private-key|accesskey|access_key|access-key|authorization|connectionstring|connection_string|connection-string|credential|protected|webhook'
 
 function Get-AppSiteScopedKey {
     <#
