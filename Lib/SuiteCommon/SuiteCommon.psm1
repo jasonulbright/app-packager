@@ -48,7 +48,8 @@ function Repair-WindowsPowerShellModulePath {
         manifest, which carries no Get-FileHash or ConvertFrom-Json under
         5.1. The process environment is rewritten once, so anything created
         afterwards inherits the 5.1 roots. Runs at module load; safe to call
-        again.
+        again. A portable PowerShell 7 (unpacked to any folder) is found by the
+        pwsh.exe beside its Modules folder, so its folder goes too.
 
     .OUTPUTS
         [bool] True when the path changed.
@@ -61,7 +62,12 @@ function Repair-WindowsPowerShellModulePath {
     if ($PSVersionTable.PSEdition -eq 'Core') { return $false }
     $current = [string]$env:PSModulePath
     $winPsModules = Join-Path $PSHOME 'Modules'
-    $roots = @($current -split ';' | Where-Object { $_ -and $_ -notmatch '(?i)[\\/]PowerShell[\\/](7[\\/]|Modules)|microsoft\.powershell_' })
+    # A PowerShell 7 that was unpacked to another folder (a portable copy) keeps its own Modules folder on the
+    # inherited path. Such a folder is found by the pwsh.exe beside it.
+    $roots = @($current -split ';' | Where-Object {
+            $_ -and $_ -notmatch '(?i)[\\/]PowerShell[\\/](7[\\/]|Modules)|microsoft\.powershell_' -and
+            -not (Test-Path -LiteralPath ($_.TrimEnd('\', '/') + '\..\pwsh.exe') -ErrorAction SilentlyContinue)
+        })
     if ($roots -notcontains $winPsModules) { $roots = @($winPsModules) + $roots }
     $repaired = ($roots -join ';')
     if ($repaired -eq $current) { return $false }
