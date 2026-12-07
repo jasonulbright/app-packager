@@ -1,5 +1,11 @@
 # Changelog
 
+## [2026.12.07.0180] - 2026-12-07
+
+### Fixed
+
+- Drop six more secret names from the shared site file copy.
+
 ## [2026.12.06.0179] - 2026-12-06
 
 ### Fixed
