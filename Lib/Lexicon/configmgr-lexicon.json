@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "name": "configmgr-lexicon",
-  "version": "2026.11.19.1",
-  "updated": "2026-11-19",
+  "version": "2026.12.07.1",
+  "updated": "2026-12-07",
   "description": "Vocabulary and flagged phrases for user-facing text about Microsoft Configuration Manager. Terms and rules only, no Microsoft text. Every entry cites a Microsoft Learn URL or a code reference.",
   "fields": {
     "scope": "text (default: user-facing text) or tracked-files (every line of every tracked text file; banned names)",
@@ -51,7 +51,7 @@
       ],
       "status": "verified",
       "severity": "error",
-      "notes": "ConfigMgr has no device facts. Owner rule 2026-11-18 (d)."
+      "notes": "ConfigMgr has no device facts."
     },
     {
       "id": "LX-002",
@@ -73,7 +73,7 @@
       "replacement": "Say what the reader does or sees: 'View the ...', 'Review the ...', 'The list shows ...'. For data that the tool queries, name the source (class, view, cmdlet).",
       "source": [
         "https://learn.microsoft.com/contribute/content/style-quick-start",
-        "owner voice rule 2026-11-18 (Microsoft Learn voice)"
+        "Microsoft Learn voice"
       ],
       "status": "verified",
       "severity": "warning",
@@ -139,7 +139,7 @@
       ],
       "status": "verified",
       "severity": "warning",
-      "notes": "Owner rule (a) and (b). Learn keeps 'machine' only in fixed names (Machine Policy Retrieval & Evaluation Cycle)."
+      "notes": "Learn keeps 'machine' only in fixed names (Machine Policy Retrieval & Evaluation Cycle)."
     },
     {
       "id": "LX-005",
@@ -173,7 +173,7 @@
       ],
       "status": "verified",
       "severity": "warning",
-      "notes": "Owner rule (b). The patterns find only places where client is likely used for the device; each hit needs a read. Client in 'client policy', 'client health', 'client settings' and 'client version' stays."
+      "notes": "The patterns find only places where client is likely used for the device; each hit needs a read. Client in 'client policy', 'client health', 'client settings' and 'client version' stays."
     },
     {
       "id": "LX-006",
@@ -230,7 +230,7 @@
       ],
       "status": "verified",
       "severity": "error",
-      "notes": "Owner rule (d): records is not the word for inventory rows. 'Site record' in device-inspector means the SMS_R_System row plus inventory rows."
+      "notes": "Records is not the word for inventory rows. 'Site record' in device-inspector means the SMS_R_System row plus inventory rows."
     },
     {
       "id": "LX-008",
@@ -260,7 +260,7 @@
       ],
       "status": "verified",
       "severity": "error",
-      "notes": "Owner rule (c). Learn spells it 'pull-distribution point'."
+      "notes": "Learn spells it 'pull-distribution point'."
     },
     {
       "id": "LX-009",
@@ -313,10 +313,10 @@
         "\\bSCCM Infrastructure\\b"
       ],
       "context": "Never in prose. A literal folder name, share name or class name in code keeps its spelling.",
-      "replacement": "ConfigMgr in prose (suite rule, vault D-72), Configuration Manager for the first mention in a document",
+      "replacement": "ConfigMgr in prose, Configuration Manager for the first mention in a document",
       "source": [
         "https://learn.microsoft.com/intune/configmgr/core/understand/fundamentals-of-managing-devices",
-        "vault POLICY section 4 (ConfigMgr spelling)"
+        "ConfigMgr spelling rule of the suite"
       ],
       "status": "verified",
       "severity": "error",
@@ -351,12 +351,12 @@
       "context": "Never in prose. MCM is allowed only as the literal site code of the lab. MECM is allowed only as an old value name that still loads (the ConfigMgr names are the current ones) or as byte-pinned generated text.",
       "replacement": "ConfigMgr. For a site code example use a three-character code such as XYZ, as Learn does.",
       "source": [
-        "vault POLICY section 4 (D-72)",
+        "ConfigMgr spelling rule of the suite",
         "https://learn.microsoft.com/intune/configmgr/apps/deploy-use/packages-and-programs"
       ],
       "status": "verified",
       "severity": "error",
-      "notes": "The deployment target values are ConfigMgr, ConfigMgrAndIntune and ConfigMgrAndWSUS (owner default O-5); the old MECM names stay accepted as aliases, with tests."
+      "notes": "The deployment target values are ConfigMgr, ConfigMgrAndIntune and ConfigMgrAndWSUS; the old MECM names stay accepted as aliases, with tests."
     },
     {
       "id": "LX-012",
@@ -398,7 +398,7 @@
       "context": "In prose and UI text.",
       "replacement": "ConfigMgr, or the exact object type: Application, Device Collection, Deployment, Distribution Point",
       "source": [
-        "vault POLICY section 4 (D-72)",
+        "ConfigMgr spelling rule of the suite",
         "code:app-packager/Packagers/AppPackagerCommon.psm1 (CM application used as abbreviation)"
       ],
       "status": "verified",
@@ -635,7 +635,7 @@
       ],
       "status": "unverified",
       "severity": "info",
-      "notes": "Owner decision: the footer D-05 names the primary site server. Counted for the audit only."
+      "notes": "The footer names the primary site server. Counted for the audit only."
     },
     {
       "id": "LX-034",
@@ -653,11 +653,11 @@
       "allowWhen": [
         "\\bprimary site server\\b"
       ],
-      "context": "Where the field holds the name of the SMS Provider computer. The footer text 'primary site server' (decision D-05) stays.",
+      "context": "Where the field holds the name of the SMS Provider computer. The footer text 'primary site server' stays.",
       "replacement": "SMS Provider computer name, or FQDN of the SMS Provider computer. Write site server only for the computer that runs the site.",
       "source": [
         "https://learn.microsoft.com/intune/configmgr/develop/core/understand/sqlviews/sms-provider-wmi-schema-reference-configuration-manager",
-        "vault decision D-33 of app-packager-suite (owner default O-6)"
+        "suite footer rule"
       ],
       "status": "unverified",
       "severity": "warning",
@@ -896,7 +896,7 @@
       ],
       "status": "unverified",
       "severity": "info",
-      "notes": "Owner decision: product vocabulary. Counted for the audit only."
+      "notes": "Product vocabulary. Counted for the audit only."
     },
     {
       "id": "LX-030",
@@ -920,7 +920,7 @@
       ],
       "status": "unverified",
       "severity": "info",
-      "notes": "Owner decision. Counted for the audit only."
+      "notes": "Counted for the audit only."
     },
     {
       "id": "LX-031",
@@ -941,7 +941,7 @@
       ],
       "status": "unverified",
       "severity": "info",
-      "notes": "Owner decision."
+      "notes": "Product vocabulary of the suite."
     },
     {
       "id": "LX-032",
@@ -989,7 +989,7 @@
       ],
       "status": "unverified",
       "severity": "info",
-      "notes": "Owner decision on the product vocabulary."
+      "notes": "Product vocabulary."
     },
     {
       "id": "LX-040",
@@ -1008,15 +1008,15 @@
         "\\b[N]uGet (?:feed|source|repo(?:sitory)?|v2 feed)\\b"
       ],
       "allowWhen": [],
-      "context": "Never in a tracked file, a release note, a workflow comment or a commit text. The names are never a source, a tool or a dependency. The owner extends the list.",
+      "context": "Never in a tracked file, a release note, a workflow comment or a commit text. The names are never a source, a tool or a dependency. The list can grow.",
       "replacement": "Delete the mention. Name the real source: for an installer download, the vendor URL or the official archive with a SHA-256 check. A workflow that needs a tool downloads the pinned official archive.",
       "source": [
-        "vault decision D-32 of app-packager-suite",
-        "vault wiki/concepts/comment-contract.md (banned in tracked files)"
+        "suite rule on banned names",
+        "comment contract: banned in tracked files"
       ],
       "status": "verified",
       "severity": "error",
-      "notes": "Owner rule. The patterns use character classes so that this file does not contain the banned names. The list holds the package manager that the owner named, the second banned product, its abbreviation, and the feed wording. The vault marks only the product as a competitor (app-packager-next CLAUDE.md); the owner has not listed the other names. Add a pattern here when the owner names one."
+      "notes": "The patterns use character classes so that this file does not contain the banned names. The list holds the package manager, the second banned product, its abbreviation, and the feed wording. Add a pattern here when another name is banned."
     },
     {
       "id": "LX-041",
@@ -1024,7 +1024,7 @@
       "kind": "flag",
       "scope": "tracked-files",
       "preferred": [
-        "(owner decides)"
+        "(undecided)"
       ],
       "flagged": [
         "\\.nupkg\\b",
@@ -1032,10 +1032,10 @@
         "\\bNuGet packages?\\b"
       ],
       "allowWhen": [],
-      "context": "Report separately from plain mentions. Installer Analysis code, tests and docs that detect the .nupkg package format as an installer format are a candidate for the allow-list. The owner decides. Precedent: another vendor's installer type stays a supported installer type.",
+      "context": "Report separately from plain mentions. Installer Analysis code, tests and docs that detect the .nupkg package format as an installer format are a candidate for the allow-list. Precedent: another vendor's installer type stays a supported installer type.",
       "replacement": "Allow-list the format detection with a reason, or remove it.",
       "source": [
-        "vault decision D-32 of app-packager-suite"
+        "suite rule on banned names"
       ],
       "status": "unverified",
       "severity": "info",
@@ -1430,10 +1430,10 @@
       ],
       "flagged": [],
       "allowWhen": [],
-      "context": "Acceptable as a generic word for the computer (owner 2026-11-18). Not a ConfigMgr object type. In a URL sense (API endpoint) it keeps its meaning.",
+      "context": "Acceptable as a generic word for the computer. Not a ConfigMgr object type. In a URL sense (API endpoint) it keeps its meaning.",
       "replacement": "",
       "source": [
-        "owner decision 2026-11-18 (b)"
+        "suite wording choice"
       ],
       "status": "verified",
       "severity": "info",
@@ -1503,11 +1503,11 @@
       ],
       "flagged": [],
       "allowWhen": [],
-      "context": "Microsoft Learn voice for body text and headings. The suite title-cases Options tree names by owner order D-12; that rule stays.",
+      "context": "Microsoft Learn voice for body text and headings. The suite title-cases Options tree names by suite rule; that rule stays.",
       "replacement": "",
       "source": [
         "https://learn.microsoft.com/contribute/content/style-quick-start",
-        "vault decision D-12 of app-packager-suite"
+        "suite UI rule"
       ],
       "status": "verified",
       "severity": "info",
@@ -1526,16 +1526,15 @@
       ],
       "flagged": [],
       "allowWhen": [],
-      "context": "An installer that a script cannot download (a vendor sign-in, or a bot protection on the vendor site) is put by hand into the installer source folder of its packager. Settings, Local Installer Sources (APD) and Options, Applications, Local Installer Sources (PowerShell app) set the folder, one for each packager. Use the same words in both apps: say 'installer source folder' for the folder and 'Local Installer Sources' for the setting. 'Drop folder' is the internal name of the owner decision and is not used in user-facing text (the word has another meaning in the CVE monitor). The version of such a packager is the version of the file: the ProductVersion of an MSI file. The packager never tries to get around a bot protection.",
+      "context": "An installer that a script cannot download (a vendor sign-in, or a bot protection on the vendor site) is put by hand into the installer source folder of its packager. Settings, Local Installer Sources (APD) and Options, Applications, Local Installer Sources (PowerShell app) set the folder, one for each packager. Use the same words in both apps: say 'installer source folder' for the folder and 'Local Installer Sources' for the setting. 'Drop folder' is an internal name and is not used in user-facing text (the word has another meaning in the CVE monitor). The version of such a packager is the version of the file: the ProductVersion of an MSI file. The packager never tries to get around a bot protection.",
       "replacement": "",
       "source": [
-        "owner 2026-11-19",
         "code:Packagers/package-tortoisesvn.ps1",
         "code:Packagers/package-teamviewerhost.ps1"
       ],
       "status": "verified",
       "severity": "info",
-      "notes": "Queue rows Q-96, Q-96a and Q-97 of app-packager-suite."
+      "notes": ""
     }
   ]
 }

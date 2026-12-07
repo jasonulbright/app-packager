@@ -52,13 +52,18 @@ Describe 'ConfigMgr lexicon data' {
         @($lex.entries.id | Select-Object -Unique).Count | Should -Be @($lex.entries).Count -Because 'ids are unique'
     }
 
-    It 'has a source that is a Microsoft Learn URL or a code or owner reference for every entry' {
+    It 'has a source that is a Microsoft Learn URL, a code reference or a plain rule name for every entry' {
         $lex = Import-LexiconData -Path (Join-Path $script:LexDir 'configmgr-lexicon.json')
         foreach ($e in $lex.entries) {
             foreach ($s in @($e.source)) {
-                $s | Should -Match '^(https://learn\.microsoft\.com/|code:|vault |owner )' -Because ('{0} source {1}' -f $e.id, $s)
+                $s | Should -Match '^(https://learn\.microsoft\.com/|code:|[A-Za-z])' -Because ('{0} source {1}' -f $e.id, $s)
             }
         }
+    }
+
+    It 'holds no reference to an internal document, a decision number or an owner in the data file' {
+        $text = [IO.File]::ReadAllText((Join-Path $script:LexDir 'configmgr-lexicon.json'))
+        $text | Should -Not -Match '(?i)\b(owner|vault)\b|\b[QD]-[0-9]+\b'
     }
 
     It 'has an allow-list in which every entry carries a reason' {
