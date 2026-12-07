@@ -1,5 +1,11 @@
 # Changelog
 
+## [2026.12.07.0180] - 2026-12-07
+
+### Fixed
+
+- Drop the names pwd, api-key, privatekey, accesskey, authorization and connectionstring from the shared site file copy.
+
 ## [2026.12.06.0179] - 2026-12-06
 
 ### Fixed
