@@ -1,6 +1,6 @@
 # ConfigMgr lexicon
 
-A data file and a checker for the user-facing text of the suite and of APD. The canonical data files are in the vault (`wiki/concepts/configmgr-lexicon/`); this folder is a vendored copy of them plus the engine. Run `sync-lexicon.ps1` in the suite root to refresh this copy from the vault and to vendor it into the other repositories. The text must use the vocabulary of Configuration Manager and the voice of Microsoft Learn.
+A data file and a checker for the user-facing text of the suite and of APD. The canonical data files are kept by the suite maintainers; this folder is a vendored copy of them plus the engine. Run `sync-lexicon.ps1` in the suite root to refresh this copy and to vendor it into the other repositories. The text must use the vocabulary of Configuration Manager and the voice of Microsoft Learn.
 
 The lexicon holds terms, rules and citations. It holds no text copied from Microsoft Learn.
 
@@ -37,7 +37,7 @@ The lexicon holds terms, rules and citations. It holds no text copied from Micro
 - `kind` is `flag` (has `flagged` expressions) or `term` (vocabulary only).
 - `flagged` and `allowWhen` are .NET regular expressions. They ignore case unless the expression starts a group with `(?-i:`.
 - When one `allowWhen` expression matches the same text item, the hit is dropped.
-- `source` holds a Microsoft Learn URL, `code:` plus a repository path, `vault` plus a decision, or `owner` plus a date. The guard test fails on any other value.
+- `source` holds a Microsoft Learn URL, `code:` plus a repository path, or the short name of a suite rule. The guard test fails on an empty value and on a reference to an internal document.
 - `status` is `verified` (a Learn page or the code shows it) or `unverified`.
 - `severity` is `error`, `warning` or `info`. Info never fails a check.
 - Ids are never reused.
@@ -65,9 +65,9 @@ Run `sync-lexicon.ps1` (it copies the `lexicon` folder to `Lib\Lexicon` in each 
 
 ## Banned names
 
-Entries with `"scope": "tracked-files"` (category `banned`) are matched against every line of every tracked text file, not only the user-facing text. They cover names that the owner bans from tracked files, release notes, workflow comments and commit text (vault decision D-32 of app-packager-suite). The owner extends the list: add a pattern to the entry `LX-040`. The patterns use character classes such as `[X]yz`, so that the lexicon file does not contain the banned names itself.
+Entries with `"scope": "tracked-files"` (category `banned`) are matched against every line of every tracked text file, not only the user-facing text. They cover names that are banned from tracked files, release notes, workflow comments and commit text. A maintainer extends the list: add a pattern to the entry `LX-040`. The patterns use character classes such as `[X]yz`, so that the lexicon file does not contain the banned names itself.
 
-The entry `LX-041` (category `banned-format-detection`) reports the package file format separately, so that the owner can allow-list code that detects the format as an installer type.
+The entry `LX-041` (category `banned-format-detection`) reports the package file format separately, so that a maintainer can allow-list code that detects the format as an installer type.
 
 `Invoke-LexiconCheck.ps1` reports both kinds of hit. The Pester guard checks `LX-040` in its own test (report-only until `enforce.marker` exists).
 
