@@ -13,25 +13,30 @@ BeforeAll {
     $script:Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
     Import-Module (Join-Path $script:Root 'Packagers\AppPackagerCommon.psd1') -Force -DisableNameChecking
 
-    function script:Get-FreePort {
-        $tcp = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0)
-        $tcp.Start(); $port = ([System.Net.IPEndPoint]$tcp.LocalEndpoint).Port; $tcp.Stop(); $port
-    }
-
     function script:Start-TestServer {
-        param([int]$Port, [scriptblock]$Handler)
-        $listener = New-Object System.Net.HttpListener
-        $listener.Prefixes.Add("http://127.0.0.1:$Port/")
-        $listener.Start()
+        param([scriptblock]$Handler)
+        # A port is taken by starting the listener on it, and a taken port is tried again with another number, so that two
+        # runs at the same time cannot choose the same port between the choice and the start.
+        $listener = $null; $port = 0
+        for ($try = 1; $try -le 50 -and -not $listener; $try++) {
+            $port = Get-Random -Minimum 20000 -Maximum 60000
+            $candidate = New-Object System.Net.HttpListener
+            $candidate.Prefixes.Add("http://127.0.0.1:$port/")
+            try { $candidate.Start(); $listener = $candidate } catch { $candidate.Close() }
+        }
+        if (-not $listener) { throw 'No free port for the test server.' }
         $ps = [powershell]::Create()
-        [void]$ps.AddScript({ param($listener, $handler)
+        # The handler is passed as text and made again in the runspace of the server. A script block of the test run that is
+        # called on another thread uses the session state of the test run at the same time as the test, which corrupts it.
+        [void]$ps.AddScript({ param($listener, $handlerText)
+            $handler = [scriptblock]::Create($handlerText)
             while ($listener.IsListening) {
                 try { $ctx = $listener.GetContext() } catch { break }
                 try { & $handler $ctx } catch { try { $ctx.Response.Abort() } catch { $null = $_ } }
             }
-        }).AddArgument($listener).AddArgument($Handler)
+        }).AddArgument($listener).AddArgument($Handler.ToString())
         $async = $ps.BeginInvoke()
-        [pscustomobject]@{ Listener = $listener; Shell = $ps; Async = $async; Base = "http://127.0.0.1:$Port" }
+        [pscustomobject]@{ Listener = $listener; Shell = $ps; Async = $async; Base = "http://127.0.0.1:$port" }
     }
 
     function script:Stop-TestServer {
@@ -41,7 +46,7 @@ BeforeAll {
         try { $Server.Shell.Dispose() } catch { $null = $_ }
     }
 
-    $script:Fast = Start-TestServer -Port (Get-FreePort) -Handler {
+    $script:Fast = Start-TestServer -Handler {
         param($ctx)
         $req = $ctx.Request; $res = $ctx.Response
         switch ($req.Url.AbsolutePath) {
@@ -55,13 +60,21 @@ BeforeAll {
         }
         $res.Close()
     }
+    # A server that sends 12 bytes in 12 seconds: the transfer is slow and never stops.
+    $script:Trickle = Start-TestServer -Handler {
+        param($ctx)
+        $res = $ctx.Response; $res.ContentLength64 = 12
+        for ($i = 0; $i -lt 12; $i++) { $res.OutputStream.WriteByte(65); $res.OutputStream.Flush(); Start-Sleep -Seconds 1 }
+        $res.Close()
+    }
     # A server that takes the request and never answers.
-    $script:Stall = Start-TestServer -Port (Get-FreePort) -Handler { param($ctx) Start-Sleep -Seconds 40 }
+    $script:Stall = Start-TestServer -Handler { param($ctx) Start-Sleep -Seconds 40 }
 }
 
 AfterAll {
     if ($script:Fast) { Stop-TestServer -Server $script:Fast }
     if ($script:Stall) { Stop-TestServer -Server $script:Stall }
+    if ($script:Trickle) { Stop-TestServer -Server $script:Trickle }
 }
 
 Describe 'Get-RemoteFileStamp' {
@@ -127,7 +140,37 @@ Describe 'Get-RemoteFileStamp' {
     }
 }
 
+Describe 'Get-RemoteFileStamp, answer with no compression' {
+    It 'asks for the file as it is stored, so that both hosts get the size' {
+        InModuleScope AppPackagerCommon {
+            # PowerShell 7 asks for a compressed answer unless told otherwise, and a compressed answer has no content-length.
+            Mock Invoke-WebRequest {
+                if ($Headers -and $Headers['Accept-Encoding'] -eq 'identity') { [pscustomobject]@{ Headers = @{ 'Content-Length' = '4096'; 'ETag' = '"e"' } } }
+                else { [pscustomobject]@{ Headers = @{ 'Content-Encoding' = 'gzip'; 'ETag' = '"e"' } } }
+            }
+            $stamp = Get-RemoteFileStamp -Url 'https://example.com/a'
+            [string]$stamp | Should -Be 'content-length=4096|etag="e"'
+        }
+    }
+}
+
 Describe 'The time limits of Invoke-DownloadWithRetry' {
+    It 'stops a slow transfer at the total time and does not start it again through the fallback' {
+        $out = Join-Path $TestDrive 'trickle.bin'
+        $started = Get-Date
+        { Invoke-DownloadWithRetry -Url "$($script:Trickle.Base)/file" -OutFile $out -RetryCount 0 -ConnectTimeoutSec 2 -MaxTimeSec 3 -Quiet } | Should -Throw '*Download failed*'
+        ((Get-Date) - $started).TotalSeconds | Should -BeLessThan 9
+        Test-Path -LiteralPath $out | Should -BeFalse
+    }
+
+    It 'limits the wait for a connection by default, for every download of a version query' {
+        $tokens = $null; $errors = $null
+        $module = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:Root 'Packagers\AppPackagerCommon.psm1'), [ref]$tokens, [ref]$errors)
+        $fn = $module.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-DownloadWithRetry' }, $false)
+        $parameter = $fn.Body.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'ConnectTimeoutSec' }
+        $parameter.DefaultValue.Extent.Text | Should -Be '30'
+    }
+
     It 'ends a download from a server that never answers inside the limits' {
         $out = Join-Path $TestDrive 'stalled.bin'
         $started = Get-Date
@@ -164,7 +207,6 @@ Describe 'The live latest check of the smoke test' {
     ) {
         $file = Join-Path $TestDrive ('s-' + ($Name -replace '\W', '') + '.ps1')
         Set-Content -LiteralPath $file -Value @('<#', 'Vendor: V', $Line, '#>') -Encoding ASCII
-        $LatestTimeoutSec = $Floor
-        Get-LatestSmokeTimeout -File (Get-Item -LiteralPath $file) | Should -Be $Expected
+        Get-LatestSmokeTimeout -File (Get-Item -LiteralPath $file) -FloorSec $Floor | Should -Be $Expected
     }
 }

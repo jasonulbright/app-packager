@@ -8,7 +8,7 @@ ReleaseNotesUrl: https://www.axcrypt.net/download/
 DownloadPageUrl: https://www.axcrypt.net/download/
 IconSource: External
 UpdateCadenceDays: 90
-VersionQueryTimeoutSeconds: 600
+VersionQueryTimeoutSeconds: 300
 WsusSupport: No (InstallerTypeUnsupported|CustomInstall)
 ArpName: AxCrypt*
 
@@ -173,6 +173,13 @@ function Receive-AxCryptMsix {
         Move-Item -LiteralPath $part -Destination $Path -Force -ErrorAction Stop
     }
     finally { if (Test-Path -LiteralPath $part) { Remove-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue } }
+    # A stamp that names another size than the file that arrived (the server told one size to the HEAD request and sent
+    # another) would make every later check download again, so such a stamp is not kept.
+    $expectedLength = Get-AxCryptStampLength -Stamp $Stamp
+    if ($Stamp -and $expectedLength -ne (Get-Item -LiteralPath $Path).Length) {
+        Write-Log "The size of the download is not the size that the server named; the stamp is not kept." -Level WARN -Quiet:$Quiet
+        $Stamp = ''
+    }
     if ($Stamp) {
         try {
             $stampPart = '{0}.stamp.{1}.part' -f $Path, [guid]::NewGuid().ToString('N')
@@ -190,8 +197,11 @@ function Receive-AxCryptMsix {
 
 function Read-AxCryptMsix {
     # The identity of the MSIX, checked: name, architecture and four-number version. Throws for any other file.
-    param([Parameter(Mandatory)][string]$Path, [switch]$VerifySignature)
+    param([Parameter(Mandatory)][string]$Path, [switch]$VerifySignature, [switch]$Quiet)
 
+    # The check of the shared downloader skips the name of a part file, so it runs here on the final file, also for a file that
+    # an earlier run left. It records the signer for the stage manifest and removes a file whose signature fails.
+    Test-DownloadedInstallerSignature -Path $Path -Quiet:$Quiet
     $manifest = Get-MsixManifestDocument -Path $Path
     $identity = $manifest.Package.Identity
     if ([string]$identity.Name -ne $PackageIdentity) {
@@ -238,7 +248,7 @@ function Get-AxCryptPackage {
 
     if ($reuse) {
         Write-Log "The file of the earlier download has the size and the stamp of the server file; it is not downloaded again." -Quiet:$Quiet
-        try { $package = Read-AxCryptMsix -Path $localMsix -VerifySignature:$VerifySignature }
+        try { $package = Read-AxCryptMsix -Path $localMsix -VerifySignature:$VerifySignature -Quiet:$Quiet }
         catch {
             Write-Log "The file of the earlier download failed the check ($($_.Exception.Message)); it is downloaded again." -Level WARN -Quiet:$Quiet
             $reuse = $false
@@ -246,7 +256,7 @@ function Get-AxCryptPackage {
     }
     if (-not $reuse) {
         Receive-AxCryptMsix -Path $localMsix -Stamp $remoteStamp -Query:$Query -Quiet:$Quiet
-        $package = Read-AxCryptMsix -Path $localMsix -VerifySignature:$VerifySignature
+        $package = Read-AxCryptMsix -Path $localMsix -VerifySignature:$VerifySignature -Quiet:$Quiet
     }
 
     Write-Log "Latest AxCrypt version       : $($package.Version)" -Quiet:$Quiet

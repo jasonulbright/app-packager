@@ -434,6 +434,21 @@ Describe 'Invoke-AppSiteFileImport' {
         @(Get-ChildItem -LiteralPath (Get-SuiteSiteFolder -SiteCode 'CD2') -Filter 'settings.json.before-import-*').Count | Should -Be 1
     }
 
+    It 'keeps time texts, lists and empty lists of the target that the import does not touch' {
+        $settings = '{ "ContentDistribution": { "DpGroupName": "CD2 own group" }, "Other": { "Changed": "2026-12-06T10:00:00+02:00", "Tags": ["a"], "Empty": [] }, "Lone": ["only"] }'
+        New-Site -Name 'CD2' -Provider 'cm.cd2.example.com' -Settings $settings | Out-Null
+        $path = Join-Path $script:fx.Out 'site.zip'
+        Export-AppSiteFile -SiteName 'AB1' -Path $path | Out-Null
+        $content = (Read-AppSiteFile -Path $path).Content
+        (Invoke-AppSiteFileImport -Content $content -TargetSite 'CD2' -ReplaceId @('apd.content-distribution') -UtcNow ([datetime]'2026-11-23T10:01:00Z')).Outcome | Should -Be 'Done'
+        $text = Get-Content -LiteralPath (Join-Path (Get-SuiteSiteFolder -SiteCode 'CD2') 'settings.json') -Raw
+        $text | Should -Match '"Changed":\s*"2026-12-06T10:00:00\+02:00"'
+        $text | Should -Match '"Tags":\s*\[\s*"a"\s*\]'
+        $text | Should -Match '"Empty":\s*\[\s*\]'
+        $text | Should -Match '"Lone":\s*\[\s*"only"\s*\]'
+        (Get-Settings -Site 'CD2').ContentDistribution.DpGroupName | Should -Be 'AB1 DPs'
+    }
+
     It 'changes nothing the second time' {
         $path = Join-Path $script:fx.Out 'site.zip'
         Export-AppSiteFile -SiteName 'AB1' -Path $path | Out-Null

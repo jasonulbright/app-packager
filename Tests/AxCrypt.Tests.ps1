@@ -141,7 +141,7 @@ Describe 'The wait of a version query that downloads a file' {
         $script:Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
         $t2 = $null; $e2 = $null
         $script:AppAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:Root 'start-apppackager.ps1'), [ref]$t2, [ref]$e2)
-        foreach ($name in 'Get-PackagerMetadata', 'Get-PackagerVersionQueryTimeout') {
+        foreach ($name in 'Get-PackagerMetadata', 'Get-PackagerVersionQueryTimeout', 'Get-PackagerQueryWaitNotice') {
             $fn = $script:AppAst.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $false)
             if (-not $fn) { throw "start-apppackager.ps1 no longer defines $name." }
             . ([scriptblock]::Create($fn.Extent.Text))
@@ -152,9 +152,45 @@ Describe 'The wait of a version query that downloads a file' {
             Set-Content -LiteralPath $file -Value $lines -Encoding ASCII
             $file
         }
+        # The functions of the shared module that download a file: the ones that call a download tool, and every function that
+        # calls one of them, until no more are found. A new download helper of the module is found without a change here.
+        function Get-ModuleDownloaderName {
+            $tk = $null; $er = $null
+            $module = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:Root 'Packagers\AppPackagerCommon.psm1'), [ref]$tk, [ref]$er)
+            $defined = @{}
+            foreach ($f in $module.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) { $defined[$f.Name] = $f }
+            $names = @{}
+            foreach ($key in $defined.Keys) {
+                foreach ($c in $defined[$key].Body.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+                    $cn = [string]$c.GetCommandName(); $text = $c.Extent.Text
+                    if ($cn -eq 'Start-BitsTransfer') { $names[$key] = $true }
+                    elseif ($cn -in 'Invoke-WebRequest', 'Invoke-RestMethod', 'iwr', 'irm' -and $text -match '(?i)-OutFile') { $names[$key] = $true }
+                    elseif ($cn -in 'curl', 'curl.exe' -and $text -match '(?i)(\s-o\s|\s--output\s)' -and $text -notmatch '(?i)(\s-o|\s--output)\s+(NUL|\$null)' -and $text -notmatch '(?i)(\s-r|\s--range)\s+.?0-0') { $names[$key] = $true }
+                }
+                if ($defined[$key].Body.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Value -eq 'DownloadFile' }, $true).Count -gt 0) { $names[$key] = $true }
+                # curl arguments in a list: '-o' or '--output' followed by something other than NUL
+                foreach ($list in $defined[$key].Body.FindAll({ param($n) $n -is [System.Management.Automation.Language.ArrayLiteralAst] }, $true)) {
+                    $items = @($list.Elements)
+                    for ($i = 0; $i -lt $items.Count - 1; $i++) {
+                        if ($items[$i] -is [System.Management.Automation.Language.StringConstantExpressionAst] -and $items[$i].Value -in '-o', '--output' -and $items[$i + 1].Extent.Text -notmatch '^(NUL|\$null)$') { $names[$key] = $true }
+                    }
+                }
+            }
+            do {
+                $before = $names.Count
+                foreach ($key in $defined.Keys) {
+                    if ($names.ContainsKey($key)) { continue }
+                    foreach ($c in $defined[$key].Body.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+                        if ($names.ContainsKey([string]$c.GetCommandName())) { $names[$key] = $true; break }
+                    }
+                }
+            } while ($names.Count -gt $before)
+            @($names.Keys)
+        }
         # The packagers whose latest version query downloads a file, found in the script of each packager.
         function Get-QueryDownloader {
             $found = @()
+            $moduleDownloader = @(Get-ModuleDownloaderName)
             foreach ($file in Get-ChildItem -LiteralPath (Join-Path $script:Root 'Packagers') -Filter 'package-*.ps1') {
                 $tk = $null; $er = $null
                 $tree = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tk, [ref]$er)
@@ -171,7 +207,7 @@ Describe 'The wait of a version query that downloads a file' {
                     foreach ($c in $node.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
                         $name = [string]$c.GetCommandName()
                         $text = $c.Extent.Text
-                        if ($name -in 'Invoke-DownloadWithRetry', 'Invoke-CachedDownload', 'Start-BitsTransfer') { $downloads = $true; break }
+                        if ($name -in $moduleDownloader) { $downloads = $true; break }
                         if ($name -in 'Invoke-WebRequest', 'Invoke-RestMethod', 'iwr', 'irm') { if ($text -match '(?i)-OutFile') { $downloads = $true; break } }
                         if ($name -in 'curl', 'curl.exe') { if ($text -match '(?i)(\s-o\s|\s--output\s)' -and $text -notmatch '(?i)(\s-o|\s--output)\s+(NUL|\$null)' -and $text -notmatch '(?i)(\s-r|\s--range)\s+.?0-0') { $downloads = $true; break } }
                         if ($name -and $functions.ContainsKey($name) -and -not $seen.ContainsKey($name)) { $seen[$name] = $true; $queue.Enqueue($functions[$name].Body) }
@@ -205,7 +241,7 @@ Describe 'The wait of a version query that downloads a file' {
         @{ Value = ''; Expected = 30; Valid = $false }
     ) {
         $script:Logged = @()
-        function Write-Log { param($Message, $Level) $script:Logged += [pscustomobject]@{ Message = [string]$Message; Level = [string]$Level } }
+        function Write-Log { [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '', Justification='The test replaces the command of the module.')] param($Message, $Level) $script:Logged += [pscustomobject]@{ Message = [string]$Message; Level = [string]$Level } }
         $file = Write-PackagerFile -Name ('b-' + ($Value -replace '\W', 'x')) -HeaderLines @("VersionQueryTimeoutSeconds: $Value")
         Get-PackagerVersionQueryTimeout -PackagerPath $file | Should -Be $Expected
         if ($Valid) { @($script:Logged).Count | Should -Be 0 }
@@ -228,6 +264,9 @@ Describe 'The wait of a version query that downloads a file' {
 
     It 'asks for the longer wait in every packager whose version query downloads a file, and in no packager that does not' {
         $downloaders = @(Get-QueryDownloader)
+        (Get-ModuleDownloaderName) | Should -Contain 'Invoke-DownloadWithRetry'
+        (Get-ModuleDownloaderName) | Should -Contain 'Invoke-DownloadFromAddresses'
+        (Get-ModuleDownloaderName) | Should -Contain 'Invoke-CachedDownloadToPath'
         $downloaders | Should -Contain 'package-axcrypt.ps1'
         $downloaders | Should -Contain 'package-googledrive.ps1'
         $downloaders | Should -Not -Contain 'package-unityhub.ps1'
@@ -239,16 +278,54 @@ Describe 'The wait of a version query that downloads a file' {
         $unneeded | Should -BeNullOrEmpty -Because "these packagers carry the tag and download nothing in their version query: $($unneeded -join ', ')"
     }
 
-    It 'has a readable tag in every packager, and only AxCrypt asks for 600 seconds' {
-        $values = @{}
+    It 'tells the log pane when a latest version check may take longer than 30 seconds: <Name>' -ForEach @(
+        @{ Name = 'tag 300'; Line = 'VersionQueryTimeoutSeconds: 300'; Expected = '*downloads a file*up to 300 seconds*' }
+        @{ Name = 'no tag'; Line = 'App: A'; Expected = '' }
+        @{ Name = 'tag out of range'; Line = 'VersionQueryTimeoutSeconds: 901'; Expected = '' }
+    ) {
+        $file = Write-PackagerFile -Name ('n-' + ($Name -replace '\W', 'x')) -HeaderLines @($Line)
+        $notice = Get-PackagerQueryWaitNotice -PackagerPath $file
+        if ($Expected) { $notice | Should -BeLike $Expected } else { [string]$notice | Should -BeExactly '' }
+    }
+
+    It 'puts that line in the log pane of every check of the latest version, and shows the download in the row' {
+        $text = Get-Content -LiteralPath (Join-Path $script:Root 'start-apppackager.ps1') -Raw
+        $checks = [regex]::Matches($text, '\$row\.Status = ''Checking latest\.\.\.''').Count
+        $checks | Should -BeGreaterThan 0
+        [regex]::Matches($text, 'Get-PackagerQueryWaitNotice -PackagerPath \$path').Count | Should -Be $checks
+        [regex]::Matches($text, 'LogQueue\.Enqueue\(\$waitNotice\)').Count | Should -Be $checks
+        [regex]::Matches($text, 'Checking latest \(download\)\.\.\.').Count | Should -Be $checks
+    }
+
+    It 'has a readable tag in every packager, in the range from 30 to 900 seconds' {
         foreach ($file in Get-ChildItem -LiteralPath (Join-Path $script:Root 'Packagers') -Filter 'package-*.ps1') {
             $meta = Get-PackagerMetadata -Path $file.FullName
             $meta.VersionQueryTimeoutError | Should -BeNullOrEmpty -Because $file.Name
-            if ($meta.VersionQueryTimeoutSeconds) { $values[$file.Name] = [int]$meta.VersionQueryTimeoutSeconds }
+            if ($meta.VersionQueryTimeoutSeconds) { [int]$meta.VersionQueryTimeoutSeconds | Should -BeIn (30..900) -Because $file.Name }
         }
-        $values['package-axcrypt.ps1'] | Should -Be 600
-        @($values.Keys | Where-Object { $values[$_] -gt 300 }) | Should -Be @('package-axcrypt.ps1')
-        @($values.Values | Where-Object { $_ -notin 120, 300, 600 }) | Should -BeNullOrEmpty
+    }
+
+    It 'sets the tag by the size of the download: up to 50 MB 120, up to 150 MB 300, up to 300 MB 600, above 300 MB 900' {
+        # Sizes in MB of the file that the version query downloads (HEAD request or test download, 2026-12-06). A packager
+        # that gets the tag is added here with its size, so that the value follows the rule and not a guess.
+        $size = @{
+            '7zip' = 2; 'agentransack' = 110; 'amazondcv' = 116; 'amazonworkspaces' = 492; 'anydesk' = 8; 'awstools' = 199
+            'axcrypt' = 125; 'boxdrive' = 77; 'chromeremotedesktophost' = 24; 'clockify' = 125; 'codemeterruntime' = 184
+            'cutepdfwriter' = 7; 'defraggler' = 7; 'dellcommandupdate' = 58; 'displaylink' = 63; 'gcpw' = 45; 'googledrive' = 267
+            'm365apps-x64' = 7; 'm365apps-x86' = 7; 'm365project-x64' = 7; 'm365project-x86' = 7; 'm365visio-x64' = 7; 'm365visio-x86' = 7
+            'malwarebytes' = 264; 'msoledb' = 14; 'msvcruntimes' = 25; 'msvcruntimesx64' = 18; 'msvcruntimesx86' = 7
+            'parallelsclient' = 103; 'pdfstudioviewer' = 163; 'postman' = 210; 'sqlserver2022express' = 266; 'teamviewer' = 143
+            'teamviewerhost' = 41; 'windowsadk' = 2; 'windowsadmincenter' = 385; 'windowspeaddon' = 2
+        }
+        $tagged = @(Get-ChildItem -LiteralPath (Join-Path $script:Root 'Packagers') -Filter 'package-*.ps1' | Where-Object { (Get-PackagerMetadata -Path $_.FullName).VersionQueryTimeoutSeconds })
+        $unknown = @($tagged | Where-Object { -not $size.ContainsKey(($_.BaseName -replace '^package-', '')) })
+        $unknown | Should -BeNullOrEmpty -Because "these packagers carry the tag and have no size in this test: $($unknown.Name -join ', ')"
+        foreach ($file in $tagged) {
+            $key = $file.BaseName -replace '^package-', ''
+            $expected = if ($size[$key] -le 50) { 120 } elseif ($size[$key] -le 150) { 300 } elseif ($size[$key] -le 300) { 600 } else { 900 }
+            [int](Get-PackagerMetadata -Path $file.FullName).VersionQueryTimeoutSeconds | Should -Be $expected -Because "$key downloads $($size[$key]) MB"
+        }
+        $size.Count | Should -Be $tagged.Count
     }
 }
 
@@ -273,8 +350,18 @@ Describe 'The download of the AxCrypt MSIX for a version query' {
         $script:DownloadParameters = $null
         $script:ManifestFailures = 0
         $script:SignatureFailures = 0
+        $script:SignatureChecks = @()
+        $script:HashMismatches = 0
         function Initialize-Folder { param($Path) }
-        function Write-Log { param($Message, $Level, [switch]$Quiet) }
+        # A virus scanner can hold a file that was just written for a moment, so a write is tried again.
+        function Write-TestFile { param($Path, $Text)
+            for ($try = 1; $try -le 20; $try++) {
+                try { [IO.File]::WriteAllText($Path, $Text); return } catch { if ($try -eq 20) { throw }; Start-Sleep -Milliseconds 250 }
+            } }
+        function Test-DownloadedInstallerSignature { param($Path, [switch]$Quiet)
+            $script:SignatureChecks += $Path
+            if ($script:HashMismatches -gt 0) { $script:HashMismatches--; Remove-Item -LiteralPath $Path -Force; throw 'The signature does not pass.' } }
+        function Write-Log { [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '', Justification='The test replaces the command of the module.')] param($Message, $Level, [switch]$Quiet) }
         function Get-MsixManifestDocument { param($Path)
             if ($script:ManifestFailures -gt 0) { $script:ManifestFailures--; throw 'not a package' }
             [xml]'<Package><Identity Name="AxCrypt" ProcessorArchitecture="x64" Version="3.1.2.3" /></Package>' }
@@ -284,26 +371,26 @@ Describe 'The download of the AxCrypt MSIX for a version query' {
         function Invoke-DownloadWithRetry { param($Url, $OutFile, $ConnectTimeoutSec, $MaxTimeSec, $RetryCount, [switch]$Quiet)
             $script:Downloads++
             $script:DownloadParameters = @{ ConnectTimeoutSec = $ConnectTimeoutSec; MaxTimeSec = $MaxTimeSec; RetryCount = $RetryCount }
-            [IO.File]::WriteAllText($OutFile, 'new-bytes') }
+            Write-TestFile $OutFile 'new-bytes' }
         function Get-RemoteFileStamp { param($Url) 'content-length=9|etag="abc"' }
-        [IO.File]::WriteAllText($script:Msix, 'new-bytes')
+        Write-TestFile $script:Msix 'new-bytes'
     }
 
     It 'reads the file again when it has the stamp and the size of the server file' {
-        [IO.File]::WriteAllText($script:Stamp, 'content-length=9|etag="abc"')
+        Write-TestFile $script:Stamp 'content-length=9|etag="abc"'
         (Get-AxCryptPackage -Quiet).Version | Should -Be '3.1.2.3'
         $script:Downloads | Should -Be 0
     }
 
     It 'downloads again when the file has another size than the stamp says' {
-        [IO.File]::WriteAllText($script:Msix, 'cut')
-        [IO.File]::WriteAllText($script:Stamp, 'content-length=9|etag="abc"')
+        Write-TestFile $script:Msix 'cut'
+        Write-TestFile $script:Stamp 'content-length=9|etag="abc"'
         Get-AxCryptPackage -Quiet | Out-Null
         $script:Downloads | Should -Be 1
     }
 
     It 'downloads again when the stamp differs, and keeps the new stamp' {
-        [IO.File]::WriteAllText($script:Stamp, 'content-length=9|etag="old"')
+        Write-TestFile $script:Stamp 'content-length=9|etag="old"'
         Get-AxCryptPackage -Quiet | Out-Null
         $script:Downloads | Should -Be 1
         (Get-Content -LiteralPath $script:Stamp -Raw).Trim() | Should -Be 'content-length=9|etag="abc"'
@@ -311,13 +398,13 @@ Describe 'The download of the AxCrypt MSIX for a version query' {
 
     It 'downloads when a stamp is there and the file is not' {
         Remove-Item -LiteralPath $script:Msix -Force
-        [IO.File]::WriteAllText($script:Stamp, 'content-length=9|etag="abc"')
+        Write-TestFile $script:Stamp 'content-length=9|etag="abc"'
         (Get-AxCryptPackage -Quiet).Version | Should -Be '3.1.2.3'
         $script:Downloads | Should -Be 1
     }
 
     It 'heals an empty stamp file' {
-        [IO.File]::WriteAllText($script:Stamp, '')
+        Write-TestFile $script:Stamp ''
         { Get-AxCryptPackage -Quiet } | Should -Not -Throw
         $script:Downloads | Should -Be 1
         (Get-Content -LiteralPath $script:Stamp -Raw).Trim() | Should -Be 'content-length=9|etag="abc"'
@@ -325,7 +412,7 @@ Describe 'The download of the AxCrypt MSIX for a version query' {
 
     It 'downloads and keeps no stamp when the server gives none' {
         function Get-RemoteFileStamp { param($Url) '' }
-        [IO.File]::WriteAllText($script:Stamp, 'content-length=9|etag="abc"')
+        Write-TestFile $script:Stamp 'content-length=9|etag="abc"'
         Get-AxCryptPackage -Quiet | Out-Null
         $script:Downloads | Should -Be 1
         Test-Path -LiteralPath $script:Stamp | Should -BeFalse
@@ -333,7 +420,7 @@ Describe 'The download of the AxCrypt MSIX for a version query' {
 
     It 'leaves no stamp and no partial file when the download fails' {
         function Invoke-DownloadWithRetry { param($Url, $OutFile, $ConnectTimeoutSec, $MaxTimeSec, $RetryCount, [switch]$Quiet)
-            [IO.File]::WriteAllText($OutFile, 'half'); throw 'Download failed' }
+            Write-TestFile $OutFile 'half'; throw 'Download failed' }
         { Get-AxCryptPackage -Quiet } | Should -Throw '*Download failed*'
         Test-Path -LiteralPath $script:Stamp | Should -BeFalse
         Test-Path -LiteralPath $script:Msix | Should -BeFalse
@@ -341,14 +428,14 @@ Describe 'The download of the AxCrypt MSIX for a version query' {
     }
 
     It 'deletes a reused file that fails the check and downloads once' {
-        [IO.File]::WriteAllText($script:Stamp, 'content-length=9|etag="abc"')
+        Write-TestFile $script:Stamp 'content-length=9|etag="abc"'
         $script:ManifestFailures = 1
         (Get-AxCryptPackage -Quiet).Version | Should -Be '3.1.2.3'
         $script:Downloads | Should -Be 1
     }
 
     It 'downloads once more when the signature of a reused file is wrong' {
-        [IO.File]::WriteAllText($script:Stamp, 'content-length=9|etag="abc"')
+        Write-TestFile $script:Stamp 'content-length=9|etag="abc"'
         $script:SignatureFailures = 1
         (Get-AxCryptPackage -Quiet -VerifySignature).Thumbprint | Should -Be 'ABCDEF'
         $script:Downloads | Should -Be 1
@@ -356,22 +443,60 @@ Describe 'The download of the AxCrypt MSIX for a version query' {
 
     It 'fails when a file that was just downloaded fails the check' {
         $script:ManifestFailures = 1
-        [IO.File]::WriteAllText($script:Stamp, 'content-length=9|etag="other"')
+        Write-TestFile $script:Stamp 'content-length=9|etag="other"'
         $script:ManifestFailures = 2
         { Get-AxCryptPackage -Quiet } | Should -Throw '*not a package*'
         $script:Downloads | Should -Be 1
     }
 
     It 'does not fail the query when the stamp cannot be written' {
-        function Set-Content { [CmdletBinding()] param($LiteralPath, $Value, $Encoding) throw 'The file is locked.' }
+        function Set-Content { [CmdletBinding()] [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidOverwritingBuiltInCmdlets', '', Justification='The test replaces the command of the module.')] param($LiteralPath, $Value, $Encoding) throw 'The file is locked.' }
         { Get-AxCryptPackage -Quiet } | Should -Not -Throw
         Test-Path -LiteralPath $script:Stamp | Should -BeFalse
         @(Get-ChildItem -LiteralPath $script:BaseDownloadRoot -Filter '*.part').Count | Should -Be 0
     }
 
+    It 'checks the signature on the final file after a download, so that the stage manifest gets the record' {
+        Remove-Item -LiteralPath $script:Msix -Force
+        Get-AxCryptPackage -Quiet | Out-Null
+        $script:SignatureChecks | Should -Be @($script:Msix)
+        # The shared check records the signer of a file under its name. A part file has an extension that it skips.
+        'content' | Set-Content -LiteralPath "$script:Msix.partial.part"
+        AppPackagerCommon\Test-DownloadedInstallerSignature -Path "$script:Msix.partial.part" -Quiet
+        Get-RecordedInstallerSignature -FileName 'axcrypt.msix.partial.part' | Should -BeNullOrEmpty
+        AppPackagerCommon\Test-DownloadedInstallerSignature -Path $script:Msix -Quiet
+        (Get-RecordedInstallerSignature -FileName 'axcrypt.msix').Status | Should -Not -BeNullOrEmpty
+    }
+
+    It 'checks the signature of a reused file, and downloads once more when it does not pass' {
+        Write-TestFile $script:Stamp 'content-length=9|etag="abc"'
+        Get-AxCryptPackage -Quiet | Out-Null
+        $script:Downloads | Should -Be 0
+        $script:SignatureChecks | Should -Be @($script:Msix)
+        $script:HashMismatches = 1
+        $script:SignatureChecks = @()
+        (Get-AxCryptPackage -Quiet).Version | Should -Be '3.1.2.3'
+        $script:Downloads | Should -Be 1
+        $script:SignatureChecks.Count | Should -Be 2
+    }
+
+    It 'keeps no stamp when the file that arrived has another size than the server named' {
+        function Invoke-DownloadWithRetry { param($Url, $OutFile, $ConnectTimeoutSec, $MaxTimeSec, $RetryCount, [switch]$Quiet)
+            $script:Downloads++
+            Write-TestFile $OutFile 'longer-than-nine' }
+        Remove-Item -LiteralPath $script:Msix -Force
+        Get-AxCryptPackage -Quiet | Out-Null
+        Test-Path -LiteralPath $script:Stamp | Should -BeFalse
+        Test-Path -LiteralPath $script:Msix | Should -BeTrue
+        Get-AxCryptPackage -Quiet | Out-Null
+        $script:Downloads | Should -Be 2
+    }
+
     It 'limits the download of a version query, and leaves the download of a stage without a total limit' {
         Get-AxCryptPackage -Quiet -Query | Out-Null
         $script:DownloadParameters.MaxTimeSec | Should -Be 270
+        $tag = [int]([regex]::Match((Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\Packagers\package-axcrypt.ps1') -Raw), '(?m)^VersionQueryTimeoutSeconds:\s*(\d+)').Groups[1].Value)
+        $script:DownloadParameters.MaxTimeSec | Should -BeLessThan $tag
         $script:DownloadParameters.ConnectTimeoutSec | Should -Be 30
         $script:DownloadParameters.RetryCount | Should -Be 0
         Remove-Item -LiteralPath $script:Msix, $script:Stamp -Force -ErrorAction SilentlyContinue

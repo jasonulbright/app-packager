@@ -978,8 +978,11 @@ function Invoke-DownloadWithRetry {
 
         [int]$RetryDelaySec = 5,
 
-        # Seconds to wait for a connection, and seconds that one transfer may take. 0 means no limit of this function.
-        [ValidateRange(0, 3600)][int]$ConnectTimeoutSec = 0,
+        # Seconds to wait for a connection (curl and the fallback), default 30 so that a network that answers nothing ends a
+        # download soon. 0 means the limit of the tool. MaxTimeSec: seconds that the curl transfer may take in total, 0 for no
+        # limit. The fallback has no total limit (its TimeoutSec is a connection limit), so a curl transfer that ran out of
+        # time (exit code 28) does not go on to the fallback.
+        [ValidateRange(0, 3600)][int]$ConnectTimeoutSec = 30,
 
         [ValidateRange(0, 3600)][int]$MaxTimeSec = 0,
 
@@ -1015,6 +1018,13 @@ function Invoke-DownloadWithRetry {
         }
 
         $lastCurlExit = $exitCode
+        if ($exitCode -eq 28 -and $MaxTimeSec -gt 0) {
+            # The total time ran out. The fallback has no total limit, so it would start the transfer again without one.
+            Write-Log ("curl.exe stopped after {0} seconds (exit code 28); the transfer is not repeated through Invoke-WebRequest." -f $MaxTimeSec) -Level WARN -Quiet:$Quiet
+            if (Test-Path -LiteralPath $OutFile) { Remove-Item -LiteralPath $OutFile -Force -ErrorAction SilentlyContinue }
+            if ($attempt -lt $maxAttempts) { Write-Log ("Download attempt {0} failed. Will retry." -f $attempt) -Level WARN -Quiet:$Quiet }
+            continue
+        }
         Write-Log ("curl.exe failed (exit code {0}); falling back to Invoke-WebRequest." -f $exitCode) -Level WARN -Quiet:$Quiet
 
         # curl leaves a partial file when the transfer dies mid-stream; remove
@@ -1034,7 +1044,7 @@ function Invoke-DownloadWithRetry {
             $ProgressPreference = 'SilentlyContinue'
 
             $webArgs = @{ Uri = $Url; OutFile = $OutFile; UseBasicParsing = $true; ErrorAction = 'Stop' }
-            if ($MaxTimeSec -gt 0) { $webArgs['TimeoutSec'] = $MaxTimeSec }
+            if ($ConnectTimeoutSec -gt 0) { $webArgs['TimeoutSec'] = $ConnectTimeoutSec }
             Invoke-WebRequest @webArgs
 
             Write-Log "Download succeeded through Invoke-WebRequest fallback." -Quiet:$Quiet
@@ -1091,7 +1101,9 @@ function Get-RemoteFileStamp {
         $Url = ConvertTo-SafeCurlUrl $Url
         [System.Net.WebRequest]::DefaultWebProxy.Credentials = [System.Net.CredentialCache]::DefaultNetworkCredentials
         $ProgressPreference = 'SilentlyContinue'
-        $response = Invoke-WebRequest -Uri $Url -Method Head -UseBasicParsing -TimeoutSec $TimeoutSec -MaximumRedirection 10 -ErrorAction Stop
+        # identity: PowerShell 7 asks for a compressed answer by default, and a compressed answer has no content-length, so the
+        # stamp would be empty on 7 and not on 5.1. The file that the stamp names is the file as it is stored.
+        $response = Invoke-WebRequest -Uri $Url -Method Head -UseBasicParsing -TimeoutSec $TimeoutSec -MaximumRedirection 10 -Headers @{ 'Accept-Encoding' = 'identity' } -ErrorAction Stop
         $parts = @()
         $hasLength = $false
         foreach ($name in 'content-length', 'etag', 'last-modified') {
@@ -8032,8 +8044,9 @@ $script:AppSiteScopedKeys = @(
     'DiscoverySqlServer', 'DiscoverySqlInstance', 'DiscoverySqlPort', 'DiscoverySqlDatabase'
 )
 $script:AppSiteStateKeys = @('LastCmVersion', 'LastCmChecked', 'LastCmSite')
-# A name that holds one of these words is a secret, in any case. The same list is in the shared library and in App Packager Desktop.
-$script:AppSiteSecretName = 'token|secret|password|passwd|pwd|api[-_ ]?key|private[-_ ]?key|access[-_ ]?key|authorization|connection[-_ ]?string|credential|protected|webhook'
+# A name that holds one of these words is a secret, in any case. The shared library (SuiteCommon) and App Packager Desktop carry
+# the same list. A name that only this app drops is lost from the shared site file, so a change is made in all three at once.
+$script:AppSiteSecretName = 'token|secret|password|passwd|apikey|api_key|credential|protected|webhook'
 
 function Get-AppSiteScopedKey {
     <#
@@ -8179,11 +8192,21 @@ function ConvertTo-AppSiteOrdered {
 }
 
 function ConvertTo-AppSiteCopy {
-    # A deep copy through JSON, so that a site file value never shares an object with the live preferences.
+    # A deep copy, so that a site file value never shares an object with the live preferences. A list is copied item by
+    # item and returned as one list (a one-item list and an empty list keep their form: the pipeline would unwrap them).
+    # An object goes through JSON, and PowerShell 7 keeps a time text as text (it would turn it into a date and write it again
+    # in the zone of this computer).
     param($Value)
     if ($null -eq $Value) { return $null }
     if ($Value -is [string] -or $Value -is [ValueType]) { return $Value }
-    return (ConvertTo-Json -InputObject $Value -Depth 12 | ConvertFrom-Json)
+    if ($Value -is [System.Collections.IList]) {
+        $items = New-Object System.Collections.Generic.List[object]
+        foreach ($item in $Value) { $items.Add((ConvertTo-AppSiteCopy -Value $item)) }
+        return , $items.ToArray()
+    }
+    $splat = @{}
+    if ((Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind')) { $splat['DateKind'] = 'String' }
+    return (ConvertTo-Json -InputObject $Value -Depth 12 | ConvertFrom-Json @splat)
 }
 
 function Remove-AppSiteOverrideSecret {

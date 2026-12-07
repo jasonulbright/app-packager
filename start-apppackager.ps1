@@ -2548,6 +2548,21 @@ function Get-PackagerVersionQueryTimeout {
     return 30
 }
 
+function Get-PackagerQueryWaitNotice {
+    # A line for the log pane when the latest version query of the packager downloads a file and may take longer than 30
+    # seconds, or an empty text. Without it the window shows only "Checking latest" for that time.
+    param([Parameter(Mandatory)][string]$PackagerPath)
+    try {
+        $meta = Get-PackagerMetadata -Path $PackagerPath
+        if (-not $meta.VersionQueryTimeoutError -and [int]$meta.VersionQueryTimeoutSeconds -gt 30) {
+            return ('Latest version: {0} downloads a file for this check and may take up to {1} seconds.' -f (Split-Path -Leaf $PackagerPath), [int]$meta.VersionQueryTimeoutSeconds)
+        }
+    }
+    catch { $null = $_ }
+    return ''
+}
+
+
 function Invoke-PackagerGetLatestVersion {
     param(
         [Parameter(Mandatory)][string]$PackagerPath,
@@ -11703,6 +11718,8 @@ function Invoke-MultiAppPipeline {
                         $State.Step = ('Check {0}/{1}: {2}' -f $i, $n, $app)
                         $row.Status = 'Checking latest...'
                         [void]$State.LogQueue.Enqueue(('Latest: {0} ({1})' -f $app, $scrName))
+                        $waitNotice = Get-PackagerQueryWaitNotice -PackagerPath $path
+                        if ($waitNotice) { $row.Status = 'Checking latest (download)...'; [void]$State.LogQueue.Enqueue($waitNotice) }
                         try {
                             $priorKnown = [string]$row.LatestVersion
                             $latest = Invoke-PackagerGetLatestVersion `
@@ -11990,6 +12007,8 @@ function Invoke-MultiAppPipeline {
                         & $setStep ('checking ' + $app)
                         $row.Status = 'Checking latest...'
                         [void]$State.LogQueue.Enqueue(('One Click: {0} ({1})' -f $app, $scrName))
+                        $waitNotice = Get-PackagerQueryWaitNotice -PackagerPath $path
+                        if ($waitNotice) { $row.Status = 'Checking latest (download)...'; [void]$State.LogQueue.Enqueue($waitNotice) }
                         $latest = $null
                         try {
                             $latest = Invoke-PackagerGetLatestVersion `
@@ -12402,6 +12421,8 @@ function Invoke-MultiAppPipeline {
                         # 1. Check latest
                         $row.Status = 'Checking latest...'
                         [void]$State.LogQueue.Enqueue(('One Click: {0} ({1})' -f $app, $scrName))
+                        $waitNotice = Get-PackagerQueryWaitNotice -PackagerPath $path
+                        if ($waitNotice) { $row.Status = 'Checking latest (download)...'; [void]$State.LogQueue.Enqueue($waitNotice) }
 
                         $latest = $null
                         try {

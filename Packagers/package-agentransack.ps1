@@ -7,7 +7,7 @@ CPE: cpe:2.3:a:mythicsoft:agent_ransack:*:*:*:*:*:*:*:*
 ReleaseNotesUrl: https://www.mythicsoft.com/agentransack/whatsnew/
 DownloadPageUrl: https://www.mythicsoft.com/agentransack/download/
 IconSource: Installer
-VersionQueryTimeoutSeconds: 120
+VersionQueryTimeoutSeconds: 300
 UpdateCadenceDays: 180
 WsusSupport: Yes
 ArpName: Agent Ransack

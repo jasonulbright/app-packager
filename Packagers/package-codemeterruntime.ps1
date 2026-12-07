@@ -7,7 +7,7 @@ CPE: cpe:2.3:a:wibu:codemeter_runtime:*:*:*:*:*:*:*:*
 ReleaseNotesUrl: https://www.wibu.com/support/user/user-software.html
 DownloadPageUrl: https://www.wibu.com/us/support/user/downloads-user-software.html
 IconSource: Installer
-VersionQueryTimeoutSeconds: 300
+VersionQueryTimeoutSeconds: 600
 UpdateCadenceDays: 90
 WsusSupport: Yes
 ArpName: CodeMeter Runtime Kit*

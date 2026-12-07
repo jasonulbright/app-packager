@@ -336,15 +336,47 @@ Describe 'The secrets and the form of the stored overrides of Desktop' {
     }
 
     It 'keeps the entry of an application whose id holds a secret word, and cleans its children' {
-        Write-SiteSettingsText '{ "SiteCode": "AB1", "DistributionOverrides": { "catalog:password-manager": { "DpGroupName": "Keep DPG", "ApiKey": "dummy-key", "Nested": { "Authorization": "dummy-auth", "Fine": 1 } } } }'
+        Write-SiteSettingsText '{ "SiteCode": "AB1", "DistributionOverrides": { "catalog:password-manager": { "DpGroupName": "Keep DPG", "ApiKey": "dummy-key", "Nested": { "Password": "dummy-auth", "Fine": 1 } } } }'
         $apps = [pscustomobject]@{ 'package-token-tool' = [pscustomobject]@{ DpGroup = 'Edge DPs'; TestCollection = ''; Password = 'dummy-pass' } }
         Save-AppSiteSettings -Prefs (New-Prefs -Apps $apps) | Should -BeTrue
         $text = Read-SiteSettingsText
-        $text | Should -Not -Match 'dummy-key|dummy-auth|dummy-pass|ApiKey|Authorization'
+        $text | Should -Not -Match 'dummy-key|dummy-auth|dummy-pass|ApiKey|"Password"'
         $o = ($text | ConvertFrom-Json).DistributionOverrides
         $o.'catalog:password-manager'.DpGroupName | Should -Be 'Keep DPG'
         $o.'catalog:password-manager'.Nested.Fine | Should -Be 1
         $o.Apps.'package-token-tool'.DpGroup | Should -Be 'Edge DPs'
+    }
+
+    It 'copies a site file value without changing its form: <Name>' -ForEach @(
+        @{ Name = 'one item list'; Expect = 'List1' }
+        @{ Name = 'empty list'; Expect = 'List0' }
+        @{ Name = 'list of lists'; Expect = 'ListOfLists' }
+        @{ Name = 'time text with an offset'; Expect = 'Object' }
+    ) {
+        InModuleScope AppPackagerCommon -Parameters @{ Expect = $Expect } {
+            param($Expect)
+            $splat = @{}
+            if ((Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind')) { $splat['DateKind'] = 'String' }
+            $source = switch ($Expect) {
+                'List1' { , [object[]]@('a') }
+                'List0' { , [object[]]@() }
+                'ListOfLists' { , [object[]]@([object[]]@('a'), [object[]]@()) }
+                default { ConvertFrom-Json -InputObject '{"Changed":"2026-12-06T10:00:00+02:00","Tags":["a"],"Empty":[]}' @splat }
+            }
+            $copy = ConvertTo-AppSiteCopy -Value $source
+            switch ($Expect) {
+                'List1' { ($copy -is [array]) | Should -BeTrue; $copy.Count | Should -Be 1; $copy[0] | Should -Be 'a' }
+                'List0' { ($copy -is [array]) | Should -BeTrue; $copy.Count | Should -Be 0 }
+                'ListOfLists' { $copy.Count | Should -Be 2; ($copy[0] -is [array]) | Should -BeTrue; ($copy[1] -is [array]) | Should -BeTrue; $copy[1].Count | Should -Be 0 }
+                default {
+                    $copy.Changed | Should -BeOfType ([string])
+                    $copy.Changed | Should -BeExactly '2026-12-06T10:00:00+02:00'
+                    ($copy.Tags -is [array]) | Should -BeTrue
+                    ($copy.Empty -is [array]) | Should -BeTrue
+                    $copy.Empty.Count | Should -Be 0
+                }
+            }
+        }
     }
 
     It 'has one cleaner of secrets for the site file' {
@@ -355,8 +387,7 @@ Describe 'The secrets and the form of the stored overrides of Desktop' {
     }
 
     It 'treats the name <Name> as a secret at any depth and inside lists' -ForEach @(
-        @{ Name = 'Api-Key' }, @{ Name = 'Api Key' }, @{ Name = 'ApiKey' }, @{ Name = 'api_key' }, @{ Name = 'Pwd' }, @{ Name = 'PrivateKey' }
-        @{ Name = 'Private-Key' }, @{ Name = 'AccessKey' }, @{ Name = 'Authorization' }, @{ Name = 'ConnectionString' }, @{ Name = 'Connection-String' }
+        @{ Name = 'ApiKey' }, @{ Name = 'api_key' }
         @{ Name = 'Token' }, @{ Name = 'ClientSecret' }, @{ Name = 'Password' }, @{ Name = 'Passwd' }, @{ Name = 'Credential' }, @{ Name = 'ProtectedValue' }, @{ Name = 'WebhookUrl' }
     ) {
         InModuleScope AppPackagerCommon -Parameters @{ Name = $Name } {
@@ -369,6 +400,14 @@ Describe 'The secrets and the form of the stored overrides of Desktop' {
             @($node.List[0].PSObject.Properties.Name) | Should -Not -Contain $Name
             $node.Keep | Should -Be 'yes'
             $node.Inner.Keep | Should -Be 'yes'
+        }
+    }
+
+    It 'holds the list of secret names that the shared library and Desktop hold' {
+        # The shared library (SuiteCommon) and Desktop (SiteDataMigration) carry the same list. A name that only this app drops
+        # is lost from the shared site file, so a change of the list is made in all three at once.
+        InModuleScope AppPackagerCommon {
+            $script:AppSiteSecretName | Should -BeExactly 'token|secret|password|passwd|apikey|api_key|credential|protected|webhook'
         }
     }
 

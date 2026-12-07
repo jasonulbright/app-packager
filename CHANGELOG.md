@@ -13,8 +13,8 @@
 - Warn when a Skip publish of MSIX finds an application without MSIX detection.
 - Keep Discover finding Unity Hub 3 and AxCrypt from the earlier installers.
 - Find older releases named "Name - version (x64)" for supersedence and Check ConfigMgr.
-- Provision AxCrypt, Unity Hub and Oh My Posh for all regions on Windows 10 and Windows 11.
-- Provision App Installer and PowerShell 7 (MSIX) for all regions on Windows 10 and Windows 11.
+- Provision AxCrypt, Unity Hub and Oh My Posh for all regions on Windows.
+- Provision App Installer and PowerShell 7 (MSIX) for all regions on Windows.
 - Remove the App Installer and PowerShell 7 (MSIX) bundles with the bundle filter.
 - Add the x86 Windows App Runtime to the AxCrypt content.
 - Provision App Installer x86 dependency packages with the x64 ones on x64 Windows.
@@ -27,11 +27,11 @@
 - Keep the App Packager Desktop distribution overrides when you save or export the site file.
 - Read both spellings of the distribution point group name in the site file.
 - Use the App Packager Desktop distribution point group when both differ, and list the other.
-- Wait longer for the latest version of packagers that download a file to read it.
+- Wait longer for the latest version of packagers that download a file.
 - Reuse the AxCrypt download when the file on the server has not changed.
-- Stop an AxCrypt version check that cannot connect, instead of waiting without limit.
+- Stop a latest version check that cannot connect to the vendor.
 - Keep secrets out of the site file you save, export or fill from earlier settings.
-- Keep lists and time values of App Packager Desktop overrides as they were when you save.
+- Keep lists and time values of Desktop overrides when you save.
 
 ## [2026.12.05.0178] - 2026-12-05
 
