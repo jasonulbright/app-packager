@@ -139,7 +139,7 @@ function Resolve-DisplayLinkInstallerUrl {
 
     Write-Log "DisplayLink download index   : $DownloadIndexUrl" -Quiet:$Quiet
 
-    $indexHtml = (curl.exe -L --fail --silent --show-error $DownloadIndexUrl) -join "`n"
+    $indexHtml = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadIndexUrl) -join "`n"
     if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the DisplayLink download index." }
 
     $rx = [regex]'downloads/windows-(?<major>\d+)\.(?<minor>\d+)-m(?<milestone>\d+)-public'
@@ -162,7 +162,7 @@ function Resolve-DisplayLinkInstallerUrl {
     Write-Log "Newest public release        : $($best.Label)" -Quiet:$Quiet
     Write-Log "Release page                 : $nodeUrl" -Quiet:$Quiet
 
-    $nodeHtml = (curl.exe -L --fail --silent --show-error "$nodeUrl`?filetype=exe") -join "`n"
+    $nodeHtml = (Invoke-QueryCurl -L --fail --silent --show-error "$nodeUrl`?filetype=exe") -join "`n"
     if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the DisplayLink release page: $nodeUrl" }
 
     $fileRx = [regex]'(?i)(?<href>/sites/default/files/exe_files/[^"'']+\.exe)'

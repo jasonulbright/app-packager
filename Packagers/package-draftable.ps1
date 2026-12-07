@@ -147,7 +147,7 @@ function Get-LatestDraftableVersion {
     Write-Log "Draftable release manifest   : $ReleasesUrl" -Quiet:$Quiet
 
     try {
-        $text = (curl.exe -L --fail --silent --show-error $ReleasesUrl) -join "`n"
+        $text = (Invoke-QueryCurl -L --fail --silent --show-error $ReleasesUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the Draftable release manifest." }
 
         $m = [regex]::Match($text, '(?i)DraftableDesktop-(?<ver>\d+(?:\.\d+)+)-')

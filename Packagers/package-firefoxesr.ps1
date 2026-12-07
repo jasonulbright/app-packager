@@ -134,7 +134,7 @@ function Get-LatestFirefoxEsrVersion {
     Write-Log "Versions JSON URL            : $VersionsJsonUrl" -Quiet:$Quiet
 
     try {
-        $jsonText = (curl.exe -L --fail --silent --show-error $VersionsJsonUrl) -join ''
+        $jsonText = (Invoke-QueryCurl -L --fail --silent --show-error $VersionsJsonUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch Firefox version info: $VersionsJsonUrl" }
 
         $json = ConvertFrom-Json $jsonText

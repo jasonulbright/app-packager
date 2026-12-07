@@ -105,7 +105,7 @@ function Get-LatestWinSCPVersion {
     Write-Log "WinSCP downloads page        : $url" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --max-redirs 10 --fail --silent --show-error (ConvertTo-SafeCurlUrl $url)) -join "`n"
+        $html = (Invoke-QueryCurl -L --max-redirs 10 --fail --silent --show-error (ConvertTo-SafeCurlUrl $url)) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch WinSCP downloads page: $url" }
 
         $version = $null

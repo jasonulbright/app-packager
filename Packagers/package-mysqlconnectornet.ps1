@@ -139,7 +139,7 @@ function Get-LatestMySqlConnectorNetRelease {
     Write-Log "Connector/NET download page  : $DownloadPageUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch Connector/NET download page: $DownloadPageUrl" }
 
         $rx = [regex]'mysql-connector-net-(?<ver>\d+\.\d+\.\d+)\.msi'

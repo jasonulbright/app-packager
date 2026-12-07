@@ -13,7 +13,7 @@ BeforeAll {
 
 Describe 'CCleaner packager' {
     It 'sends a browser user agent to the version history page' {
-        $script:Source | Should -Match "curl\.exe [^\r\n]*-A 'Mozilla/5\.0' \`$VersionHistoryUrl"
+        $script:Source | Should -Match "(?:curl\.exe|Invoke-QueryCurl) [^\r\n]*-A 'Mozilla/5\.0' \`$VersionHistoryUrl"
     }
 
     It 'names the uninstall key with the major version from version 7' {

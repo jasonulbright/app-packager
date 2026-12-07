@@ -151,7 +151,7 @@ function Get-LatestAnypointStudioRelease {
     Write-Log "Downloads manifest           : $ManifestUrl" -Quiet:$Quiet
 
     try {
-        $json = (curl.exe -L --fail --silent --show-error @CdnCurlArgs $ManifestUrl) -join "`n"
+        $json = (Invoke-QueryCurl -L --fail --silent --show-error @CdnCurlArgs $ManifestUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to read the MuleSoft downloads manifest." }
 
         $release = Get-AnypointStudioReleaseFromManifest -Json $json

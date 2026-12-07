@@ -72,7 +72,7 @@ function Get-LatestVSCodeVersion {
         $lastErr = ''
         foreach ($delay in 0, 1, 2, 4) {
             if ($delay -gt 0) { Start-Sleep -Seconds $delay }
-            $out = curl.exe -L --fail --silent --show-error --retry 0 $ReleasesApiUrl 2>&1
+            $out = Invoke-QueryCurl -L --fail --silent --show-error --retry 0 $ReleasesApiUrl 2>&1
             if ($LASTEXITCODE -eq 0) { $json = ($out -join ''); break }
             $lastErr = ($out -join ' ').Trim()
         }

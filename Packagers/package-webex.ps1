@@ -124,7 +124,7 @@ function Get-LatestWebexVersion {
     Write-Log "Release notes URL            : $ReleaseNotesUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $ReleaseNotesUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $ReleaseNotesUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch release notes: $ReleaseNotesUrl" }
 
         $versions = [regex]::Matches($html, '\b(\d+\.\d+\.\d+\.\d+)\b') |

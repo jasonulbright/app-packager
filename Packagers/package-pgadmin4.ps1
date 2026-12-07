@@ -104,7 +104,7 @@ function Get-LatestPgAdminVersion {
     Write-Log "Download page URL            : $DownloadPageUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch pgAdmin download page: $DownloadPageUrl" }
 
         $rx = [regex]'pgadmin4/v(?<ver>\d+\.\d+)/windows'

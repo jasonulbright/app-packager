@@ -136,7 +136,7 @@ function Get-LatestTailscaleRelease {
     Write-Log "Tailscale package index      : $StableJsonUrl" -Quiet:$Quiet
 
     try {
-        $json = (curl.exe -L --fail --silent --show-error $StableJsonUrl) -join ''
+        $json = (Invoke-QueryCurl -L --fail --silent --show-error $StableJsonUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch Tailscale package index: $StableJsonUrl" }
 
         $data = ConvertFrom-Json $json

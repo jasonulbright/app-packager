@@ -116,7 +116,7 @@ function Resolve-OleDb19MsiUrl {
     Write-Log "FWLink URL                   : $FwLinkUrl" -Quiet:$Quiet
 
     try {
-        $final = (curl.exe -L --max-redirs 10 --silent --show-error --write-out "%{url_effective}" --output NUL $FwLinkUrl) -join ''
+        $final = (Invoke-QueryCurl -L --max-redirs 10 --silent --show-error --write-out "%{url_effective}" --output NUL $FwLinkUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to resolve URL: $FwLinkUrl" }
         if ([string]::IsNullOrWhiteSpace($final)) { throw "Could not resolve final MSI URL." }
         if ($final -notmatch '\.msi($|\?)') { throw "Resolved URL does not appear to be an MSI: $final" }

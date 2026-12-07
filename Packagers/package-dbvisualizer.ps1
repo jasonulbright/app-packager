@@ -131,7 +131,7 @@ function Get-LatestDbVisualizerRelease {
     Write-Log "Download page                : $DownloadPageUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch DbVisualizer download page: $DownloadPageUrl" }
 
         $rx = [regex]'(?<href>/product_download/dbvis-(?<dotted>\d+\.\d+\.\d+)/media/dbvis_windows-x64_\d+_\d+_\d+_jre\.exe)'

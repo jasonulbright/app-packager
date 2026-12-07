@@ -156,7 +156,7 @@ function Get-LatestGoRelease {
     Write-Log "Go version index             : $VersionIndexUrl" -Quiet:$Quiet
 
     try {
-        $json = (curl.exe -L --fail --silent --show-error $VersionIndexUrl) -join ''
+        $json = (Invoke-QueryCurl -L --fail --silent --show-error $VersionIndexUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to query the Go version index: $VersionIndexUrl" }
 
         $releases = ConvertFrom-Json $json

@@ -116,7 +116,7 @@ function Get-LatestSysinternalsVersion {
     Write-Log "ZIP download URL             : $ZipDownloadUrl" -Quiet:$Quiet
 
     try {
-        $headers = (curl.exe --head --silent --show-error $ZipDownloadUrl)
+        $headers = (Invoke-QueryCurl --head --silent --show-error $ZipDownloadUrl)
         if ($LASTEXITCODE -ne 0) { throw "Failed to query Sysinternals download headers." }
 
         $lastModLine = $headers | Where-Object { $_ -match '^Last-Modified:' } | Select-Object -First 1

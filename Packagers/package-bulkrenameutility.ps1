@@ -148,7 +148,7 @@ function Get-LatestBulkRenameUtilityRelease {
     Write-Log "BRU download endpoint        : $SetupRedirectUrl" -Quiet:$Quiet
 
     try {
-        $resolved = (curl.exe -sIL --fail --show-error -A "Mozilla/5.0" -o NUL -w "%{url_effective}" $SetupRedirectUrl) -join ''
+        $resolved = (Invoke-QueryCurl -sIL --fail --show-error -A "Mozilla/5.0" -o NUL -w "%{url_effective}" $SetupRedirectUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to resolve the BRU download redirect: $SetupRedirectUrl" }
 
         $m = [regex]::Match($resolved, 'BRU_setup_(?<ver>\d+(\.\d+)+)\.exe')

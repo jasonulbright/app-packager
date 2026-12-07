@@ -148,7 +148,7 @@ function Get-LatestZuluRelease {
     Write-Log "Azul metadata API            : $MetadataApiUrl" -Quiet:$Quiet
 
     try {
-        $json = (curl.exe -L --fail --silent --show-error $MetadataApiUrl) -join ''
+        $json = (Invoke-QueryCurl -L --fail --silent --show-error $MetadataApiUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to query the Azul metadata API." }
 
         $packages = ConvertFrom-Json $json

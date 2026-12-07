@@ -118,7 +118,7 @@ function Get-LatestThunderbirdVersion {
     Write-Log "Thunderbird version API      : $VersionApiUrl" -Quiet:$Quiet
 
     try {
-        $json = (curl.exe -L --fail --silent --show-error $VersionApiUrl) -join ''
+        $json = (Invoke-QueryCurl -L --fail --silent --show-error $VersionApiUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to query Thunderbird version API." }
 
         $data = ConvertFrom-Json $json

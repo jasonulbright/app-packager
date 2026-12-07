@@ -133,7 +133,7 @@ function Get-LatestNoMachineRelease {
     Write-Log "NoMachine download page      : $DownloadPageUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the NoMachine download page." }
 
         $rx = [regex]'(?i)(?<file>nomachine-personal-edition_(?<ver>\d+\.\d+\.\d+)_(?<rev>\d+)_x64\.exe)'

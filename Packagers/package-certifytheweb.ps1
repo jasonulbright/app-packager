@@ -137,7 +137,7 @@ function Resolve-CertifyRelease {
     Write-Log "Download page URL            : $DownloadPageUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch Certify The Web download page: $DownloadPageUrl" }
 
         $rx = [regex]'(?<url>https://downloads\.certifytheweb\.com/release/(?<ver>\d+(?:\.\d+)+)/certify-ccm-windows-x64-\d+(?:\.\d+)+\.exe)'

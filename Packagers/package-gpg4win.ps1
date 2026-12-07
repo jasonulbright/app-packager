@@ -141,7 +141,7 @@ function Get-LatestGpg4winRelease {
     Write-Log "Gpg4win file index           : $FileIndexUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $FileIndexUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $FileIndexUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the Gpg4win file index." }
 
         $rx = [regex]'(?<![\w-])gpg4win-(?<ver>\d+\.\d+\.\d+)\.exe(?![\w-])'

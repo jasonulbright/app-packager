@@ -130,7 +130,7 @@ function Get-LatestMattermostRelease {
     Write-Log "Releases API URL             : $ReleasesApiUrl" -Quiet:$Quiet
 
     try {
-        $json = (& curl.exe -L --fail --silent --show-error -H "Accept: application/vnd.github+json" @(Get-GitHubApiCurlArgs) $ReleasesApiUrl) -join ''
+        $json = (& Invoke-QueryCurl -L --fail --silent --show-error -H "Accept: application/vnd.github+json" @(Get-GitHubApiCurlArgs) $ReleasesApiUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to query the mattermost/desktop releases API." }
 
         $release = Select-GitHubReleaseByAsset -Releases @(ConvertFrom-Json $json) -AssetFilter { $_.name -like '*win-x64.msi' }

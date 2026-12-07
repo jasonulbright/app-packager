@@ -102,7 +102,7 @@ function Get-LatestTortoiseGitRelease {
     Write-Log "Download page                : $DownloadPageUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $DownloadPageUrl) -join ''
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadPageUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch TortoiseGit download page." }
 
         # Parse download link for x64 MSI: TortoiseGit-X.X.X.X-64bit.msi

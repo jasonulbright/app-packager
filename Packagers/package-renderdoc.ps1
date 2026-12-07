@@ -130,7 +130,7 @@ function Get-LatestRenderDocRelease {
     Write-Log "RenderDoc builds page        : $BuildsPageUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $BuildsPageUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $BuildsPageUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch RenderDoc builds page: $BuildsPageUrl" }
 
         $rx = [regex]'/stable/(?<ver>\d+\.\d+)/RenderDoc_\k<ver>_64\.msi'

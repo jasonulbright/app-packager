@@ -105,7 +105,7 @@ function Get-LatestAnacondaVersion {
     Write-Log "Archive index URL            : $ArchiveIndexUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $ArchiveIndexUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $ArchiveIndexUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch Anaconda archive index: $ArchiveIndexUrl" }
 
         $rx = [regex]'Anaconda3-(?<ver>\d{4}\.\d{2}-\d+)-Windows-x86_64\.exe'

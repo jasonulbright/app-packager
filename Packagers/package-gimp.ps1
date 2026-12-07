@@ -105,7 +105,7 @@ function Get-LatestGIMPVersion {
     Write-Log "CDN directory URL            : $CdnDirectoryUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $CdnDirectoryUrl) -join ''
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $CdnDirectoryUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch GIMP CDN directory listing." }
 
         # Look for marker file: 0.0_LATEST-IS-{version}-{revision}

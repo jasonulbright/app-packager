@@ -143,7 +143,7 @@ function Resolve-AgentRansackMsiArchive {
 
     Write-Log "Download page URL            : $DownloadPageUrl" -Quiet:$Quiet
 
-    $html = (curl.exe -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
+    $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
     if ($LASTEXITCODE -ne 0) { throw "Failed to fetch Agent Ransack download page: $DownloadPageUrl" }
 
     $rx = [regex]'href\s*=\s*"(?<href>[^"]*?agentransack_x64_msi_(?<build>\d+)\.zip)"'

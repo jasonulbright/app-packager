@@ -139,7 +139,7 @@ function Resolve-ChefWorkstationBuild {
     Write-Log "Metadata URL                 : $MetadataUrl" -Quiet:$Quiet
 
     try {
-        $lines = curl.exe -L --fail --silent --show-error $MetadataUrl
+        $lines = Invoke-QueryCurl -L --fail --silent --show-error $MetadataUrl
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch Chef Workstation metadata: $MetadataUrl" }
 
         $map = @{}

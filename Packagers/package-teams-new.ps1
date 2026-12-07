@@ -78,7 +78,7 @@ function Get-LatestTeamsWindowsVersion {
     Write-Log "Teams version history URL    : $TeamsVersionHistoryUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $TeamsVersionHistoryUrl) -join ''
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $TeamsVersionHistoryUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to query Teams version history." }
 
         $windowsIndex = $html.IndexOf('<h4 id="windows">Windows</h4>')

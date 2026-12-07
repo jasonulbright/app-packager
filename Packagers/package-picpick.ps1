@@ -146,7 +146,7 @@ function Get-LatestPicPickRelease {
     Write-Log "PicPick download page        : $DownloadPageUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error -A "Mozilla/5.0" $DownloadPageUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error -A "Mozilla/5.0" $DownloadPageUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch PicPick download page: $DownloadPageUrl" }
 
         $rx = [regex]'https://download\.picpick\.net/(?<ver>\d+(\.\d+)+)/picpick_inst\.exe'

@@ -140,7 +140,7 @@ function Get-LatestAnyBurnVersion {
     Write-Log "Home page URL                : $HomePageUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $HomePageUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $HomePageUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the AnyBurn home page: $HomePageUrl" }
 
         $rx = [regex]'(?i)AnyBurn\s*v(?<ver>\d+\.\d+(?:\.\d+)?)'

@@ -103,7 +103,7 @@ function Get-LatestSoapUIVersion {
     Write-Log "Download page                : $DownloadPageUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $DownloadPageUrl) -join ''
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadPageUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch SoapUI download page." }
 
         # Parse version from CDN download link pattern: SoapUI-x64-X.X.X.exe

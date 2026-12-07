@@ -167,7 +167,7 @@ function Get-DevolutionsPowerShellRelease {
 
     Write-Log "GitHub releases API          : $GitHubApiUrl" -Quiet:$Quiet
 
-    $json = (curl.exe -L --fail --silent --show-error @(Get-GitHubApiCurlArgs) $GitHubApiUrl) -join ''
+    $json = (Invoke-QueryCurl -L --fail --silent --show-error @(Get-GitHubApiCurlArgs) $GitHubApiUrl) -join ''
     if ($LASTEXITCODE -ne 0) { throw "Failed to query the pwsh-distro releases API." }
 
     $release = Select-DevolutionsPowerShellAsset -Json $json

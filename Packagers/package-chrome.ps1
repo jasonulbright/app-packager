@@ -120,7 +120,7 @@ function Get-ChromeStableVersion {
     Write-Log "Chrome version API URL        : $ChromeVersionApiUrl" -Quiet:$Quiet
 
     try {
-        $json = (curl.exe -L --fail --silent --show-error $ChromeVersionApiUrl) -join ''
+        $json = (Invoke-QueryCurl -L --fail --silent --show-error $ChromeVersionApiUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to query Chrome version API: $ChromeVersionApiUrl" }
 
         $data = ConvertFrom-Json $json

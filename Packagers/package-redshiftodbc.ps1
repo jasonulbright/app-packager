@@ -143,7 +143,7 @@ function Resolve-RedshiftOdbcRelease {
     Write-Log "Download page URL            : $DownloadPageUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the driver install page: $DownloadPageUrl" }
 
         $rx = [regex]'https://s3\.amazonaws\.com/redshift-downloads/drivers/odbc/(?<ver>\d+(?:\.\d+){1,3})/AmazonRedshiftODBC64-\k<ver>\.msi'

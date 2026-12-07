@@ -146,7 +146,7 @@ function Get-LatestAwsCliVersion {
     Write-Log "Changelog URL                : $ChangelogUrl" -Quiet:$Quiet
 
     try {
-        $text = (curl.exe -L --fail --silent --show-error $ChangelogUrl) -join "`n"
+        $text = (Invoke-QueryCurl -L --fail --silent --show-error $ChangelogUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch AWS CLI changelog: $ChangelogUrl" }
 
         $m = [regex]::Match($text, '(?m)^(?<ver>2\.\d+\.\d+)\s*$')
@@ -156,7 +156,7 @@ function Get-LatestAwsCliVersion {
 
         $url = Get-AwsCliMsiUrl -Version $version
         try {
-            $head = Invoke-WebRequest -Uri $url -Method Head -UseBasicParsing -ErrorAction Stop
+            $head = Invoke-WebRequest -Uri $url -Method Head -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop
             if ($head.StatusCode -ne 200) { throw "HTTP $($head.StatusCode)" }
         }
         catch {

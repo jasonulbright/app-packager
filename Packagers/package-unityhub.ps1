@@ -129,7 +129,7 @@ function Get-LatestUnityHubRelease {
     Write-Log "Unity Hub update feed        : $LatestYmlUrl" -Quiet:$Quiet
 
     try {
-        $lines = curl.exe -L --fail --silent --show-error $LatestYmlUrl
+        $lines = Invoke-QueryCurl -L --fail --silent --show-error $LatestYmlUrl
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch Unity Hub update feed: $LatestYmlUrl" }
 
         $verMatch = [regex]::Match(($lines -join "`n"), '(?m)^version:\s*(?<ver>\d+(\.\d+)+)\s*$')

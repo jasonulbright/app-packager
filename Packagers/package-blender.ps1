@@ -137,7 +137,7 @@ function Get-LatestBlenderRelease {
     Write-Log "Blender release archive      : $ReleaseRootUrl" -Quiet:$Quiet
 
     try {
-        $rootHtml = (curl.exe -L --fail --silent --show-error $ReleaseRootUrl) -join "`n"
+        $rootHtml = (Invoke-QueryCurl -L --fail --silent --show-error $ReleaseRootUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch Blender release index: $ReleaseRootUrl" }
 
         $seriesRx = [regex]'href\s*=\s*"Blender(?<ver>\d+\.\d+)/"'
@@ -152,7 +152,7 @@ function Get-LatestBlenderRelease {
         $ordered = @($series) | Sort-Object { [version]$_ } -Descending
         foreach ($s in $ordered) {
             $seriesUrl = "$ReleaseRootUrl" + "Blender$s/"
-            $html = (curl.exe -L --fail --silent --show-error (ConvertTo-SafeCurlUrl $seriesUrl)) -join "`n"
+            $html = (Invoke-QueryCurl -L --fail --silent --show-error (ConvertTo-SafeCurlUrl $seriesUrl)) -join "`n"
             if ($LASTEXITCODE -ne 0) { continue }
 
             $fileRx = [regex]'href\s*=\s*"blender-(?<ver>\d+\.\d+\.\d+)-windows-x64\.msi"'

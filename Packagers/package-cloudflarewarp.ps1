@@ -136,7 +136,7 @@ function Get-LatestWarpRelease {
     Write-Log "WARP GA download endpoint    : $GaDownloadUrl" -Quiet:$Quiet
 
     try {
-        $headers = (curl.exe -sS -I --fail $GaDownloadUrl) -join "`n"
+        $headers = (Invoke-QueryCurl -sS -I --fail $GaDownloadUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to query the WARP GA download endpoint: $GaDownloadUrl" }
 
         $m = [regex]::Match($headers, '(?im)^\s*location:\s*(?<url>\S*/windows/version/(?<ver>\d+(?:\.\d+)+))\s*$')

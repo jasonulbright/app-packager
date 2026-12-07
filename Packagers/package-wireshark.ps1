@@ -113,7 +113,7 @@ function Get-LatestWiresharkVersion {
     Write-Log "Wireshark download page      : $WiresharkDownloadPage" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $WiresharkDownloadPage) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $WiresharkDownloadPage) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch Wireshark download page: $WiresharkDownloadPage" }
 
         if ($html -match 'Stable Release:\s*([0-9]+\.[0-9]+\.[0-9]+)') {

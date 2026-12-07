@@ -138,7 +138,7 @@ function Get-LatestKreyaRelease {
     Write-Log "Kreya download page          : $DownloadPageUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the Kreya download page: $DownloadPageUrl" }
 
         $rx = [regex]('(?i)(?<url>https://[^"'' ]*/(?<ver>\d+(?:\.\d+)+)/' + [regex]::Escape($MsiFileName) + ')')

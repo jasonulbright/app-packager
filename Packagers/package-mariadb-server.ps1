@@ -155,7 +155,7 @@ function Get-LatestMariaDBRelease {
     Write-Log "MariaDB REST API             : $RestApiRoot" -Quiet:$Quiet
 
     try {
-        $json = (& curl.exe -L --fail --silent --show-error $RestApiRoot) -join ''
+        $json = (& Invoke-QueryCurl -L --fail --silent --show-error $RestApiRoot) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to query the MariaDB REST API index." }
 
         $index = ConvertFrom-Json $json
@@ -169,7 +169,7 @@ function Get-LatestMariaDBRelease {
         $series = @($ltsSeries | Sort-Object { [version]$_ })[-1]
         Write-Log "Latest stable LTS series     : $series" -Quiet:$Quiet
 
-        $seriesJson = (& curl.exe -L --fail --silent --show-error ("{0}{1}/" -f $RestApiRoot, $series)) -join ''
+        $seriesJson = (& Invoke-QueryCurl -L --fail --silent --show-error ("{0}{1}/" -f $RestApiRoot, $series)) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to query the MariaDB $series release list." }
 
         $seriesData = ConvertFrom-Json $seriesJson

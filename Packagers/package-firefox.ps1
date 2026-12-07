@@ -112,7 +112,7 @@ function Get-LatestFirefoxVersion {
     Write-Log "Versions JSON URL            : $VersionsJsonUrl" -Quiet:$Quiet
 
     try {
-        $jsonText = (curl.exe -L --fail --silent --show-error $VersionsJsonUrl) -join ''
+        $jsonText = (Invoke-QueryCurl -L --fail --silent --show-error $VersionsJsonUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch Firefox version info: $VersionsJsonUrl" }
 
         $json = ConvertFrom-Json $jsonText
@@ -211,7 +211,7 @@ function Invoke-StageFirefox {
         foreach ($locale in $candidates) {
             $url = "$DownloadBase/$version/win64/$locale/" + ($FileName -replace ' ', '%20')
             try {
-                $resp = Invoke-WebRequest -Uri $url -Method Head -UseBasicParsing -ErrorAction Stop
+                $resp = Invoke-WebRequest -Uri $url -Method Head -UseBasicParsing -TimeoutSec 30 -ErrorAction Stop
                 if ($resp.StatusCode -eq 200) { return [pscustomobject]@{ Locale = $locale; Url = $url } }
             } catch { continue }
         }

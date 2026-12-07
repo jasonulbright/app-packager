@@ -134,7 +134,7 @@ function Get-LatestHashToolsRelease {
     Write-Log "Vendor download entry point  : $VendorDownloadUrl" -Quiet:$Quiet
 
     try {
-        $resolved = (curl.exe --silent --head --location --fail --output NUL -w "%{url_effective}" $VendorDownloadUrl) -join ''
+        $resolved = (Invoke-QueryCurl --silent --head --location --fail --output NUL -w "%{url_effective}" $VendorDownloadUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to resolve the vendor download redirect." }
 
         $fileName = [System.IO.Path]::GetFileName(([uri]$resolved).AbsolutePath)

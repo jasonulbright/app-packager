@@ -10,6 +10,12 @@
 #>
 
 BeforeAll {
+    function Get-WebRequestText {
+        param([string]$Uri)
+        $c = (Invoke-WebRequest -Uri $Uri -UseBasicParsing).Content
+        if ($c -is [byte[]]) { return [System.Text.Encoding]::UTF8.GetString($c) }
+        return [string]$c
+    }
     $script:Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
     Import-Module (Join-Path $script:Root 'Packagers\AppPackagerCommon.psd1') -Force -DisableNameChecking
 
@@ -64,6 +70,8 @@ BeforeAll {
                 $bytes = [Text.Encoding]::ASCII.GetBytes($ua); $res.ContentLength64 = $bytes.Length
                 if ($req.HttpMethod -ne 'HEAD') { $res.OutputStream.Write($bytes, 0, $bytes.Length) }
             }
+            # A server that drops the connection without an answer.
+            '/abort' { $res.Abort(); return }
             # A server that compresses when the client offers it: the answer then has no content-length.
             '/gzipprefer' {
                 if ([string]$req.Headers['Accept-Encoding'] -match 'gzip') { $res.AddHeader('Content-Encoding', 'gzip'); $res.AddHeader('ETag', '"z"') }
@@ -158,9 +166,14 @@ Describe 'Get-RemoteFileStamp, answer with no compression' {
         Get-RemoteFileStamp -Url "$($script:Fast.Base)/echo" | Should -Be 'content-length=7|etag="identity"'
     }
 
-    It 'sends a User-Agent, the one that Invoke-WebRequest sent before' {
+    It 'sends the same User-Agent text as Invoke-WebRequest of this host' {
+        # Windows PowerShell 5.1: Mozilla/5.0 (Windows NT; Windows NT 10.0; en-US) WindowsPowerShell/5.1.x
+        # PowerShell 7:          Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.x; en-US) PowerShell/7.x
+        $webRequestText = (Get-WebRequestText -Uri "$($script:Fast.Base)/ua")
         $expected = InModuleScope AppPackagerCommon { Get-AppPackagerUserAgent }
-        $expected | Should -Match '^Mozilla/5\.0 \(Windows NT [\d.]+; .+\) WindowsPowerShell/\d'
+        $expected | Should -BeExactly $webRequestText
+        $product = if ($PSVersionTable.PSEdition -eq 'Core') { ' PowerShell/' } else { ' WindowsPowerShell/' }
+        $expected | Should -BeLike "*$product*"
         Get-RemoteFileStamp -Url "$($script:Fast.Base)/ua" | Should -Be ('content-length={0}|etag="{1}"' -f $expected.Length, $expected)
     }
 
@@ -170,7 +183,7 @@ Describe 'Get-RemoteFileStamp, answer with no compression' {
 }
 
 Describe 'The bounded download, request and failure text' {
-    It 'sends the same User-Agent' {
+    It 'sends the same User-Agent text as Invoke-WebRequest of this host in the bounded download' {
         $out = Join-Path $TestDrive 'ua.bin'
         $expected = InModuleScope AppPackagerCommon -Parameters @{ Url = "$($script:Fast.Base)/ua"; Out = $out } {
             param($Url, $Out)
@@ -178,6 +191,7 @@ Describe 'The bounded download, request and failure text' {
             Get-AppPackagerUserAgent
         }
         (Get-Content -LiteralPath $out -Raw) | Should -BeExactly $expected
+        (Get-Content -LiteralPath $out -Raw) | Should -BeExactly ((Get-WebRequestText -Uri "$($script:Fast.Base)/ua"))
     }
 
     It 'names the cause of a refused connection, not "One or more errors occurred"' {
@@ -207,27 +221,87 @@ Describe 'The bounded download, request and failure text' {
         $thrown | Should -Not -Match 'One or more errors'
     }
 
-    It 'reads every level of an aggregate and keeps no address in the text' {
+    It 'names a handshake on a plain HTTP port as a TLS failure' {
+        $thrown = InModuleScope AppPackagerCommon -Parameters @{ Url = ($script:Fast.Base -replace '^http:', 'https:') + '/x'; Out = (Join-Path $TestDrive 'tls.bin') } {
+            param($Url, $Out)
+            try { Invoke-BoundedWebDownload -Url $Url -OutFile $Out -TimeoutSec 20; '' } catch { $_.Exception.Message }
+        }
+        # The wording that a host gives for a plain HTTP port differs: a handshake failure or a closed connection. Both are fixed text.
+        $thrown | Should -BeIn @('The TLS handshake failed.', 'The server closed the connection.')
+    }
+
+    It 'names a connection that the server drops as a closed connection' {
+        $thrown = InModuleScope AppPackagerCommon -Parameters @{ Url = "$($script:Fast.Base)/abort"; Out = (Join-Path $TestDrive 'abort.bin') } {
+            param($Url, $Out)
+            try { Invoke-BoundedWebDownload -Url $Url -OutFile $Out -TimeoutSec 20; '' } catch { $_.Exception.Message }
+        }
+        $thrown | Should -BeExactly 'The server closed the connection.'
+    }
+
+    It 'gives a fixed sentence and the type name for a cause that it does not know, with no address and no port' {
         InModuleScope AppPackagerCommon {
-            $inner = New-Object System.InvalidOperationException('failed at https://example.com/a?token=abc123 now')
+            $inner = New-Object System.InvalidOperationException('failed at https://example.com/a?token=abc123 and at host.example:8443 and 10.1.2.3:443')
             $outer = New-Object System.AggregateException('One or more errors occurred.', $inner)
             $text = Get-DownloadFailureText -Exception $outer
-            $text | Should -Not -Match 'One or more errors'
-            $text | Should -Not -Match 'token|example\.com'
-            $text | Should -Match '<address>'
+            $text | Should -BeExactly 'The download failed (InvalidOperationException).'
         }
+    }
+
+    It 'gives the fixed text for the causes: <Name>' -ForEach @(
+        @{ Name = 'reset'; Make = { New-Object System.Net.Sockets.SocketException([int][System.Net.Sockets.SocketError]::ConnectionReset) }; Expected = 'The server closed the connection.' }
+        @{ Name = 'handshake as IOException'; Make = { New-Object System.IO.IOException('The handshake failed due to an unexpected packet format.') }; Expected = 'The TLS handshake failed.' }
+        @{ Name = 'forcibly closed IOException'; Make = { New-Object System.IO.IOException('An existing connection was forcibly closed by the remote host') }; Expected = 'The server closed the connection.' }
+        @{ Name = 'status'; Make = { New-Object System.Net.Http.HttpRequestException('Response status code does not indicate success: 503 (Service Unavailable).') }; Expected = 'The server answered with status 503.' }
+    ) {
+        $text = InModuleScope AppPackagerCommon -Parameters @{ Make = $Make } {
+            param($Make)
+            Add-Type -AssemblyName System.Net.Http
+            $inner = & $Make
+            Get-DownloadFailureText -Exception (New-Object System.AggregateException('One or more errors occurred.', $inner))
+        }
+        $text | Should -BeExactly $Expected
     }
 }
 
 Describe 'The version query mode' {
-    It 'is set by Enter-VersionQueryMode in the process of the packager' {
-        $saved = $env:APP_PACKAGER_VERSION_QUERY
-        try {
+    It 'is a mark of the module that a new import clears, and sets no environment variable' {
+        $exe = (Get-Process -Id $PID).Path
+        $module = Join-Path $script:Root 'Packagers\AppPackagerCommon.psd1'
+        $packager = Join-Path $TestDrive 'package-sample.ps1'
+        # One process runs the query branch of a packager and then the same packager as a stage, as a person does in a console.
+        Set-Content -LiteralPath $packager -Encoding ASCII -Value @(
+            'param([switch]$GetLatestVersionOnly)'
+            "Import-Module '$module' -Force -DisableNameChecking"
+            'if ($GetLatestVersionOnly) { Enter-VersionQueryMode }'
+            '''mode='' + (& (Get-Module AppPackagerCommon) { $script:VersionQueryMode }) + '' env=['' + $env:APP_PACKAGER_VERSION_QUERY + '']''')
+        $command = "Remove-Item Env:\APP_PACKAGER_VERSION_QUERY -ErrorAction SilentlyContinue; & '$packager' -GetLatestVersionOnly; & '$packager'; 'after=[' + `$env:APP_PACKAGER_VERSION_QUERY + ']'"
+        $out = (& $exe -NoProfile -NonInteractive -Command $command) -join '|'
+        $out | Should -Be 'mode=True env=[]|mode=False env=[]|after=[]'
+    }
+
+    It 'gives a download of the query the connect limit, and a download of a stage none' {
+        InModuleScope AppPackagerCommon {
+            $saved = $env:APP_PACKAGER_VERSION_QUERY
             Remove-Item Env:\APP_PACKAGER_VERSION_QUERY -ErrorAction SilentlyContinue
-            Enter-VersionQueryMode
-            $env:APP_PACKAGER_VERSION_QUERY | Should -Be '1'
+            $script:Seen = @()
+            Mock Invoke-CurlDownload { $script:Seen += , @($Arguments); 0 }
+            Mock Test-ReleaseAssetDigest {}
+            Mock Test-DownloadedInstallerSignature {}
+            Mock Write-Log {}
+            try {
+                $out = Join-Path ([IO.Path]::GetTempPath()) 'never-written-mode.bin'
+                $script:VersionQueryMode = $false
+                Invoke-DownloadWithRetry -Url 'https://example.com/a' -OutFile $out -RetryCount 0 -Quiet
+                Enter-VersionQueryMode
+                Invoke-DownloadWithRetry -Url 'https://example.com/a' -OutFile $out -RetryCount 0 -Quiet
+                $script:Seen[0] | Should -Not -Contain '--connect-timeout'
+                $script:Seen[1] | Should -Contain '--connect-timeout'
+            }
+            finally {
+                $script:VersionQueryMode = $false
+                if ($null -ne $saved) { $env:APP_PACKAGER_VERSION_QUERY = $saved }
+            }
         }
-        finally { if ($null -eq $saved) { Remove-Item Env:\APP_PACKAGER_VERSION_QUERY -ErrorAction SilentlyContinue } else { $env:APP_PACKAGER_VERSION_QUERY = $saved } }
     }
 
     It 'starts every -GetLatestVersionOnly branch of every packager and template with that call' {
@@ -248,6 +322,66 @@ Describe 'The version query mode' {
 
     It 'is exported by the module manifest' {
         (Get-Command Enter-VersionQueryMode -Module AppPackagerCommon) | Should -Not -BeNullOrEmpty
+        (Get-Command Invoke-QueryCurl -Module AppPackagerCommon) | Should -Not -BeNullOrEmpty
+    }
+}
+
+Describe 'The network reads of a version query have a limit' {
+    It 'has no direct curl.exe call, and no web request without -TimeoutSec, in any packager or template' {
+        $files = @(Get-ChildItem -LiteralPath (Join-Path $script:Root 'Packagers') -Filter 'package-*.ps1') + @(Get-ChildItem -LiteralPath (Join-Path $script:Root 'Samples') -Filter 'package-template-*.ps1')
+        $bad = @()
+        foreach ($file in $files) {
+            $tokens = $null; $errors = $null
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors)
+            foreach ($command in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+                $name = [string]$command.GetCommandName()
+                if ($name -in 'curl.exe', 'curl') { $bad += "$($file.Name):$($command.Extent.StartLineNumber) $name" }
+                if ($name -in 'Invoke-WebRequest', 'iwr', 'Invoke-RestMethod', 'irm', 'Start-BitsTransfer') {
+                    $names = @($command.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] } | ForEach-Object { $_.ParameterName })
+                    $hasSplat = @($command.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.VariableExpressionAst] -and $_.Splatted }).Count -gt 0
+                    if ('TimeoutSec' -notin $names -and -not $hasSplat) { $bad += "$($file.Name):$($command.Extent.StartLineNumber) $name without -TimeoutSec" }
+                }
+            }
+            foreach ($new in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.TypeExpressionAst] -and $n.TypeName.FullName -match 'Net\.(WebClient|WebRequest|HttpWebRequest)$' }, $true)) {
+                $bad += "$($file.Name):$($new.Extent.StartLineNumber) $($new.TypeName.FullName)"
+            }
+        }
+        $bad | Should -BeNullOrEmpty -Because ($bad -join '; ')
+    }
+
+    It 'returns the output and the exit code of curl.exe, and spreads a list of arguments' {
+        $text = InModuleScope AppPackagerCommon -Parameters @{ Url = "$($script:Fast.Base)/file" } {
+            param($Url)
+            (Invoke-QueryCurl @('-L', '--silent') $Url) -join ''
+        }
+        $text | Should -Be '0123456789'
+        InModuleScope AppPackagerCommon -Parameters @{ Url = "$($script:Fast.Base)/missing" } {
+            param($Url)
+            $null = Invoke-QueryCurl -L --fail --silent $Url
+        }
+        $global:LASTEXITCODE | Should -Be 22
+    }
+
+    It 'ends a read from a server that never answers at the limit of the whole read' {
+        $started = Get-Date
+        InModuleScope AppPackagerCommon -Parameters @{ Url = "$($script:Stall2.Base)/x" } {
+            param($Url)
+            $saved = $script:QueryCurlMaxTimeSec
+            try { $script:QueryCurlMaxTimeSec = 3; $null = Invoke-QueryCurl -L --silent $Url } finally { $script:QueryCurlMaxTimeSec = $saved }
+        }
+        $global:LASTEXITCODE | Should -Be 28
+        ((Get-Date) - $started).TotalSeconds | Should -BeLessThan 15
+    }
+
+    It 'ends a read to an address that does not answer the connection at the connection limit' {
+        # 192.0.2.1 is a documentation address (TEST-NET-1): no host answers. A network may answer "unreachable" at once (exit code 7).
+        $started = Get-Date
+        InModuleScope AppPackagerCommon {
+            $saved = $script:QueryCurlConnectSec
+            try { $script:QueryCurlConnectSec = 2; $null = Invoke-QueryCurl -L --silent 'http://192.0.2.1:81/x' } finally { $script:QueryCurlConnectSec = $saved }
+        }
+        $global:LASTEXITCODE | Should -BeIn 7, 28
+        ((Get-Date) - $started).TotalSeconds | Should -BeLessThan 20
     }
 }
 

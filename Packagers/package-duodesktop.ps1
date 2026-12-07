@@ -133,7 +133,7 @@ function Get-LatestDuoDesktopVersion {
     Write-Log "Duo Desktop MSI URL          : $LatestMsiUrl" -Quiet:$Quiet
 
     try {
-        $headers = (curl.exe -sIL --fail --show-error $LatestMsiUrl) -join "`n"
+        $headers = (Invoke-QueryCurl -sIL --fail --show-error $LatestMsiUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to query the Duo Desktop download endpoint." }
 
         $m = [regex]::Match($headers, '(?im)^\s*content-disposition:.*filename="?DuoDesktop-(?<ver>\d+(?:\.\d+)+)\.msi"?')

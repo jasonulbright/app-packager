@@ -127,7 +127,7 @@ function Get-LatestPdf24Release {
     Write-Log "PDF24 version list           : $VersionListUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $VersionListUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $VersionListUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch PDF24 version list: $VersionListUrl" }
 
         $rx = [regex]'href\s*=\s*"(?<url>https://download\.pdf24\.org/pdf24-creator-(?<ver>\d+\.\d+\.\d+)-x64\.msi)"'

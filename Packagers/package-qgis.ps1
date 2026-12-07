@@ -131,7 +131,7 @@ function Get-LatestQgisRelease {
     Write-Log "QGIS download page           : $DownloadPageUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch QGIS download page: $DownloadPageUrl" }
 
         $rx = [regex]'QGIS-OSGeo4W-(?<ver>\d+\.\d+\.\d+)-(?<rev>\d+)\.msi'

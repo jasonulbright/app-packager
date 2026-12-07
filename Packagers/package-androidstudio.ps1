@@ -141,7 +141,7 @@ function Resolve-AndroidStudioRelease {
     Write-Log "Release feed URL             : $ReleaseFeedUrl" -Quiet:$Quiet
 
     try {
-        $jsonText = (curl.exe -L --fail --silent --show-error $ReleaseFeedUrl) -join ''
+        $jsonText = (Invoke-QueryCurl -L --fail --silent --show-error $ReleaseFeedUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the Android Studio release feed: $ReleaseFeedUrl" }
 
         $feed = ConvertFrom-Json $jsonText

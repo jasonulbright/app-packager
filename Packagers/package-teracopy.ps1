@@ -147,7 +147,7 @@ function Get-LatestTeraCopyRelease {
     Write-Log "TeraCopy update feed         : $UpdateFeedUrl" -Quiet:$Quiet
 
     try {
-        $feed = (curl.exe -L --fail --silent --show-error -A "Mozilla/5.0" $UpdateFeedUrl) -join "`n"
+        $feed = (Invoke-QueryCurl -L --fail --silent --show-error -A "Mozilla/5.0" $UpdateFeedUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch TeraCopy update feed: $UpdateFeedUrl" }
 
         $version = [regex]::Match($feed, '(?m)^\s*ProductVersion\s*=\s*(?<v>\d+(\.\d+)+)\s*$').Groups['v'].Value

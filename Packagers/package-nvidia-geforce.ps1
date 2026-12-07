@@ -140,7 +140,7 @@ function Resolve-NvidiaGeForceLatest {
     Write-Log "NVIDIA driver API URL        : $url" -Quiet:$Quiet
 
     try {
-        $json = (curl.exe -L --fail --silent --show-error (ConvertTo-SafeCurlUrl $url)) -join ''
+        $json = (Invoke-QueryCurl -L --fail --silent --show-error (ConvertTo-SafeCurlUrl $url)) -join ''
         if ($LASTEXITCODE -ne 0) { throw "AjaxDriverService.php returned exit $LASTEXITCODE" }
 
         $data = ConvertFrom-Json $json

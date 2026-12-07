@@ -30,7 +30,7 @@ BeforeAll {
 
 Describe 'Unity Hub update feed' {
     It 'reads the version line and builds the MSIX address, not the file that the feed lists' {
-        function curl.exe {
+        function Invoke-QueryCurl {
             $global:LASTEXITCODE = 0
             'version: 4.0.2', 'files:', '  - url: 4.0.2/UnityHubSetup-4.0.2-x64-msix-converter.exe', '    sha512: AAAA', '    size: 1',
             'path: 4.0.2/UnityHubSetup-4.0.2-x64-msix-converter.exe', "releaseDate: '2026-11-20T10:00:00.000Z'"
@@ -42,7 +42,7 @@ Describe 'Unity Hub update feed' {
     }
 
     It 'returns nothing when the feed has no version line' {
-        function curl.exe { $global:LASTEXITCODE = 0; 'files:', '  - url: 4.0.2/UnityHubSetup-4.0.2-x64-msix-converter.exe' }
+        function Invoke-QueryCurl { $global:LASTEXITCODE = 0; 'files:', '  - url: 4.0.2/UnityHubSetup-4.0.2-x64-msix-converter.exe' }
         Get-LatestUnityHubRelease -Quiet | Should -BeNullOrEmpty
     }
 }

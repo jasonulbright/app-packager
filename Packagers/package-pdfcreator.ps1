@@ -137,7 +137,7 @@ function Get-LatestPdfCreatorRelease {
     try {
         Initialize-Folder -Path $BaseDownloadRoot
 
-        $resolved = (curl.exe -L --fail --silent --show-error -r '0-0' -o $probePath -w '%{url_effective}' $StableRedirectUrl) -join ''
+        $resolved = (Invoke-QueryCurl -L --fail --silent --show-error -r '0-0' -o $probePath -w '%{url_effective}' $StableRedirectUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to resolve the PDFCreator stable download redirect." }
 
         $m = [regex]::Match($resolved, '/pdfcreator/(?<ver>\d+\.\d+\.\d+)/(?<file>PDFCreator-[0-9_]+-Setup\.exe)$')

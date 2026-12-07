@@ -144,7 +144,7 @@ function Get-LatestBleachBitRelease {
     Write-Log "Download page URL            : $DownloadPageUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error -A "Mozilla/5.0" $DownloadPageUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error -A "Mozilla/5.0" $DownloadPageUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch BleachBit download page: $DownloadPageUrl" }
 
         # The English-only build carries a different filename; the localized
@@ -187,7 +187,7 @@ function Resolve-BleachBitInstallerUrl {
     $interstitial = "$DownloadHost/get/$FileName"
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error -A "Mozilla/5.0" (ConvertTo-SafeCurlUrl $interstitial)) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error -A "Mozilla/5.0" (ConvertTo-SafeCurlUrl $interstitial)) -join "`n"
         if ($LASTEXITCODE -eq 0) {
             $m = [regex]::Match($html, 'https?://[^"'' ]*?' + [regex]::Escape($FileName))
             if ($m.Success -and $m.Value -ne $interstitial) {

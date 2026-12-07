@@ -111,7 +111,7 @@ function Get-LatestNodeLtsVersion {
     Write-Log "Node.js version API          : $VersionApiUrl" -Quiet:$Quiet
 
     try {
-        $json = (curl.exe -L --fail --silent --show-error $VersionApiUrl) -join ''
+        $json = (Invoke-QueryCurl -L --fail --silent --show-error $VersionApiUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to query Node.js dist index." }
 
         $data = ConvertFrom-Json $json

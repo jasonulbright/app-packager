@@ -402,7 +402,7 @@ function Assert-DownloadAvailable {
     #>
     param([Parameter(Mandatory)][string]$Url, [string]$What = 'The installer file')
     $code = ''
-    try { $code = ([string]((curl.exe -L --silent --range 0-0 --output NUL --write-out '%{http_code}' --max-time 60 --max-redirs 10 $Url) -join '')).Trim() } catch { $code = 'error' }
+    try { $code = ([string]((Invoke-QueryCurl -L --silent --range 0-0 --output NUL --write-out '%{http_code}' --max-time 60 --max-redirs 10 $Url) -join '')).Trim() } catch { $code = 'error' }
     if ($code -notin @('200', '206')) {
         throw ("{0} is not published at {1} (HTTP status {2}). The version was announced before the file was published, or the file moved. Nothing was downloaded." -f $What, $Url, $(if ($code) { $code } else { 'none' }))
     }
@@ -449,7 +449,7 @@ function Invoke-DownloadFromAddresses {
         catch {
             # The error of the download does not say what the host answered; one more small request does.
             $code = ''
-            try { $code = ([string]((curl.exe -L --silent --range 0-0 --output NUL --write-out '%{http_code}' --max-time 30 --max-redirs 10 @ExtraCurlArgs (ConvertTo-SafeCurlUrl $url) 2>$null) -join '')).Trim() } catch { $code = '' }
+            try { $code = ([string]((Invoke-QueryCurl -L --silent --range 0-0 --output NUL --write-out '%{http_code}' --max-time 30 --max-redirs 10 @ExtraCurlArgs (ConvertTo-SafeCurlUrl $url) 2>$null) -join '')).Trim() } catch { $code = '' }
             $answer = if ($code -match '^[1-5]\d\d$') { "the host answers HTTP $code" } else { 'the host gives no HTTP answer' }
             $reason = '{0} ({1})' -f $_.Exception.Message, $answer
         }
@@ -960,18 +960,29 @@ function Invoke-CurlDownload {
 }
 
 function Get-AppPackagerUserAgent {
-    # The User-Agent text of the HttpClient requests of this module: the form that Invoke-WebRequest sends, so that a vendor
-    # or a CDN that refuses a request without one answers the same as before.
-    return ('Mozilla/5.0 (Windows NT {0}; {1}) WindowsPowerShell/{2}' -f [System.Environment]::OSVersion.Version.ToString(2), [System.Globalization.CultureInfo]::CurrentCulture.Name, $PSVersionTable.PSVersion)
+    # The User-Agent text that Invoke-WebRequest of this host sends, built the same way, so that a vendor or a CDN that
+    # refuses a request without one answers as before. Windows PowerShell 5.1: "Mozilla/5.0 (Windows NT; Windows NT 10.0;
+    # en-US) WindowsPowerShell/5.1.x". PowerShell 7: "Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.x; en-US)
+    # PowerShell/7.x". A test compares the text with the one that Invoke-WebRequest sends to a listener.
+    $version = [System.Environment]::OSVersion.Version.ToString(2)
+    $culture = [System.Globalization.CultureInfo]::CurrentCulture.Name
+    if ($PSVersionTable.PSEdition -eq 'Core') {
+        return ('Mozilla/5.0 (Windows NT {0}; {1}; {2}) PowerShell/{3}' -f $version, [System.Runtime.InteropServices.RuntimeInformation]::OSDescription, $culture, $PSVersionTable.PSVersion)
+    }
+    return ('Mozilla/5.0 (Windows NT; Windows NT {0}; {1}) WindowsPowerShell/{2}' -f $version, $culture, $PSVersionTable.PSVersion)
 }
 
 function Get-DownloadFailureText {
-    # The cause of a failed HttpClient call in a fixed vocabulary. Windows PowerShell 5.1 shows only "One or more errors
-    # occurred." for a Task failure, so every inner exception is read. No address and no query text is part of the answer.
+    # The cause of a failed HttpClient call, always one of a fixed set of sentences. Windows PowerShell 5.1 shows only "One or
+    # more errors occurred." for a Task failure, so every inner exception is read. The text of a .NET exception is never
+    # passed on: it can hold a host name, a port or a query. An unknown cause gives "The download failed (<type name>)."
     param([Parameter(Mandatory)][System.Exception]$Exception)
     $chain = New-Object System.Collections.Generic.List[object]
     $e = $Exception
     while ($e -and $chain.Count -lt 20) { $chain.Add($e); $e = $e.InnerException }
+    foreach ($e in $chain) {
+        if ($e -is [System.TimeoutException]) { return [string]$e.Message }
+    }
     foreach ($e in $chain) {
         if ($e -is [System.Net.Sockets.SocketException]) {
             switch ($e.SocketErrorCode) {
@@ -979,6 +990,7 @@ function Get-DownloadFailureText {
                 { $_ -in 'HostNotFound', 'NoData', 'TryAgain' } { return 'The host name does not resolve.' }
                 'TimedOut' { return 'The connection timed out.' }
                 { $_ -in 'NetworkUnreachable', 'HostUnreachable' } { return 'The network or the host cannot be reached.' }
+                { $_ -in 'ConnectionReset', 'ConnectionAborted', 'Shutdown', 'Disconnecting' } { return 'The server closed the connection.' }
             }
         }
     }
@@ -989,26 +1001,61 @@ function Get-DownloadFailureText {
                 'ConnectFailure' { return 'The connection did not open.' }
                 { $_ -in 'SecureChannelFailure', 'TrustFailure' } { return 'The TLS handshake failed.' }
                 'Timeout' { return 'The connection timed out.' }
+                { $_ -in 'ConnectionClosed', 'ReceiveFailure', 'SendFailure', 'KeepAliveFailure', 'PipelineFailure' } { return 'The server closed the connection.' }
             }
         }
         if ($e -is [System.Security.Authentication.AuthenticationException]) { return 'The TLS handshake failed.' }
+        if ($e -is [System.IO.IOException] -and ([string]$e.Message) -match '(?i)handshake|\bSSL\b|\bTLS\b|secure channel|certificate') { return 'The TLS handshake failed.' }
     }
-    $text = [string]$chain[$chain.Count - 1].Message
-    $text = [regex]::Replace($text, '(?i)\b[a-z][a-z0-9+.-]*://\S+', '<address>')
-    if ([string]::IsNullOrWhiteSpace($text)) { $text = 'The download failed.' }
-    return $text.Trim()
+    foreach ($e in $chain) {
+        if ($e -is [System.IO.IOException] -and ([string]$e.Message) -match '(?i)forcibly closed|connection.*(closed|reset|aborted)|unexpected EOF|prematurely') { return 'The server closed the connection.' }
+        if ($e -is [System.Net.Http.HttpRequestException] -and ([string]$e.Message) -match 'status code does not indicate success: (\d{3})') { return ('The server answered with status {0}.' -f $Matches[1]) }
+    }
+    return ('The download failed ({0}).' -f $chain[$chain.Count - 1].GetType().Name)
 }
+
+$script:VersionQueryMode = $false
+# Limits of Invoke-QueryCurl, in seconds. A test sets other values in the module scope.
+$script:QueryCurlConnectSec = 30
+$script:QueryCurlMaxTimeSec = 120
 
 function Enter-VersionQueryMode {
     <#
     .SYNOPSIS
-        Marks this process as a latest version check, so that the downloads of the query wait at most 30 seconds for a connection.
+        Marks the packager that runs as a latest version check, so that the downloads of Invoke-DownloadWithRetry wait at
+        most 30 seconds for a connection.
     .DESCRIPTION
         Every packager calls this first in its -GetLatestVersionOnly branch, so the limit also holds when a person or a script
-        starts the packager with that switch (the app and Invoke-AppPackagerBuild.ps1 set the same variable for the child).
-        Invoke-DownloadWithRetry reads the variable. A stage does not call this function.
+        starts the packager with that switch. The mark is a variable of this module, not of the process: every packager
+        imports the module again with -Force when it starts, which clears the mark, so a stage in the same console after a
+        query has no connect limit. The app and Invoke-AppPackagerBuild.ps1 start the query as a child process and set the
+        environment variable APP_PACKAGER_VERSION_QUERY for that child only. The direct reads of pages and APIs have their
+        limits through Invoke-QueryCurl.
     #>
-    $env:APP_PACKAGER_VERSION_QUERY = '1'
+    $script:VersionQueryMode = $true
+}
+
+function Invoke-QueryCurl {
+    <#
+    .SYNOPSIS
+        Runs curl.exe for a read of a page, an API answer or the headers of a file in a version query, with a limit for the
+        connection and a limit for the whole read.
+    .DESCRIPTION
+        Takes the arguments of curl.exe as they are (a list inside the arguments is spread). The limits come first, so an
+        argument of the caller (--max-time) replaces them. The output is the output of curl.exe, and $LASTEXITCODE is its exit
+        code. A download of a file does not use this function: it goes through Invoke-DownloadWithRetry.
+    #>
+    $flat = New-Object System.Collections.Generic.List[string]
+    foreach ($argument in $args) {
+        if ($argument -is [System.Array]) { foreach ($inner in $argument) { $flat.Add([string]$inner) } }
+        else { $flat.Add([string]$argument) }
+    }
+    $all = @('--connect-timeout', [string]$script:QueryCurlConnectSec, '--max-time', [string]$script:QueryCurlMaxTimeSec) + $flat.ToArray()
+    $savedEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { & curl.exe @all } finally { $ErrorActionPreference = $savedEap }
+    $code = $LASTEXITCODE
+    Set-Variable -Name LASTEXITCODE -Value $code -Scope Global
 }
 
 function Invoke-BoundedWebDownload {
@@ -1044,18 +1091,18 @@ function Invoke-BoundedWebDownload {
             $task = $client.GetAsync($Url, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead)
             if (-not $task.Wait([int][math]::Max(1, ($TimeoutSec - $timer.Elapsed.TotalSeconds) * 1000))) {
                 $client.CancelPendingRequests()
-                throw ('The server sent no answer in {0} seconds.' -f $TimeoutSec)
+                throw (New-Object System.TimeoutException(('The server sent no answer in {0} seconds.' -f $TimeoutSec)))
             }
             $response = $task.Result
             [void]$response.EnsureSuccessStatusCode()
             $streamTask = $response.Content.ReadAsStreamAsync()
-            if (-not $streamTask.Wait([int][math]::Max(1, ($TimeoutSec - $timer.Elapsed.TotalSeconds) * 1000))) { throw ('The transfer passed {0} seconds.' -f $TimeoutSec) }
+            if (-not $streamTask.Wait([int][math]::Max(1, ($TimeoutSec - $timer.Elapsed.TotalSeconds) * 1000))) { throw (New-Object System.TimeoutException(('The transfer passed {0} seconds.' -f $TimeoutSec))) }
             $stream = $streamTask.Result
             $file = [System.IO.File]::Create($OutFile)
             $buffer = New-Object byte[] 81920
             while ($true) {
                 $read = $stream.ReadAsync($buffer, 0, $buffer.Length)
-                if (-not $read.Wait([int][math]::Max(1, ($TimeoutSec - $timer.Elapsed.TotalSeconds) * 1000))) { throw ('The transfer passed {0} seconds.' -f $TimeoutSec) }
+                if (-not $read.Wait([int][math]::Max(1, ($TimeoutSec - $timer.Elapsed.TotalSeconds) * 1000))) { throw (New-Object System.TimeoutException(('The transfer passed {0} seconds.' -f $TimeoutSec))) }
                 if ($read.Result -le 0) { break }
                 $file.Write($buffer, 0, $read.Result)
             }
@@ -1110,8 +1157,8 @@ function Invoke-DownloadWithRetry {
 
         [int]$RetryDelaySec = 5,
 
-        # Seconds to wait for a connection (curl; the fallback without -MaxTimeSec). -1 (default): 30 when the environment
-        # variable APP_PACKAGER_VERSION_QUERY is 1, which the app sets for a latest version check, and no limit otherwise, so
+        # Seconds to wait for a connection (curl; the fallback without -MaxTimeSec). -1 (default): 30 in a latest version check (the
+        # mark of Enter-VersionQueryMode, or the environment variable APP_PACKAGER_VERSION_QUERY=1 that the app sets for the child), and no limit otherwise, so
         # that the download of a stage keeps its own pace. 0: the limit of the tool.
         # MaxTimeSec: seconds that the call may take in total, 0 for no limit.
         [ValidateRange(-1, 3600)][int]$ConnectTimeoutSec = -1,
@@ -1122,7 +1169,7 @@ function Invoke-DownloadWithRetry {
     )
 
     $Url = ConvertTo-SafeCurlUrl $Url
-    if ($ConnectTimeoutSec -lt 0) { $ConnectTimeoutSec = if ($env:APP_PACKAGER_VERSION_QUERY -eq '1') { 30 } else { 0 } }
+    if ($ConnectTimeoutSec -lt 0) { $ConnectTimeoutSec = if ($script:VersionQueryMode -or $env:APP_PACKAGER_VERSION_QUERY -eq '1') { 30 } else { 0 } }
 
     $maxAttempts = 1 + $RetryCount
     $lastCurlExit = 0
@@ -8088,7 +8135,7 @@ function Get-LatestTemurinRelease {
     Write-Log "Adoptium API URL             : $apiUrl" -Quiet:$Quiet
 
     try {
-        $json = (& curl.exe -L --fail --silent --show-error $apiUrl) -join ''
+        $json = (& Invoke-QueryCurl -L --fail --silent --show-error $apiUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to query Adoptium API." }
 
         $data = ConvertFrom-Json $json
@@ -8147,7 +8194,7 @@ function Get-LatestCorrettoRelease {
     Write-Log "Corretto GitHub API URL      : $apiUrl" -Quiet:$Quiet
 
     try {
-        $json = (& curl.exe -L --fail --silent --show-error -A "PowerShell" @(Get-GitHubApiCurlArgs) $apiUrl) -join ''
+        $json = (& Invoke-QueryCurl -L --fail --silent --show-error -A "PowerShell" @(Get-GitHubApiCurlArgs) $apiUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to query Corretto GitHub API." }
 
         $release = ConvertFrom-Json $json
@@ -8171,9 +8218,9 @@ function Get-LatestCorrettoRelease {
             $published = ''
             try {
                 $latestName = "amazon-corretto-$FeatureVersion-$Architecture-windows-jdk.msi"
-                $target = (& curl.exe -s --max-time 30 -o NUL -w '%{redirect_url}' "https://corretto.aws/downloads/latest/$latestName") -join ''
+                $target = (& Invoke-QueryCurl -s --max-time 30 -o NUL -w '%{redirect_url}' "https://corretto.aws/downloads/latest/$latestName") -join ''
                 if ($target.Trim() -ieq $downloadUrl) {
-                    $sumText = (& curl.exe -L --fail --silent --show-error --max-time 30 "https://corretto.aws/downloads/latest_sha256/$latestName") -join ' '
+                    $sumText = (& Invoke-QueryCurl -L --fail --silent --show-error --max-time 30 "https://corretto.aws/downloads/latest_sha256/$latestName") -join ' '
                     if ($LASTEXITCODE -eq 0 -and $sumText.Trim() -match '^(?<h>[0-9A-Fa-f]{64})\b') { $published = $Matches['h'] }
                 }
             }

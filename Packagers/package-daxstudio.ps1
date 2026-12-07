@@ -128,7 +128,7 @@ function Get-LatestDaxStudioRelease {
 
     try {
         # The API rejects requests without a user agent.
-        $json = (curl.exe -L --fail --silent --show-error -H "User-Agent: app-packager" @(Get-GitHubApiCurlArgs) $GitHubApiUrl) -join "`n"
+        $json = (Invoke-QueryCurl -L --fail --silent --show-error -H "User-Agent: app-packager" @(Get-GitHubApiCurlArgs) $GitHubApiUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to query GitHub releases API." }
 
         $json = Select-GitHubReleaseJson -Json $json -Pattern '"name":\s*"DaxStudio_(?<ver>\d+(?:_\d+)+)_setup\.exe"'

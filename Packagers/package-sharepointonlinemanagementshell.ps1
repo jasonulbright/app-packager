@@ -134,7 +134,7 @@ function Get-SpoManagementShellDownloadInfo {
     Write-Log "Download Center URL          : $DownloadCenterUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $DownloadCenterUrl) -join ''
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadCenterUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to query Microsoft Download Center." }
 
         $jsonMatch = [regex]::Match(

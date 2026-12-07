@@ -149,7 +149,7 @@ function Get-PowerShell7Release {
     Write-Log "LTS line                     : $LtsLine" -Quiet:$Quiet
 
     try {
-        $json = (curl.exe -L --fail --silent --show-error @(Get-GitHubApiCurlArgs) $GitHubApiUrl) -join ''
+        $json = (Invoke-QueryCurl -L --fail --silent --show-error @(Get-GitHubApiCurlArgs) $GitHubApiUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to query GitHub releases API." }
 
         $selected = Select-PowerShell7LtsRelease -Releases @(ConvertFrom-Json $json) -Line $LtsLine -AssetPattern '^PowerShell-.+-win-x64\.msi$'

@@ -138,7 +138,7 @@ function Get-LatestLdapBrowserRelease {
     Write-Log "LDAP Browser download page   : $DownloadPageUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the LDAP Browser download page." }
 
         $rx = [regex]'(?<url>https?://[^"''\s]*?/ldapbrowser-(?<ver>\d+(?:\.\d+)+)-x64-eng\.msi)'

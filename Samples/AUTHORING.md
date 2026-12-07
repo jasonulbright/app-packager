@@ -143,7 +143,7 @@ If the vendor's raw version differs from what Windows writes to the ARP registry
 
 ## Scraping patterns
 
-**Vendor download page regex.** Fetch the HTML with `curl.exe -L --fail --silent --show-error`; pass a URL taken from a page through `ConvertTo-SafeCurlUrl`. Use a narrow regex that targets the href attribute and captures the version as digits. Sort candidates by the captured version and take the highest. Resolve the relative href against the page's base URL. See `Resolve-7ZipX64MsiUrl` in `package-7zip.ps1`.
+**Vendor download page regex.** Fetch the HTML with `Invoke-QueryCurl -L --fail --silent --show-error` (it adds a connection limit of 30 seconds and a limit of 120 seconds for the whole read; every read of a page, an API or a header in a query uses it, and a test fails for a direct `curl.exe`, `Invoke-WebRequest` or `Invoke-RestMethod` call without a limit); pass a URL taken from a page through `ConvertTo-SafeCurlUrl`. Use a narrow regex that targets the href attribute and captures the version as digits. Sort candidates by the captured version and take the highest. Resolve the relative href against the page's base URL. See `Resolve-7ZipX64MsiUrl` in `package-7zip.ps1`.
 
 **GitHub releases API.** For apps published on GitHub, hit `https://api.github.com/repos/<owner>/<repo>/releases/latest` and parse the JSON. The `tag_name` field is usually the version; `assets[]` contains the download URLs. See `package-bitwarden.ps1`, `package-keepass.ps1`.
 

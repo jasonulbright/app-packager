@@ -133,7 +133,7 @@ function Get-LatestRdmRelease {
     Write-Log "Version feed                 : $ProductInfoUrl" -Quiet:$Quiet
 
     try {
-        $lines = curl.exe -L --fail --silent --show-error $ProductInfoUrl
+        $lines = Invoke-QueryCurl -L --fail --silent --show-error $ProductInfoUrl
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch Devolutions product info feed: $ProductInfoUrl" }
 
         $map = @{}

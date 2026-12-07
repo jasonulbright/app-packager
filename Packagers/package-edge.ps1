@@ -112,7 +112,7 @@ function Get-LatestEdgeVersion {
     Write-Log "Edge version API             : $EdgeVersionUrl" -Quiet:$Quiet
 
     try {
-        $json = (curl.exe -L --fail --silent --show-error $EdgeVersionUrl) -join ''
+        $json = (Invoke-QueryCurl -L --fail --silent --show-error $EdgeVersionUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch Edge version info: $EdgeVersionUrl" }
 
         $response = ConvertFrom-Json $json

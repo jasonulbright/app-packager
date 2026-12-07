@@ -138,7 +138,7 @@ function Get-LatestOwnCloudRelease {
     Write-Log "ownCloud stable index        : $StableRootUrl" -Quiet:$Quiet
 
     try {
-        $rootHtml = (curl.exe -L --fail --silent --show-error $StableRootUrl) -join "`n"
+        $rootHtml = (Invoke-QueryCurl -L --fail --silent --show-error $StableRootUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch ownCloud stable index: $StableRootUrl" }
 
         $dirRx = [regex]'href\s*=\s*"\./(?<ver>\d+\.\d+\.\d+\.\d+)/"'
@@ -153,7 +153,7 @@ function Get-LatestOwnCloudRelease {
         $ordered = @($dirs) | Sort-Object { [version]$_ } -Descending
         foreach ($d in $ordered) {
             $winUrl = "$StableRootUrl$d/win/"
-            $html = (curl.exe -L --fail --silent --show-error (ConvertTo-SafeCurlUrl $winUrl)) -join "`n"
+            $html = (Invoke-QueryCurl -L --fail --silent --show-error (ConvertTo-SafeCurlUrl $winUrl)) -join "`n"
             if ($LASTEXITCODE -ne 0) { continue }
 
             $fileRx = [regex]'href\s*=\s*"\./(?<file>ownCloud-[0-9.]+\.x64\.msi)"'

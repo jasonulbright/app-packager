@@ -141,7 +141,7 @@ function Get-LatestPidginRelease {
 
     try {
         # No -A: SourceForge refuses browser user agents on scripted requests.
-        $xml = (curl.exe -L --fail --silent --show-error $FileFeedUrl) -join "`n"
+        $xml = (Invoke-QueryCurl -L --fail --silent --show-error $FileFeedUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch SourceForge file feed: $FileFeedUrl" }
 
         $rx = [regex]'pidgin-(?<ver>\d+(\.\d+)+)-offline\.exe'

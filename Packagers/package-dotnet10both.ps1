@@ -118,7 +118,7 @@ function Get-LatestDotNet10Version {
     Write-Log "Releases index URL           : $ReleasesIndexUrl" -Quiet:$Quiet
 
     try {
-        $json = (curl.exe -L --fail --silent --show-error $ReleasesIndexUrl) -join ''
+        $json = (Invoke-QueryCurl -L --fail --silent --show-error $ReleasesIndexUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch .NET release info: $ReleasesIndexUrl" }
 
         $releases = ConvertFrom-Json $json

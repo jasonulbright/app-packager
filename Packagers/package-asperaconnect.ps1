@@ -129,7 +129,7 @@ function Get-LatestAsperaConnectRelease {
     Write-Log "Download page URL            : $DownloadPageUrl" -Quiet:$Quiet
 
     try {
-        $html = (curl.exe -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch Aspera Connect download page: $DownloadPageUrl" }
 
         $rx = [regex]'href\s*=\s*"(?<url>https?://[^"]*?/(?<file>ibm-aspera-connect_(?<ver>\d+(\.\d+)+)[^"/]*_win32_AMD64\.msi))"'

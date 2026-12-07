@@ -114,7 +114,7 @@ function Get-LatestRVersion {
     Write-Log "R versions API               : $VersionApiUrl" -Quiet:$Quiet
 
     try {
-        $json = (curl.exe -L --fail --silent --show-error $VersionApiUrl) -join ''
+        $json = (Invoke-QueryCurl -L --fail --silent --show-error $VersionApiUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch R version info: $VersionApiUrl" }
 
         $release = ConvertFrom-Json $json

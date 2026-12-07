@@ -37,7 +37,7 @@ BeforeAll {
     function Write-Log { param($Message, $Level, [switch]$Quiet) }
     function Get-GitHubApiCurlArgs { @() }
     $script:Feed = ''
-    function curl.exe { $global:LASTEXITCODE = 0; $script:Feed }
+    function Invoke-QueryCurl { $global:LASTEXITCODE = 0; $script:Feed }
 }
 
 Describe 'Git for Windows rebuilds' {

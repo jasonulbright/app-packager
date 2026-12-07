@@ -197,7 +197,7 @@ function Get-SlackRelease {
     Write-Log "Slack version API URL        : $VersionApiUrl" -Quiet:$Quiet
 
     try {
-        $jsonText = (curl.exe -L --fail --silent --show-error $VersionApiUrl) -join ''
+        $jsonText = (Invoke-QueryCurl -L --fail --silent --show-error $VersionApiUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to query Slack release API: $VersionApiUrl" }
 
         $json = ConvertFrom-Json $jsonText

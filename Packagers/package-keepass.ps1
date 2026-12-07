@@ -114,7 +114,7 @@ function Get-LatestKeePassVersion {
     Write-Log "KeePass version check URL    : $VersionCheckUrl" -Quiet:$Quiet
 
     try {
-        $text = (curl.exe -L --fail --silent --show-error $VersionCheckUrl) -join "`n"
+        $text = (Invoke-QueryCurl -L --fail --silent --show-error $VersionCheckUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch KeePass version file." }
 
         # File format: lines like "KeePass:2.60", "Plugin:Version", etc.
