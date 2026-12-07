@@ -327,6 +327,7 @@ function Invoke-PackageRStudio {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $rel = Get-LatestRStudioRelease -Quiet

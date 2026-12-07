@@ -318,6 +318,7 @@ function Invoke-PackageBrave {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestBraveVersion -Quiet

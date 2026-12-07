@@ -290,6 +290,7 @@ function Invoke-PackageWinDirStat {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestWinDirStatVersion -Quiet

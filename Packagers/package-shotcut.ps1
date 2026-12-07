@@ -334,6 +334,7 @@ function Invoke-PackageShotcut {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestShotcutRelease -Quiet

@@ -400,6 +400,7 @@ function Invoke-PackageWinPeAddon {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $bootstrapper = Get-StagedBootstrapper -Quiet

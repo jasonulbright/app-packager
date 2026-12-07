@@ -309,6 +309,7 @@ function Invoke-PackageBoxDrive {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $download = Get-BoxDriveMsiProperties -Quiet

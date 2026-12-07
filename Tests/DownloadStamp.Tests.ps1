@@ -57,6 +57,13 @@ BeforeAll {
             '/loop' { $res.StatusCode = 302; $res.AddHeader('Location', '/loop') }
             # The server names the Accept-Encoding of the request in the entity tag, so that the test sees what was sent.
             '/echo' { $res.AddHeader('ETag', '"' + [string]$req.Headers['Accept-Encoding'] + '"'); $res.ContentLength64 = 7 }
+            # The server gives the User-Agent of the request back, in the entity tag of a HEAD and in the body of a GET.
+            '/ua' {
+                $ua = [string]$req.UserAgent
+                $res.AddHeader('ETag', '"' + $ua + '"')
+                $bytes = [Text.Encoding]::ASCII.GetBytes($ua); $res.ContentLength64 = $bytes.Length
+                if ($req.HttpMethod -ne 'HEAD') { $res.OutputStream.Write($bytes, 0, $bytes.Length) }
+            }
             # A server that compresses when the client offers it: the answer then has no content-length.
             '/gzipprefer' {
                 if ([string]$req.Headers['Accept-Encoding'] -match 'gzip') { $res.AddHeader('Content-Encoding', 'gzip'); $res.AddHeader('ETag', '"z"') }
@@ -151,8 +158,96 @@ Describe 'Get-RemoteFileStamp, answer with no compression' {
         Get-RemoteFileStamp -Url "$($script:Fast.Base)/echo" | Should -Be 'content-length=7|etag="identity"'
     }
 
+    It 'sends a User-Agent, the one that Invoke-WebRequest sent before' {
+        $expected = InModuleScope AppPackagerCommon { Get-AppPackagerUserAgent }
+        $expected | Should -Match '^Mozilla/5\.0 \(Windows NT [\d.]+; .+\) WindowsPowerShell/\d'
+        Get-RemoteFileStamp -Url "$($script:Fast.Base)/ua" | Should -Be ('content-length={0}|etag="{1}"' -f $expected.Length, $expected)
+    }
+
     It 'gives the stamp of a server that compresses when the client offers it' {
         Get-RemoteFileStamp -Url "$($script:Fast.Base)/gzipprefer" | Should -Be 'content-length=4096|etag="plain"'
+    }
+}
+
+Describe 'The bounded download, request and failure text' {
+    It 'sends the same User-Agent' {
+        $out = Join-Path $TestDrive 'ua.bin'
+        $expected = InModuleScope AppPackagerCommon -Parameters @{ Url = "$($script:Fast.Base)/ua"; Out = $out } {
+            param($Url, $Out)
+            Invoke-BoundedWebDownload -Url $Url -OutFile $Out -TimeoutSec 20
+            Get-AppPackagerUserAgent
+        }
+        (Get-Content -LiteralPath $out -Raw) | Should -BeExactly $expected
+    }
+
+    It 'names the cause of a refused connection, not "One or more errors occurred"' {
+        $probe = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0)
+        $probe.Start(); $port = ([System.Net.IPEndPoint]$probe.LocalEndpoint).Port; $probe.Stop()
+        $thrown = InModuleScope AppPackagerCommon -Parameters @{ Url = "http://127.0.0.1:$port/x"; Out = (Join-Path $TestDrive 'refused.bin') } {
+            param($Url, $Out)
+            try { Invoke-BoundedWebDownload -Url $Url -OutFile $Out -TimeoutSec 20; '' } catch { $_.Exception.Message }
+        }
+        $thrown | Should -BeExactly 'The server refused the connection.'
+    }
+
+    It 'names the cause of a host name that does not resolve' {
+        $thrown = InModuleScope AppPackagerCommon -Parameters @{ Out = (Join-Path $TestDrive 'dns.bin') } {
+            param($Out)
+            try { Invoke-BoundedWebDownload -Url 'http://no-such-host.invalid/x' -OutFile $Out -TimeoutSec 30; '' } catch { $_.Exception.Message }
+        }
+        $thrown | Should -BeExactly 'The host name does not resolve.'
+    }
+
+    It 'names the status of an answer that is an error' {
+        $thrown = InModuleScope AppPackagerCommon -Parameters @{ Url = "$($script:Fast.Base)/missing"; Out = (Join-Path $TestDrive 'nf.bin') } {
+            param($Url, $Out)
+            try { Invoke-BoundedWebDownload -Url $Url -OutFile $Out -TimeoutSec 20; '' } catch { $_.Exception.Message }
+        }
+        $thrown | Should -Match '404'
+        $thrown | Should -Not -Match 'One or more errors'
+    }
+
+    It 'reads every level of an aggregate and keeps no address in the text' {
+        InModuleScope AppPackagerCommon {
+            $inner = New-Object System.InvalidOperationException('failed at https://example.com/a?token=abc123 now')
+            $outer = New-Object System.AggregateException('One or more errors occurred.', $inner)
+            $text = Get-DownloadFailureText -Exception $outer
+            $text | Should -Not -Match 'One or more errors'
+            $text | Should -Not -Match 'token|example\.com'
+            $text | Should -Match '<address>'
+        }
+    }
+}
+
+Describe 'The version query mode' {
+    It 'is set by Enter-VersionQueryMode in the process of the packager' {
+        $saved = $env:APP_PACKAGER_VERSION_QUERY
+        try {
+            Remove-Item Env:\APP_PACKAGER_VERSION_QUERY -ErrorAction SilentlyContinue
+            Enter-VersionQueryMode
+            $env:APP_PACKAGER_VERSION_QUERY | Should -Be '1'
+        }
+        finally { if ($null -eq $saved) { Remove-Item Env:\APP_PACKAGER_VERSION_QUERY -ErrorAction SilentlyContinue } else { $env:APP_PACKAGER_VERSION_QUERY = $saved } }
+    }
+
+    It 'starts every -GetLatestVersionOnly branch of every packager and template with that call' {
+        $files = @(Get-ChildItem -LiteralPath (Join-Path $script:Root 'Packagers') -Filter 'package-*.ps1') + @(Get-ChildItem -LiteralPath (Join-Path $script:Root 'Samples') -Filter 'package-template-*.ps1')
+        $files.Count | Should -BeGreaterThan 100
+        $bad = @()
+        foreach ($file in $files) {
+            $tokens = $null; $errors = $null
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile($file.FullName, [ref]$tokens, [ref]$errors)
+            $branches = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Clauses[0].Item1.Extent.Text -eq '$GetLatestVersionOnly' }, $true))
+            if ($branches.Count -ne 1) { $bad += "$($file.Name): $($branches.Count) branches"; continue }
+            $first = $branches[0].Clauses[0].Item2.Statements[0]
+            $name = if ($first -is [System.Management.Automation.Language.PipelineAst]) { $first.PipelineElements[0].GetCommandName() } else { '' }
+            if ($name -ne 'Enter-VersionQueryMode') { $bad += $file.Name }
+        }
+        $bad | Should -BeNullOrEmpty -Because ($bad -join ', ')
+    }
+
+    It 'is exported by the module manifest' {
+        (Get-Command Enter-VersionQueryMode -Module AppPackagerCommon) | Should -Not -BeNullOrEmpty
     }
 }
 

@@ -422,6 +422,7 @@ function Invoke-PackageMariaDB {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestMariaDBRelease -Quiet

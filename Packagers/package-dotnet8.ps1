@@ -395,6 +395,7 @@ function Invoke-PackageDotNet8 {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestDotNet8Version -Quiet

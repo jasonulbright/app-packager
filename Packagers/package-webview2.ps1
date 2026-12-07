@@ -297,6 +297,7 @@ function Invoke-PackageWebView2 {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestWebView2Version -Quiet

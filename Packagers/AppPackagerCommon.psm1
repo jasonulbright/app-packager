@@ -959,6 +959,58 @@ function Invoke-CurlDownload {
     return $LASTEXITCODE
 }
 
+function Get-AppPackagerUserAgent {
+    # The User-Agent text of the HttpClient requests of this module: the form that Invoke-WebRequest sends, so that a vendor
+    # or a CDN that refuses a request without one answers the same as before.
+    return ('Mozilla/5.0 (Windows NT {0}; {1}) WindowsPowerShell/{2}' -f [System.Environment]::OSVersion.Version.ToString(2), [System.Globalization.CultureInfo]::CurrentCulture.Name, $PSVersionTable.PSVersion)
+}
+
+function Get-DownloadFailureText {
+    # The cause of a failed HttpClient call in a fixed vocabulary. Windows PowerShell 5.1 shows only "One or more errors
+    # occurred." for a Task failure, so every inner exception is read. No address and no query text is part of the answer.
+    param([Parameter(Mandatory)][System.Exception]$Exception)
+    $chain = New-Object System.Collections.Generic.List[object]
+    $e = $Exception
+    while ($e -and $chain.Count -lt 20) { $chain.Add($e); $e = $e.InnerException }
+    foreach ($e in $chain) {
+        if ($e -is [System.Net.Sockets.SocketException]) {
+            switch ($e.SocketErrorCode) {
+                'ConnectionRefused' { return 'The server refused the connection.' }
+                { $_ -in 'HostNotFound', 'NoData', 'TryAgain' } { return 'The host name does not resolve.' }
+                'TimedOut' { return 'The connection timed out.' }
+                { $_ -in 'NetworkUnreachable', 'HostUnreachable' } { return 'The network or the host cannot be reached.' }
+            }
+        }
+    }
+    foreach ($e in $chain) {
+        if ($e -is [System.Net.WebException]) {
+            switch ($e.Status) {
+                'NameResolutionFailure' { return 'The host name does not resolve.' }
+                'ConnectFailure' { return 'The connection did not open.' }
+                { $_ -in 'SecureChannelFailure', 'TrustFailure' } { return 'The TLS handshake failed.' }
+                'Timeout' { return 'The connection timed out.' }
+            }
+        }
+        if ($e -is [System.Security.Authentication.AuthenticationException]) { return 'The TLS handshake failed.' }
+    }
+    $text = [string]$chain[$chain.Count - 1].Message
+    $text = [regex]::Replace($text, '(?i)\b[a-z][a-z0-9+.-]*://\S+', '<address>')
+    if ([string]::IsNullOrWhiteSpace($text)) { $text = 'The download failed.' }
+    return $text.Trim()
+}
+
+function Enter-VersionQueryMode {
+    <#
+    .SYNOPSIS
+        Marks this process as a latest version check, so that the downloads of the query wait at most 30 seconds for a connection.
+    .DESCRIPTION
+        Every packager calls this first in its -GetLatestVersionOnly branch, so the limit also holds when a person or a script
+        starts the packager with that switch (the app and Invoke-AppPackagerBuild.ps1 set the same variable for the child).
+        Invoke-DownloadWithRetry reads the variable. A stage does not call this function.
+    #>
+    $env:APP_PACKAGER_VERSION_QUERY = '1'
+}
+
 function Invoke-BoundedWebDownload {
     <#
     .SYNOPSIS
@@ -980,31 +1032,35 @@ function Invoke-BoundedWebDownload {
     $handler = New-Object System.Net.Http.HttpClientHandler
     $client = $null; $response = $null; $stream = $null; $file = $null
     try {
-        $handler.AllowAutoRedirect = $true
-        $handler.MaxAutomaticRedirections = 20
-        [System.Net.WebRequest]::DefaultWebProxy.Credentials = [System.Net.CredentialCache]::DefaultNetworkCredentials
-        $handler.Proxy = [System.Net.WebRequest]::DefaultWebProxy
-        $client = New-Object System.Net.Http.HttpClient($handler)
-        $client.Timeout = [System.Threading.Timeout]::InfiniteTimeSpan
+        try {
+            $handler.AllowAutoRedirect = $true
+            $handler.MaxAutomaticRedirections = 20
+            [System.Net.WebRequest]::DefaultWebProxy.Credentials = [System.Net.CredentialCache]::DefaultNetworkCredentials
+            $handler.Proxy = [System.Net.WebRequest]::DefaultWebProxy
+            $client = New-Object System.Net.Http.HttpClient($handler)
+            $client.Timeout = [System.Threading.Timeout]::InfiniteTimeSpan
+            $client.DefaultRequestHeaders.UserAgent.ParseAdd((Get-AppPackagerUserAgent))
 
-        $task = $client.GetAsync($Url, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead)
-        if (-not $task.Wait([int][math]::Max(1, ($TimeoutSec - $timer.Elapsed.TotalSeconds) * 1000))) {
-            $client.CancelPendingRequests()
-            throw ('The server sent no answer in {0} seconds.' -f $TimeoutSec)
+            $task = $client.GetAsync($Url, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead)
+            if (-not $task.Wait([int][math]::Max(1, ($TimeoutSec - $timer.Elapsed.TotalSeconds) * 1000))) {
+                $client.CancelPendingRequests()
+                throw ('The server sent no answer in {0} seconds.' -f $TimeoutSec)
+            }
+            $response = $task.Result
+            [void]$response.EnsureSuccessStatusCode()
+            $streamTask = $response.Content.ReadAsStreamAsync()
+            if (-not $streamTask.Wait([int][math]::Max(1, ($TimeoutSec - $timer.Elapsed.TotalSeconds) * 1000))) { throw ('The transfer passed {0} seconds.' -f $TimeoutSec) }
+            $stream = $streamTask.Result
+            $file = [System.IO.File]::Create($OutFile)
+            $buffer = New-Object byte[] 81920
+            while ($true) {
+                $read = $stream.ReadAsync($buffer, 0, $buffer.Length)
+                if (-not $read.Wait([int][math]::Max(1, ($TimeoutSec - $timer.Elapsed.TotalSeconds) * 1000))) { throw ('The transfer passed {0} seconds.' -f $TimeoutSec) }
+                if ($read.Result -le 0) { break }
+                $file.Write($buffer, 0, $read.Result)
+            }
         }
-        $response = $task.Result
-        [void]$response.EnsureSuccessStatusCode()
-        $streamTask = $response.Content.ReadAsStreamAsync()
-        if (-not $streamTask.Wait([int][math]::Max(1, ($TimeoutSec - $timer.Elapsed.TotalSeconds) * 1000))) { throw ('The transfer passed {0} seconds.' -f $TimeoutSec) }
-        $stream = $streamTask.Result
-        $file = [System.IO.File]::Create($OutFile)
-        $buffer = New-Object byte[] 81920
-        while ($true) {
-            $read = $stream.ReadAsync($buffer, 0, $buffer.Length)
-            if (-not $read.Wait([int][math]::Max(1, ($TimeoutSec - $timer.Elapsed.TotalSeconds) * 1000))) { throw ('The transfer passed {0} seconds.' -f $TimeoutSec) }
-            if ($read.Result -le 0) { break }
-            $file.Write($buffer, 0, $read.Result)
-        }
+        catch { throw (Get-DownloadFailureText -Exception $_.Exception) }
     }
     finally {
         if ($file) { $file.Dispose() }
@@ -1213,6 +1269,7 @@ function Get-RemoteFileStamp {
         $client.Timeout = [TimeSpan]::FromSeconds($TimeoutSec)
         $request = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Head, $Url)
         [void]$request.Headers.TryAddWithoutValidation('Accept-Encoding', 'identity')
+        $request.Headers.UserAgent.ParseAdd((Get-AppPackagerUserAgent))
         $response = $client.SendAsync($request, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
         [void]$response.EnsureSuccessStatusCode()
 

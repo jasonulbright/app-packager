@@ -327,6 +327,7 @@ function Invoke-PackageGsudo {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestGsudoRelease -Quiet

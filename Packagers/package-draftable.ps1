@@ -355,6 +355,7 @@ function Invoke-PackageDraftable {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $version = Get-LatestDraftableVersion -Quiet

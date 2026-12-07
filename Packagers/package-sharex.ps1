@@ -281,6 +281,7 @@ function Invoke-PackageShareX {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestShareXRelease -Quiet

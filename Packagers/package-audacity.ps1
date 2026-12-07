@@ -288,6 +288,7 @@ function Invoke-PackageAudacity {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestAudacityRelease -Quiet

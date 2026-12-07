@@ -392,6 +392,7 @@ function Invoke-PackageSqlExpress {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $media = Get-SqlExpressMedia -Quiet

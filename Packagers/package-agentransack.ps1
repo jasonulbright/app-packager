@@ -399,6 +399,7 @@ function Invoke-PackageAgentRansack {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestAgentRansackVersion -Quiet

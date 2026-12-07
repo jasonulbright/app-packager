@@ -334,6 +334,7 @@ function Invoke-PackagePdfCreator {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestPdfCreatorRelease -Quiet

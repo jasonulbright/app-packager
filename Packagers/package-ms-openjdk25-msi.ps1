@@ -411,6 +411,7 @@ function Invoke-PackageMsOpenJdk25Msi {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $rel = Get-LatestMsOpenJdkRelease -Quiet

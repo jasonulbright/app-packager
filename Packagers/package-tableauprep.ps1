@@ -429,6 +429,7 @@ function Invoke-PackageTableau {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = if ($SourceFolder) { Get-TableauLocalInstaller -Quiet } else { Get-LatestTableauRelease -Quiet }

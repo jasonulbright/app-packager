@@ -378,6 +378,7 @@ function Invoke-PackageTeamSpeak3Client {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestTeamSpeak3ClientRelease -Quiet

@@ -301,6 +301,7 @@ function Invoke-PackageDataGrip {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestDataGripVersion -Quiet

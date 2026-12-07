@@ -525,6 +525,7 @@ function Invoke-PackageAppInstaller {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $release = Get-WinGetRelease -Quiet

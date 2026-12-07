@@ -496,6 +496,7 @@ function Invoke-PackagePowerShellMsix {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $release = Get-PowerShellMsixRelease -Quiet

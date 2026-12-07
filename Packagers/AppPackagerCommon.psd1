@@ -12,6 +12,7 @@
         # Download
         'Invoke-DownloadWithRetry'
         'Get-RemoteFileStamp'
+        'Enter-VersionQueryMode'
         'Invoke-DownloadFromAddresses'
         'ConvertTo-SafeCurlUrl'
         'Invoke-CachedDownload'

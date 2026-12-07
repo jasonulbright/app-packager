@@ -321,6 +321,7 @@ function Invoke-PackageAnaconda {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestAnacondaVersion -Quiet

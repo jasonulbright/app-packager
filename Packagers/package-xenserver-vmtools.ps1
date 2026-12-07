@@ -327,6 +327,7 @@ function Invoke-PackageXenServerVMTools {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $release = Resolve-XenServerVMToolsRelease -Quiet

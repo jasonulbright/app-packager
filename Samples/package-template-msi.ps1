@@ -289,6 +289,7 @@ function Invoke-PackageApp {
 # Must be fast: no staging, no wrappers, no manifest.
 
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         Initialize-Folder -Path $BaseDownloadRoot

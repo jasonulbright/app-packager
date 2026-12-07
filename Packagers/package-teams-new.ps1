@@ -292,6 +292,7 @@ function Invoke-PackageTeamsNew {
 }
 
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestTeamsWindowsVersion -Quiet

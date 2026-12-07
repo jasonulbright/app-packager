@@ -344,6 +344,7 @@ function Invoke-PackageWinSCP {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestWinSCPVersion -Quiet

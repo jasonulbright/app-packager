@@ -331,6 +331,7 @@ function Invoke-PackageCalibrite {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $r = Resolve-CalibriteRelease -Quiet

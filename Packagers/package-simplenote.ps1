@@ -321,6 +321,7 @@ function Invoke-PackageSimplenote {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestSimplenoteRelease -Quiet

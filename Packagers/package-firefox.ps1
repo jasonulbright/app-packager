@@ -411,6 +411,7 @@ function Invoke-PackageFirefox {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestFirefoxVersion -Quiet

@@ -417,6 +417,7 @@ function Invoke-PackageDevolutionsPowerShell {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $release = Get-DevolutionsPowerShellRelease -Quiet

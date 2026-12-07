@@ -334,6 +334,7 @@ function Invoke-PackageKeePass {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestKeePassVersion -Quiet

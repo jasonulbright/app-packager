@@ -343,6 +343,7 @@ function Invoke-PackageTreeSizeFree {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestTreeSizeFreeVersion -Quiet

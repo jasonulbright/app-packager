@@ -423,6 +423,7 @@ function Invoke-PackageMsOpenJdk21ExeUser {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $rel = Get-LatestMsOpenJdkRelease -Quiet

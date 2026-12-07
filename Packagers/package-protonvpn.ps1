@@ -344,6 +344,7 @@ function Invoke-PackageProtonVpn {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestProtonVpnRelease -Quiet

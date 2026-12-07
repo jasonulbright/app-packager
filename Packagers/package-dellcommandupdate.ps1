@@ -378,6 +378,7 @@ function Invoke-PackageDellCommandUpdate {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestDellCommandUpdateRelease -Quiet

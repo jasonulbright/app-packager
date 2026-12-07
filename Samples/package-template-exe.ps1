@@ -281,6 +281,7 @@ function Invoke-PackageApp {
 # ---------------------------------------------------------------------------
 
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $release = Resolve-LatestRelease -Quiet

@@ -256,6 +256,7 @@ function Invoke-PackagePostman {
 }
 
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $release = Get-LatestPostmanRelease -Quiet

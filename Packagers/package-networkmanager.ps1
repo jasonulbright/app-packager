@@ -329,6 +329,7 @@ function Invoke-PackageNetworkManager {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestNetworkManagerRelease -Quiet

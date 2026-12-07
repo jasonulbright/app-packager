@@ -360,6 +360,7 @@ function Invoke-PackageSsms {
 }
 
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $release = Get-LatestSsmsRelease -Quiet

@@ -349,6 +349,7 @@ function Invoke-PackageYubiKeyManagerCli {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestYubiKeyManagerCliRelease -Quiet

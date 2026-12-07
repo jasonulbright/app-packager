@@ -322,6 +322,7 @@ function Invoke-PackageRainmeter {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestRainmeterRelease -Quiet

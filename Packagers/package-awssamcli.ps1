@@ -340,6 +340,7 @@ function Invoke-PackageSamCli {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $releaseInfo = Get-LatestSamCliRelease -Quiet

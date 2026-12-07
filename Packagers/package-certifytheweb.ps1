@@ -339,6 +339,7 @@ function Invoke-PackageCertify {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $r = Resolve-CertifyRelease -Quiet

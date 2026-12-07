@@ -394,6 +394,7 @@ function Invoke-PackageJabraDirect {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $version = Get-LatestJabraDirectVersion -Quiet

@@ -354,6 +354,7 @@ function Invoke-PackageTabularEditor2 {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestTabularEditor2Release -Quiet

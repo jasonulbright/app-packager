@@ -344,6 +344,7 @@ function Invoke-PackageLibreOffice {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestLibreOfficeVersion -Quiet

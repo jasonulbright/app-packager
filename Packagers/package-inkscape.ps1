@@ -300,6 +300,7 @@ function Invoke-PackageInkscape {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestInkscapeVersion -Quiet

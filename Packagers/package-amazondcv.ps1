@@ -301,6 +301,7 @@ function Invoke-PackageAmazonDcv {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $localMsi = Get-AmazonDcvMsi -Quiet

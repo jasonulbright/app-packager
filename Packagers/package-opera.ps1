@@ -304,6 +304,7 @@ function Invoke-PackageOpera {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestOperaVersion -Quiet

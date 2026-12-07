@@ -444,6 +444,7 @@ function Invoke-PackageBeyondCompare5 {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestBeyondCompare5Release -Quiet

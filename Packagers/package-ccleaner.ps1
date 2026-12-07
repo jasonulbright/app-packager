@@ -353,6 +353,7 @@ function Invoke-PackageCCleaner {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestCCleanerVersion -Quiet

@@ -517,6 +517,7 @@ function Invoke-PackageCitrixWorkspaceCR {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         Write-Output (Get-CitrixWorkspaceCurrentVersion -Quiet)

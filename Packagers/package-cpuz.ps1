@@ -379,6 +379,7 @@ function Invoke-PackageCpuZ {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestCpuZVersion -Quiet

@@ -350,6 +350,7 @@ function Invoke-PackageGit {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestGitRelease -Quiet

@@ -307,6 +307,7 @@ function Invoke-PackageNodeJS {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestNodeLtsVersion -Quiet

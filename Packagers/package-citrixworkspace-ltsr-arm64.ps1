@@ -594,6 +594,7 @@ function Invoke-PackageCitrixWorkspaceLTSR {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         Write-Output (Get-CitrixWorkspaceLtsrRelease -Quiet).Version

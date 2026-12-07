@@ -321,6 +321,7 @@ function Invoke-PackagePuTTY {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Resolve-PuTTYLatestVersion -Quiet

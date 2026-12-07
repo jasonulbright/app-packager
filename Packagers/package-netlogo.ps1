@@ -328,6 +328,7 @@ function Invoke-PackageNetLogo {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestNetLogoRelease -Quiet

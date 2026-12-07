@@ -350,6 +350,7 @@ function Invoke-PackagePandoc {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestPandocRelease -Quiet

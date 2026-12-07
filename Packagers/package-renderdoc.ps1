@@ -331,6 +331,7 @@ function Invoke-PackageRenderDoc {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestRenderDocRelease -Quiet

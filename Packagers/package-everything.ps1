@@ -306,6 +306,7 @@ function Invoke-PackageEverything {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestEverythingVersion -Quiet

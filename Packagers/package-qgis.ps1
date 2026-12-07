@@ -335,6 +335,7 @@ function Invoke-PackageQgis {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestQgisRelease -Quiet

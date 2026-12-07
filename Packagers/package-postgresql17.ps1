@@ -306,6 +306,7 @@ function Invoke-PackagePostgreSQL {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestPostgreSQLVersion -Quiet

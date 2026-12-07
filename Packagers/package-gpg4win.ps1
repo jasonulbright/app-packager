@@ -338,6 +338,7 @@ function Invoke-PackageGpg4win {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestGpg4winRelease -Quiet

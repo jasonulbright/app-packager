@@ -358,6 +358,7 @@ function Invoke-PackageOpenWebStart {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestOpenWebStartRelease -Quiet

@@ -383,6 +383,7 @@ function Invoke-PackageAndroidStudio {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $release = Resolve-AndroidStudioRelease -Quiet

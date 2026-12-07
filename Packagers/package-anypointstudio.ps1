@@ -465,6 +465,7 @@ function Invoke-PackageAnypointStudio {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestAnypointStudioRelease -Quiet

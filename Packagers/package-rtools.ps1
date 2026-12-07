@@ -332,6 +332,7 @@ function Invoke-PackageRtools {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $rel = Get-LatestRtoolsRelease -Quiet

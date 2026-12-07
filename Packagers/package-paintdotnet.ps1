@@ -345,6 +345,7 @@ function Invoke-PackagePaintDotNet {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestPaintDotNetVersion -Quiet

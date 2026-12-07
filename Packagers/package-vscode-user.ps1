@@ -221,6 +221,7 @@ function Invoke-PackageVSCodeUser {
 }
 
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestVSCodeVersion -Quiet

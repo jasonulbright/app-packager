@@ -303,6 +303,7 @@ function Invoke-PackageClockify {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $localMsi = Get-ClockifyMsi -Quiet

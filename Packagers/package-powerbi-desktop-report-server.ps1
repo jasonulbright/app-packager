@@ -334,6 +334,7 @@ function Invoke-PackagePowerBIReportServerDesktop {
 }
 
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $latest = Get-PowerBIReportServerDesktopVersion -Quiet

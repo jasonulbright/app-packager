@@ -321,6 +321,7 @@ function Invoke-PackageSlido {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $rel = Get-LatestSlidoRelease -Quiet

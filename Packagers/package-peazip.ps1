@@ -332,6 +332,7 @@ function Invoke-PackagePeaZip {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestPeaZipRelease -Quiet

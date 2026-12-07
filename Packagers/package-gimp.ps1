@@ -307,6 +307,7 @@ function Invoke-PackageGIMP {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestGIMPVersion -Quiet

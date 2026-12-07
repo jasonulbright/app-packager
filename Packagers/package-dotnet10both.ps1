@@ -395,6 +395,7 @@ function Invoke-PackageDotNet10 {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestDotNet10Version -Quiet

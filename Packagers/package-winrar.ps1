@@ -317,6 +317,7 @@ function Invoke-PackageWinRAR {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestWinRARVersion -Quiet

@@ -338,6 +338,7 @@ function Invoke-PackageRedshiftOdbc {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $release = Resolve-RedshiftOdbcRelease -Quiet

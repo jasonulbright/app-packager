@@ -417,6 +417,7 @@ function Invoke-PackageUltraVnc {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestUltraVncRelease -Quiet

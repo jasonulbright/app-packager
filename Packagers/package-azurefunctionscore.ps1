@@ -358,6 +358,7 @@ function Invoke-PackageFuncCli {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $releaseInfo = Get-LatestFuncCliRelease -Quiet

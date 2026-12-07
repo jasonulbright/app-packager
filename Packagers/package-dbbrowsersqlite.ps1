@@ -320,6 +320,7 @@ function Invoke-PackageSqliteBrowser {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestSqliteBrowserRelease -Quiet

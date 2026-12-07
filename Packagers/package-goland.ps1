@@ -321,6 +321,7 @@ function Invoke-PackageGoLand {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestGoLandRelease -Quiet

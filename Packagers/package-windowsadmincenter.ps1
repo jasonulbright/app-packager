@@ -363,6 +363,7 @@ function Invoke-PackageWindowsAdminCenter {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $installer = Get-StagedInstaller -Quiet

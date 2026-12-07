@@ -334,6 +334,7 @@ function Invoke-PackageKDiff3 {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestKDiff3Release -Quiet

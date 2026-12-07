@@ -444,6 +444,7 @@ function Invoke-PackageSlack {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $release = Get-SlackRelease -Quiet

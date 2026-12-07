@@ -522,6 +522,7 @@ function Invoke-PackageAxCrypt {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         Write-Output (Get-AxCryptPackage -Quiet -Query).Version

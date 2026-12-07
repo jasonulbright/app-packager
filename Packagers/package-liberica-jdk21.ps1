@@ -360,6 +360,7 @@ function Invoke-PackageLibericaJDK21 {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $rel = Get-LatestLibericaRelease -Quiet

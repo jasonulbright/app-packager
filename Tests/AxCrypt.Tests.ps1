@@ -307,7 +307,9 @@ Describe 'The wait of a version query that downloads a file' {
 
     It 'sets the tag by the size of the download: up to 50 MiB 120, up to 150 MiB 300, up to 300 MiB 600, above 300 MiB 900' {
         # Sizes in MiB of the bytes that the version query downloads (HEAD request, range request or a real query run on the
-        # lab, 2026-12-06). The Dell query downloads a 3 MiB catalog, the six M365 queries a 12 KB cab, and the PDF Studio Viewer query reads the first 4 MiB of the
+        # lab, 2026-12-06). TeamViewer Host downloads the 41 MiB installer when the installer type is EXE and nothing when it is
+        # MSI (the MSI is read from the installer source folder); the tag follows the EXE type. Real query runs on the lab, 2026-12-06:
+        # TeamViewer Host (EXE) 41.9 MiB in 1.3 s; PDF Studio Viewer 4194304 bytes by one range request (0.2 s), query 0.6 s. The Dell query downloads a 3 MiB catalog, the six M365 queries a 12 KB cab, and the PDF Studio Viewer query reads the first 4 MiB of the
         # installer by a range request. A packager that gets the tag is added here with its size, so that the value follows
         # the rule and not a guess.
         $size = @{
@@ -535,6 +537,21 @@ Describe 'The download of the AxCrypt MSIX for a version query' {
         function Get-RemoteFileStamp { param($Url, $TimeoutSec) $script:StampTimeout = $TimeoutSec; 'content-length=9|etag="abc"' }
         Get-AxCryptPackage -Quiet -Query | Out-Null
         $script:StampTimeout | Should -Be $QueryHeadLimitSec
+    }
+
+    It 'keeps an old part file that a run still holds open, and removes it when it is closed' {
+        $held = Join-Path $script:BaseDownloadRoot 'axcrypt.msix.held.part'
+        Write-TestFile $held 'x'
+        (Get-Item -LiteralPath $held).LastWriteTime = (Get-Date).AddHours(-3)
+        $stream = [System.IO.File]::Open($held, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::Read)
+        try {
+            Remove-AxCryptStaleParts -Path $script:Msix
+            Test-Path -LiteralPath $held | Should -BeTrue
+        }
+        finally { $stream.Dispose() }
+        (Get-Item -LiteralPath $held).LastWriteTime = (Get-Date).AddHours(-3)
+        Remove-AxCryptStaleParts -Path $script:Msix
+        Test-Path -LiteralPath $held | Should -BeFalse
     }
 
     It 'removes part files that nothing wrote to for a long time, and keeps a young one' {

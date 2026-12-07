@@ -239,6 +239,7 @@ function Invoke-PackagePowerBIDesktop {
 }
 
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-PowerBIDownloadInfo -Quiet

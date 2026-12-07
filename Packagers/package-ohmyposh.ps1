@@ -393,6 +393,7 @@ function Invoke-PackageOhMyPosh {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestOhMyPoshRelease -Quiet

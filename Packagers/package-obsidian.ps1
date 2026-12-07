@@ -318,6 +318,7 @@ function Invoke-PackageObsidian {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestObsidianRelease -Quiet

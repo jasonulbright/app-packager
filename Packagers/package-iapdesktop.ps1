@@ -345,6 +345,7 @@ function Invoke-PackageIapDesktop {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $info = Get-LatestIapDesktopRelease -Quiet

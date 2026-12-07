@@ -290,6 +290,7 @@ function Invoke-PackagePgAdmin {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestPgAdminVersion -Quiet

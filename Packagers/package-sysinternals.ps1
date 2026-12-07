@@ -298,6 +298,7 @@ function Invoke-PackageSysinternals {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $v = Get-LatestSysinternalsVersion -Quiet

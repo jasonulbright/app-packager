@@ -297,6 +297,7 @@ function Invoke-PackageAnyDesk {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $download = Get-AnyDeskDownload -Quiet

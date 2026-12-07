@@ -349,6 +349,7 @@ function Invoke-PackageWorkSpaces {
 
 # --- Latest-only mode ---
 if ($GetLatestVersionOnly) {
+    Enter-VersionQueryMode
     try {
         $ProgressPreference = 'SilentlyContinue'
         $localMsi = Get-WorkSpacesMsi -Quiet
