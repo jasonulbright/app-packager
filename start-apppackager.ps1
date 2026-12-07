@@ -2594,6 +2594,8 @@ function Invoke-PackagerGetLatestVersion {
     $psi.CreateNoWindow  = $true
     # The installer type of the application decides where a packager that offers both types reads its version (TeamViewer Host).
     if ($InstallerType -in @('EXE', 'MSI')) { $psi.EnvironmentVariables['APP_PACKAGER_INSTALLER_TYPE'] = $InstallerType }
+    # A download of a latest version check waits at most 30 seconds for a connection (Invoke-DownloadWithRetry). A stage has no such limit.
+    $psi.EnvironmentVariables['APP_PACKAGER_VERSION_QUERY'] = '1'
 
     $p = New-Object System.Diagnostics.Process
     try {

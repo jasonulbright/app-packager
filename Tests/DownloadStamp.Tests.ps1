@@ -55,6 +55,13 @@ BeforeAll {
             '/noetag' { $res.AddHeader('Last-Modified', 'Sat, 05 Dec 2026 10:00:00 GMT'); $res.ContentLength64 = 12 }
             '/redirect' { $res.StatusCode = 302; $res.AddHeader('Location', '/full') }
             '/loop' { $res.StatusCode = 302; $res.AddHeader('Location', '/loop') }
+            # The server names the Accept-Encoding of the request in the entity tag, so that the test sees what was sent.
+            '/echo' { $res.AddHeader('ETag', '"' + [string]$req.Headers['Accept-Encoding'] + '"'); $res.ContentLength64 = 7 }
+            # A server that compresses when the client offers it: the answer then has no content-length.
+            '/gzipprefer' {
+                if ([string]$req.Headers['Accept-Encoding'] -match 'gzip') { $res.AddHeader('Content-Encoding', 'gzip'); $res.AddHeader('ETag', '"z"') }
+                else { $res.AddHeader('ETag', '"plain"'); $res.ContentLength64 = 4096 }
+            }
             '/file' { $bytes = [Text.Encoding]::ASCII.GetBytes('0123456789'); $res.ContentLength64 = $bytes.Length; if ($req.HttpMethod -ne 'HEAD') { $res.OutputStream.Write($bytes, 0, $bytes.Length) } }
             default { $res.StatusCode = 404 }
         }
@@ -69,12 +76,22 @@ BeforeAll {
     }
     # A server that takes the request and never answers.
     $script:Stall = Start-TestServer -Handler { param($ctx) Start-Sleep -Seconds 40 }
+    # A second pair for the tests of the fallback: the first pair is busy until its answer ends.
+    $script:Trickle2 = Start-TestServer -Handler {
+        param($ctx)
+        $res = $ctx.Response; $res.ContentLength64 = 40
+        for ($i = 0; $i -lt 40; $i++) { $res.OutputStream.WriteByte(65); $res.OutputStream.Flush(); Start-Sleep -Seconds 1 }
+        $res.Close()
+    }
+    $script:Stall2 = Start-TestServer -Handler { param($ctx) Start-Sleep -Seconds 40 }
 }
 
 AfterAll {
     if ($script:Fast) { Stop-TestServer -Server $script:Fast }
     if ($script:Stall) { Stop-TestServer -Server $script:Stall }
     if ($script:Trickle) { Stop-TestServer -Server $script:Trickle }
+    if ($script:Trickle2) { Stop-TestServer -Server $script:Trickle2 }
+    if ($script:Stall2) { Stop-TestServer -Server $script:Stall2 }
 }
 
 Describe 'Get-RemoteFileStamp' {
@@ -125,32 +142,17 @@ Describe 'Get-RemoteFileStamp' {
         ($out -join '') | Should -Match 'STAMP\[\]$'
         $elapsed | Should -BeLessThan 30
     }
-
-    It 'reads the headers of both shapes that the two hosts give: <Name>' -ForEach @(
-        @{ Name = 'text values'; Headers = @{ 'Content-Length' = '77'; 'ETag' = '"e"'; 'Last-Modified' = 'x' } }
-        @{ Name = 'list values in other case'; Headers = @{ 'content-length' = @('77'); 'etag' = @('"e"') } }
-    ) {
-        InModuleScope AppPackagerCommon -Parameters @{ Headers = $Headers } {
-            param($Headers)
-            $script:MockHeaders = $Headers
-            Mock Invoke-WebRequest { [pscustomobject]@{ Headers = $script:MockHeaders } }
-            $stamp = Get-RemoteFileStamp -Url 'https://example.com/a'
-            [string]$stamp | Should -Match '^content-length=77\|etag="e"'
-        }
-    }
 }
 
 Describe 'Get-RemoteFileStamp, answer with no compression' {
-    It 'asks for the file as it is stored, so that both hosts get the size' {
-        InModuleScope AppPackagerCommon {
-            # PowerShell 7 asks for a compressed answer unless told otherwise, and a compressed answer has no content-length.
-            Mock Invoke-WebRequest {
-                if ($Headers -and $Headers['Accept-Encoding'] -eq 'identity') { [pscustomobject]@{ Headers = @{ 'Content-Length' = '4096'; 'ETag' = '"e"' } } }
-                else { [pscustomobject]@{ Headers = @{ 'Content-Encoding' = 'gzip'; 'ETag' = '"e"' } } }
-            }
-            $stamp = Get-RemoteFileStamp -Url 'https://example.com/a'
-            [string]$stamp | Should -Be 'content-length=4096|etag="e"'
-        }
+    # These cases use the listener, not a mock: the header that the host really sends is the point. PowerShell 7 offers
+    # gzip, deflate and br by default, and Invoke-WebRequest -Headers did not replace that list.
+    It 'sends identity as the only accepted encoding' {
+        Get-RemoteFileStamp -Url "$($script:Fast.Base)/echo" | Should -Be 'content-length=7|etag="identity"'
+    }
+
+    It 'gives the stamp of a server that compresses when the client offers it' {
+        Get-RemoteFileStamp -Url "$($script:Fast.Base)/gzipprefer" | Should -Be 'content-length=4096|etag="plain"'
     }
 }
 
@@ -163,12 +165,110 @@ Describe 'The time limits of Invoke-DownloadWithRetry' {
         Test-Path -LiteralPath $out | Should -BeFalse
     }
 
-    It 'limits the wait for a connection by default, for every download of a version query' {
-        $tokens = $null; $errors = $null
-        $module = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:Root 'Packagers\AppPackagerCommon.psm1'), [ref]$tokens, [ref]$errors)
-        $fn = $module.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-DownloadWithRetry' }, $false)
-        $parameter = $fn.Body.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'ConnectTimeoutSec' }
-        $parameter.DefaultValue.Extent.Text | Should -Be '30'
+    It 'limits the wait for a connection only in a latest version check: <Name>' -ForEach @(
+        @{ Name = 'a stage download'; Env = $null; Expect = $false }
+        @{ Name = 'a latest version check'; Env = '1'; Expect = $true }
+    ) {
+        $saved = $env:APP_PACKAGER_VERSION_QUERY
+        try {
+            if ($null -eq $Env) { Remove-Item Env:\APP_PACKAGER_VERSION_QUERY -ErrorAction SilentlyContinue } else { $env:APP_PACKAGER_VERSION_QUERY = $Env }
+            InModuleScope AppPackagerCommon -Parameters @{ Expect = $Expect } {
+                param($Expect)
+                $script:Seen = $null
+                Mock Invoke-CurlDownload { $script:Seen = @($Arguments); 0 }
+                Mock Test-ReleaseAssetDigest {}
+                Mock Test-DownloadedInstallerSignature {}
+                Mock Write-Log {}
+                Invoke-DownloadWithRetry -Url 'https://example.com/a' -OutFile (Join-Path ([IO.Path]::GetTempPath()) 'never-written.bin') -RetryCount 0 -Quiet
+                if ($Expect) { $script:Seen | Should -Contain '--connect-timeout'; $script:Seen[[array]::IndexOf($script:Seen, '--connect-timeout') + 1] | Should -Be '30' }
+                else { $script:Seen | Should -Not -Contain '--connect-timeout' }
+            }
+        }
+        finally { if ($null -eq $saved) { Remove-Item Env:\APP_PACKAGER_VERSION_QUERY -ErrorAction SilentlyContinue } else { $env:APP_PACKAGER_VERSION_QUERY = $saved } }
+    }
+
+    It 'sets the variable of a latest version check where the app and the build script start the query' {
+        (Get-Content -LiteralPath (Join-Path $script:Root 'start-apppackager.ps1') -Raw) | Should -Match "EnvironmentVariables\['APP_PACKAGER_VERSION_QUERY'\] = '1'"
+        (Get-Content -LiteralPath (Join-Path $script:Root 'Invoke-AppPackagerBuild.ps1') -Raw) | Should -Match "EnvironmentVariables\['APP_PACKAGER_VERSION_QUERY'\] = '1'"
+    }
+
+    It 'still tries the fallback when curl cannot connect (exit code 28 long before the total time)' {
+        InModuleScope AppPackagerCommon {
+            $script:Fallback = 0; $script:Logs = @()
+            Mock Invoke-CurlDownload { 28 }
+            Mock Invoke-BoundedWebDownload { $script:Fallback++; Set-Content -LiteralPath $OutFile -Value 'x' }
+            Mock Test-ReleaseAssetDigest {}
+            Mock Test-DownloadedInstallerSignature {}
+            Mock Write-Log { $script:Logs += $Message }
+            $out = Join-Path ([IO.Path]::GetTempPath()) ('conn-' + [guid]::NewGuid().ToString('N') + '.bin')
+            try { Invoke-DownloadWithRetry -Url 'https://example.com/a' -OutFile $out -RetryCount 0 -ConnectTimeoutSec 30 -MaxTimeSec 240 -Quiet }
+            finally { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue }
+            $script:Fallback | Should -Be 1
+            ($script:Logs -join "`n") | Should -Not -Match 'stopped after'
+        }
+    }
+
+    It 'skips the fallback when curl used the total time, names the real time, and says that only curl ran' {
+        InModuleScope AppPackagerCommon {
+            $script:Fallback = 0; $script:Logs = @()
+            Mock Invoke-CurlDownload { Start-Sleep -Seconds 3; 28 }
+            Mock Invoke-BoundedWebDownload { $script:Fallback++ }
+            Mock Write-Log { $script:Logs += $Message }
+            $out = Join-Path ([IO.Path]::GetTempPath()) ('lim-' + [guid]::NewGuid().ToString('N') + '.bin')
+            $thrown = $null
+            try { Invoke-DownloadWithRetry -Url 'https://example.com/a' -OutFile $out -RetryCount 0 -MaxTimeSec 3 -Quiet } catch { $thrown = $_.Exception.Message }
+            $script:Fallback | Should -Be 0
+            $thrown | Should -Match 'via curl\.exe'
+            $thrown | Should -Not -Match 'both'
+            ($script:Logs -join "`n") | Should -Match 'stopped after 3 seconds'
+        }
+    }
+
+    It 'says that both tools ran when the fallback failed too' {
+        InModuleScope AppPackagerCommon {
+            $script:Logs = @()
+            Mock Invoke-CurlDownload { 56 }
+            Mock Invoke-BoundedWebDownload { throw 'no' }
+            Mock Write-Log { $script:Logs += $Message }
+            $out = Join-Path ([IO.Path]::GetTempPath()) ('both-' + [guid]::NewGuid().ToString('N') + '.bin')
+            { Invoke-DownloadWithRetry -Url 'https://example.com/a' -OutFile $out -RetryCount 0 -MaxTimeSec 60 -Quiet } | Should -Throw '*via both curl.exe and Invoke-WebRequest*'
+        }
+    }
+
+    It 'holds the total time also when curl fails fast and the fallback receives a slow transfer' {
+        $out = Join-Path $TestDrive 'bounded-trickle.bin'
+        $started = Get-Date
+        InModuleScope AppPackagerCommon -Parameters @{ Url = "$($script:Trickle2.Base)/file"; Out = $out } {
+            param($Url, $Out)
+            Mock Invoke-CurlDownload { 56 }
+            Mock Write-Log {}
+            { Invoke-DownloadWithRetry -Url $Url -OutFile $Out -RetryCount 0 -MaxTimeSec 4 -Quiet } | Should -Throw '*Download failed*'
+        }
+        ((Get-Date) - $started).TotalSeconds | Should -BeLessThan 12
+        Test-Path -LiteralPath $out | Should -BeFalse
+    }
+
+    It 'holds the total time when the server answers nothing to the fallback' {
+        $out = Join-Path $TestDrive 'bounded-stall.bin'
+        $started = Get-Date
+        InModuleScope AppPackagerCommon -Parameters @{ Url = "$($script:Stall2.Base)/file"; Out = $out } {
+            param($Url, $Out)
+            Mock Invoke-CurlDownload { 56 }
+            Mock Write-Log {}
+            { Invoke-DownloadWithRetry -Url $Url -OutFile $Out -RetryCount 0 -MaxTimeSec 4 -Quiet } | Should -Throw '*Download failed*'
+        }
+        ((Get-Date) - $started).TotalSeconds | Should -BeLessThan 12
+    }
+
+    It 'downloads through the bounded fallback when curl fails' {
+        $out = Join-Path $TestDrive 'bounded-ok.bin'
+        InModuleScope AppPackagerCommon -Parameters @{ Url = "$($script:Fast.Base)/file"; Out = $out } {
+            param($Url, $Out)
+            Mock Invoke-CurlDownload { 56 }
+            Mock Write-Log {}
+            Invoke-DownloadWithRetry -Url $Url -OutFile $Out -RetryCount 0 -MaxTimeSec 20 -Quiet
+        }
+        (Get-Content -LiteralPath $out -Raw).Trim() | Should -Be '0123456789'
     }
 
     It 'ends a download from a server that never answers inside the limits' {

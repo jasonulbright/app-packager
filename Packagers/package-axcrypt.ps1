@@ -128,6 +128,12 @@ $AppFolder    = "AxCrypt"
 
 $BaseDownloadRoot = Join-Path $DownloadRoot "AxCrypt"
 
+# The time budget of a version query, in seconds. The caller stops the query at the header tag VersionQueryTimeoutSeconds
+# (300), so the stamp request, the download and the work after it (the signature of the file, the manifest) have to fit in
+# it. The test of this packager asserts the sum.
+$QueryHeadLimitSec     = 20
+$QueryDownloadLimitSec = 240
+
 # --- Functions ---
 
 
@@ -149,6 +155,21 @@ function Remove-AxCryptDownload {
 }
 
 
+function Remove-AxCryptStaleParts {
+    # A kill or a Cancel of an earlier run stops it before its cleanup, so its part files (the download and the stamp) stay.
+    # A part file that nothing wrote to for a long time belongs to no run any more, and this removes it.
+    param([Parameter(Mandatory)][string]$Path, [int]$OlderThanMinutes = 30)
+    $limit = (Get-Date).AddMinutes(-1 * $OlderThanMinutes)
+    $folder = Split-Path -Parent $Path
+    $pattern = '{0}.*.part' -f (Split-Path -Leaf $Path)
+    foreach ($file in @(Get-ChildItem -LiteralPath $folder -Filter $pattern -File -ErrorAction SilentlyContinue)) {
+        if ($file.LastWriteTime -lt $limit) {
+            try { Remove-Item -LiteralPath $file.FullName -Force -ErrorAction Stop } catch { $null = $_ }
+        }
+    }
+}
+
+
 function Receive-AxCryptMsix {
     <#
     .SYNOPSIS
@@ -165,8 +186,7 @@ function Receive-AxCryptMsix {
     $part = '{0}.{1}.part' -f $Path, [guid]::NewGuid().ToString('N')
     $limits = @{}
     # The version query has to end inside the wait that the header tag gives it; the stage may take as long as the download takes.
-    if ($Query) { $limits = @{ ConnectTimeoutSec = 30; MaxTimeSec = 270; RetryCount = 0 } }
-    else { $limits = @{ ConnectTimeoutSec = 30 } }
+    if ($Query) { $limits = @{ ConnectTimeoutSec = 30; MaxTimeSec = $QueryDownloadLimitSec; RetryCount = 0 } }
     Remove-AxCryptDownload -Path $Path
     try {
         Invoke-DownloadWithRetry -Url $MsixDownloadUrl -OutFile $part -Quiet:$Quiet @limits
@@ -231,13 +251,14 @@ function Get-AxCryptPackage {
     param([switch]$Quiet, [switch]$Query, [switch]$VerifySignature)
 
     Initialize-Folder -Path $BaseDownloadRoot
+    Remove-AxCryptStaleParts -Path (Join-Path $BaseDownloadRoot $MsixFileName)
     $localMsix = Join-Path $BaseDownloadRoot $MsixFileName
     $stampFile = "$localMsix.stamp"
 
     Write-Log "Download URL                 : $MsixDownloadUrl" -Quiet:$Quiet
     # The version is the identity version inside the MSIX, so the query needs the file. A file that has the stamp of the
     # server file (size, entity tag, change time) is read again instead of downloaded again.
-    $remoteStamp = Get-RemoteFileStamp -Url $MsixDownloadUrl
+    $remoteStamp = Get-RemoteFileStamp -Url $MsixDownloadUrl -TimeoutSec $QueryHeadLimitSec
     $keptStamp = ''
     try { $keptStamp = ([string](Get-Content -LiteralPath $stampFile -Raw -ErrorAction SilentlyContinue)).Trim() } catch { $keptStamp = '' }
     $expectedLength = Get-AxCryptStampLength -Stamp $remoteStamp

@@ -305,16 +305,18 @@ Describe 'The wait of a version query that downloads a file' {
         }
     }
 
-    It 'sets the tag by the size of the download: up to 50 MB 120, up to 150 MB 300, up to 300 MB 600, above 300 MB 900' {
-        # Sizes in MB of the file that the version query downloads (HEAD request or test download, 2026-12-06). A packager
-        # that gets the tag is added here with its size, so that the value follows the rule and not a guess.
+    It 'sets the tag by the size of the download: up to 50 MiB 120, up to 150 MiB 300, up to 300 MiB 600, above 300 MiB 900' {
+        # Sizes in MiB of the bytes that the version query downloads (HEAD request, range request or a real query run on the
+        # lab, 2026-12-06). The Dell query downloads a 3 MiB catalog, the six M365 queries a 12 KB cab, and the PDF Studio Viewer query reads the first 4 MiB of the
+        # installer by a range request. A packager that gets the tag is added here with its size, so that the value follows
+        # the rule and not a guess.
         $size = @{
             '7zip' = 2; 'agentransack' = 110; 'amazondcv' = 116; 'amazonworkspaces' = 492; 'anydesk' = 8; 'awstools' = 199
             'axcrypt' = 125; 'boxdrive' = 77; 'chromeremotedesktophost' = 24; 'clockify' = 125; 'codemeterruntime' = 184
-            'cutepdfwriter' = 7; 'defraggler' = 7; 'dellcommandupdate' = 58; 'displaylink' = 63; 'gcpw' = 45; 'googledrive' = 267
-            'm365apps-x64' = 7; 'm365apps-x86' = 7; 'm365project-x64' = 7; 'm365project-x86' = 7; 'm365visio-x64' = 7; 'm365visio-x86' = 7
+            'cutepdfwriter' = 7; 'defraggler' = 7; 'dellcommandupdate' = 3; 'displaylink' = 63; 'gcpw' = 45; 'googledrive' = 267
+            'm365apps-x64' = 1; 'm365apps-x86' = 1; 'm365project-x64' = 1; 'm365project-x86' = 1; 'm365visio-x64' = 1; 'm365visio-x86' = 1
             'malwarebytes' = 264; 'msoledb' = 14; 'msvcruntimes' = 25; 'msvcruntimesx64' = 18; 'msvcruntimesx86' = 7
-            'parallelsclient' = 103; 'pdfstudioviewer' = 163; 'postman' = 210; 'sqlserver2022express' = 266; 'teamviewer' = 143
+            'parallelsclient' = 103; 'pdfstudioviewer' = 4; 'postman' = 210; 'sqlserver2022express' = 266; 'teamviewer' = 143
             'teamviewerhost' = 41; 'windowsadk' = 2; 'windowsadmincenter' = 385; 'windowspeaddon' = 2
         }
         $tagged = @(Get-ChildItem -LiteralPath (Join-Path $script:Root 'Packagers') -Filter 'package-*.ps1' | Where-Object { (Get-PackagerMetadata -Path $_.FullName).VersionQueryTimeoutSeconds })
@@ -323,18 +325,37 @@ Describe 'The wait of a version query that downloads a file' {
         foreach ($file in $tagged) {
             $key = $file.BaseName -replace '^package-', ''
             $expected = if ($size[$key] -le 50) { 120 } elseif ($size[$key] -le 150) { 300 } elseif ($size[$key] -le 300) { 600 } else { 900 }
-            [int](Get-PackagerMetadata -Path $file.FullName).VersionQueryTimeoutSeconds | Should -Be $expected -Because "$key downloads $($size[$key]) MB"
+            $tag = [int](Get-PackagerMetadata -Path $file.FullName).VersionQueryTimeoutSeconds
+            $tag | Should -Be $expected -Because "$key downloads $($size[$key]) MiB"
+            # The rate that the value allows: 3.5 Mbit/s at 50 MiB in 120 s, 4.2 at 150 MiB in 300 s and at 300 MiB in 600 s, and
+            # at most 5 Mbit/s in the last band (up to 536 MiB in 900 s). The README and AUTHORING.md state the same numbers.
+            ($size[$key] * 8.388608 / $tag) | Should -BeLessOrEqual 5 -Because "$key needs more than 5 Mbit/s at $tag s"
         }
         $size.Count | Should -Be $tagged.Count
+        foreach ($doc in 'README.md', 'Samples\AUTHORING.md') {
+            $text = Get-Content -LiteralPath (Join-Path $script:Root $doc) -Raw
+            $text | Should -Match '3\.5, 4\.2 and 4\.2 Mbit/s' -Because $doc
+            $text | Should -Match '5 Mbit/s up to 536 MiB' -Because $doc
+            $text | Should -Not -Match 'about [45] Mbit/s or better' -Because $doc
+        }
+        (536 * 8.388608 / 900) | Should -BeLessOrEqual 5
+        (50 * 8.388608 / 120) | Should -BeLessThan 3.6
+        (150 * 8.388608 / 300) | Should -BeLessThan 4.2
     }
 }
 
 Describe 'The download of the AxCrypt MSIX for a version query' {
     BeforeAll {
-        foreach ($name in 'Get-AxCryptStampLength', 'Remove-AxCryptDownload', 'Receive-AxCryptMsix', 'Read-AxCryptMsix', 'Get-AxCryptPackage') {
+        foreach ($name in 'Get-AxCryptStampLength', 'Remove-AxCryptDownload', 'Remove-AxCryptStaleParts', 'Receive-AxCryptMsix', 'Read-AxCryptMsix', 'Get-AxCryptPackage') {
             $f = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
             if (-not $f) { throw "package-axcrypt.ps1 no longer defines $name." }
             . ([scriptblock]::Create($f.Extent.Text))
+        }
+        # The time budget of the query is read from the packager, so that the test sees the real numbers.
+        foreach ($name in 'QueryHeadLimitSec', 'QueryDownloadLimitSec') {
+            $assignment = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq ('$' + $name) }, $true)
+            if (-not $assignment) { throw "package-axcrypt.ps1 no longer sets $name." }
+            . ([scriptblock]::Create($assignment.Extent.Text))
         }
     }
     BeforeEach {
@@ -372,7 +393,7 @@ Describe 'The download of the AxCrypt MSIX for a version query' {
             $script:Downloads++
             $script:DownloadParameters = @{ ConnectTimeoutSec = $ConnectTimeoutSec; MaxTimeSec = $MaxTimeSec; RetryCount = $RetryCount }
             Write-TestFile $OutFile 'new-bytes' }
-        function Get-RemoteFileStamp { param($Url) 'content-length=9|etag="abc"' }
+        function Get-RemoteFileStamp { param($Url, $TimeoutSec) 'content-length=9|etag="abc"' }
         Write-TestFile $script:Msix 'new-bytes'
     }
 
@@ -411,7 +432,7 @@ Describe 'The download of the AxCrypt MSIX for a version query' {
     }
 
     It 'downloads and keeps no stamp when the server gives none' {
-        function Get-RemoteFileStamp { param($Url) '' }
+        function Get-RemoteFileStamp { param($Url, $TimeoutSec) '' }
         Write-TestFile $script:Stamp 'content-length=9|etag="abc"'
         Get-AxCryptPackage -Quiet | Out-Null
         $script:Downloads | Should -Be 1
@@ -494,7 +515,7 @@ Describe 'The download of the AxCrypt MSIX for a version query' {
 
     It 'limits the download of a version query, and leaves the download of a stage without a total limit' {
         Get-AxCryptPackage -Quiet -Query | Out-Null
-        $script:DownloadParameters.MaxTimeSec | Should -Be 270
+        $script:DownloadParameters.MaxTimeSec | Should -Be $QueryDownloadLimitSec
         $tag = [int]([regex]::Match((Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\Packagers\package-axcrypt.ps1') -Raw), '(?m)^VersionQueryTimeoutSeconds:\s*(\d+)').Groups[1].Value)
         $script:DownloadParameters.MaxTimeSec | Should -BeLessThan $tag
         $script:DownloadParameters.ConnectTimeoutSec | Should -Be 30
@@ -502,7 +523,33 @@ Describe 'The download of the AxCrypt MSIX for a version query' {
         Remove-Item -LiteralPath $script:Msix, $script:Stamp -Force -ErrorAction SilentlyContinue
         Get-AxCryptPackage -Quiet | Out-Null
         $script:DownloadParameters.MaxTimeSec | Should -BeNullOrEmpty
-        $script:DownloadParameters.ConnectTimeoutSec | Should -Be 30
+        # A stage download has no connect limit of its own: a proxy that scans a large file can answer late.
+        $script:DownloadParameters.ConnectTimeoutSec | Should -BeNullOrEmpty
+    }
+
+    It 'fits the stamp request, the download and the work after it inside the wait of the caller' {
+        $tag = [int]([regex]::Match((Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\Packagers\package-axcrypt.ps1') -Raw), '(?m)^VersionQueryTimeoutSeconds:\s*(\d+)').Groups[1].Value)
+        # 40 seconds are left for the signature check of a file of 125 MB and the read of its manifest.
+        ($QueryHeadLimitSec + $QueryDownloadLimitSec + 40) | Should -BeLessOrEqual $tag
+        $script:StampTimeout = $null
+        function Get-RemoteFileStamp { param($Url, $TimeoutSec) $script:StampTimeout = $TimeoutSec; 'content-length=9|etag="abc"' }
+        Get-AxCryptPackage -Quiet -Query | Out-Null
+        $script:StampTimeout | Should -Be $QueryHeadLimitSec
+    }
+
+    It 'removes part files that nothing wrote to for a long time, and keeps a young one' {
+        $old = Join-Path $script:BaseDownloadRoot 'axcrypt.msix.aaaa.part'
+        $oldStamp = Join-Path $script:BaseDownloadRoot 'axcrypt.msix.stamp.bbbb.part'
+        $young = Join-Path $script:BaseDownloadRoot 'axcrypt.msix.cccc.part'
+        $other = Join-Path $script:BaseDownloadRoot 'other.msix.dddd.part'
+        foreach ($f in $old, $oldStamp, $young, $other) { Write-TestFile $f 'x' }
+        foreach ($f in $old, $oldStamp, $other) { (Get-Item -LiteralPath $f).LastWriteTime = (Get-Date).AddHours(-3) }
+        Write-TestFile $script:Stamp 'content-length=9|etag="abc"'
+        Get-AxCryptPackage -Quiet | Out-Null
+        Test-Path -LiteralPath $old | Should -BeFalse
+        Test-Path -LiteralPath $oldStamp | Should -BeFalse
+        Test-Path -LiteralPath $young | Should -BeTrue
+        Test-Path -LiteralPath $other | Should -BeTrue
     }
 }
 

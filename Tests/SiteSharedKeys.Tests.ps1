@@ -411,6 +411,65 @@ Describe 'The secrets and the form of the stored overrides of Desktop' {
         }
     }
 
+    It 'holds the same list as the shared library in this repository, read from the library' {
+        # Lib\SuiteCommon\SuiteCommon.psm1 holds the list as $script:SuiteMigrationSecretName. A change in one place and not in
+        # the other fails here. Desktop (SiteDataMigration.cs) is another repository: the pinned text above covers it until the
+        # owner decides to extend the list in all three apps at once.
+        $suite = InModuleScope SuiteCommon { $script:SuiteMigrationSecretName }
+        $app = InModuleScope AppPackagerCommon { $script:AppSiteSecretName }
+        $suite | Should -Not -BeNullOrEmpty
+        $app | Should -BeExactly $suite
+    }
+
+    It 'keeps a time text of a list as text, and a date value of a list as text' {
+        InModuleScope AppPackagerCommon {
+            $value = [pscustomobject]@{ Dates = @('2026-12-06T10:00:00+02:00', [datetime]'2026-12-06T08:00:00Z'); One = 'a' }
+            $copy = ConvertTo-AppSiteCopy -Value $value
+            foreach ($item in $copy.Dates) { $item | Should -BeOfType ([string]) }
+            $copy.Dates[0] | Should -BeExactly '2026-12-06T10:00:00+02:00'
+            $list = ConvertTo-AppSiteCopy -Value @([datetime]'2026-12-06T08:00:00Z')
+            $list[0] | Should -BeOfType ([string])
+        }
+    }
+
+    It 'states that the result is assigned and not wrapped in @()' {
+        InModuleScope AppPackagerCommon {
+            (Get-Command ConvertTo-AppSiteCopy).ScriptBlock.ToString() | Should -Match 'Do not wrap the call in @\(\)'
+            # The contract: one assigned call gives one array, also for an empty list.
+            $copy = ConvertTo-AppSiteCopy -Value ([object[]]@())
+            ($copy -is [array]) | Should -BeTrue
+            $copy.Count | Should -Be 0
+        }
+    }
+
+    It 'keeps time texts, numbers, lists and null also when the host has no -DateKind (PowerShell 7.0 to 7.4)' {
+        # The check of the parameter is answered for an older host. On 7 the text is then read through Newtonsoft.Json with no
+        # date parsing, and on 5.1 through ConvertFrom-Json, which keeps the text itself. The checks of the time text run on
+        # the pwsh of the lab and of CI (windows-latest, not pinned): a host with -DateKind and one without give the same result.
+        InModuleScope AppPackagerCommon {
+            Mock Test-AppSiteJsonDateKind { $false }
+            $json = '{"Changed":"2026-12-06T10:00:00+02:00","Tags":["a","2026-12-06T10:00:00Z"],"One":["x"],"Empty":[],"N":5,"Big":5000000000,"F":1.5,"B":true,"Z":null,"Inner":{"When":"2026-12-06"}}'
+            $parsed = ConvertFrom-AppSiteJsonText -Text $json
+            $parsed.Changed | Should -BeOfType ([string])
+            $parsed.Changed | Should -BeExactly '2026-12-06T10:00:00+02:00'
+            $parsed.Inner.When | Should -BeExactly '2026-12-06'
+            ($parsed.Tags -is [array]) | Should -BeTrue
+            $parsed.Tags[1] | Should -BeExactly '2026-12-06T10:00:00Z'
+            ($parsed.One -is [array]) | Should -BeTrue
+            $parsed.One.Count | Should -Be 1
+            ($parsed.Empty -is [array]) | Should -BeTrue
+            $parsed.Empty.Count | Should -Be 0
+            $parsed.N | Should -Be 5
+            $parsed.Big | Should -Be 5000000000
+            $parsed.F | Should -Be 1.5
+            $parsed.B | Should -BeTrue
+            $parsed.Z | Should -BeNullOrEmpty
+            $copy = ConvertTo-AppSiteCopy -Value $parsed
+            $copy.Changed | Should -BeExactly '2026-12-06T10:00:00+02:00'
+            $copy.Tags[1] | Should -BeExactly '2026-12-06T10:00:00Z'
+        }
+    }
+
     It 'keeps the names of the site settings that hold no secret word' -ForEach @(
         @{ Name = 'DpGroupName' }, @{ Name = 'TestCollectionName' }, @{ Name = 'AutoDistribute' }, @{ Name = 'ProviderMachine' }, @{ Name = 'SiteCode' }, @{ Name = 'KeyboardLayout' }
     ) {

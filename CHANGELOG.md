@@ -4,7 +4,7 @@
 
 ### Fixed
 
-- Package Unity Hub from the vendor MSIX, with a signature check and script detection.
+- Package Unity Hub from the vendor MSIX, with script detection.
 - Package AxCrypt from the vendor MSIX, together with Windows App Runtime 1.7.
 - Remove every provisioned package of an identity when an MSIX application uninstalls.
 - Publish AxCrypt with Overwrite, or delete the old MSI application of that version.

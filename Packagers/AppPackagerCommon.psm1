@@ -944,6 +944,77 @@ function Get-RecordedInstallerSignature {
 }
 Export-ModuleMember -Function Test-DownloadedInstallerSignature, Get-RecordedInstallerSignature
 
+function Invoke-CurlDownload {
+    <#
+    .SYNOPSIS
+        Runs curl.exe with the given arguments and gives its exit code. A function of its own so that a test can replace it.
+    #>
+    param([Parameter(Mandatory)][string[]]$Arguments)
+
+    # Windows PowerShell 5.1 turns curl's stderr text into a terminating error under ErrorAction Stop,
+    # which skipped the exit code check and the fallback. Read the exit code instead.
+    $savedEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { & curl.exe @Arguments 2>$null } finally { $ErrorActionPreference = $savedEap }
+    return $LASTEXITCODE
+}
+
+function Invoke-BoundedWebDownload {
+    <#
+    .SYNOPSIS
+        Downloads a file through the system proxy and gives up when TimeoutSec seconds in total have passed.
+
+    .DESCRIPTION
+        Invoke-WebRequest -TimeoutSec limits only the wait for the headers, so a body that trickles in has no end. This
+        function waits for the headers and for every read of the body with the time that is left, and throws when it is
+        used up. It starts no job and no runspace and calls no script block on another thread.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Url,
+        [Parameter(Mandatory)][string]$OutFile,
+        [Parameter(Mandatory)][ValidateRange(1, 3600)][double]$TimeoutSec
+    )
+
+    Add-Type -AssemblyName System.Net.Http -ErrorAction Stop
+    $timer = [System.Diagnostics.Stopwatch]::StartNew()
+    $handler = New-Object System.Net.Http.HttpClientHandler
+    $client = $null; $response = $null; $stream = $null; $file = $null
+    try {
+        $handler.AllowAutoRedirect = $true
+        $handler.MaxAutomaticRedirections = 20
+        [System.Net.WebRequest]::DefaultWebProxy.Credentials = [System.Net.CredentialCache]::DefaultNetworkCredentials
+        $handler.Proxy = [System.Net.WebRequest]::DefaultWebProxy
+        $client = New-Object System.Net.Http.HttpClient($handler)
+        $client.Timeout = [System.Threading.Timeout]::InfiniteTimeSpan
+
+        $task = $client.GetAsync($Url, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead)
+        if (-not $task.Wait([int][math]::Max(1, ($TimeoutSec - $timer.Elapsed.TotalSeconds) * 1000))) {
+            $client.CancelPendingRequests()
+            throw ('The server sent no answer in {0} seconds.' -f $TimeoutSec)
+        }
+        $response = $task.Result
+        [void]$response.EnsureSuccessStatusCode()
+        $streamTask = $response.Content.ReadAsStreamAsync()
+        if (-not $streamTask.Wait([int][math]::Max(1, ($TimeoutSec - $timer.Elapsed.TotalSeconds) * 1000))) { throw ('The transfer passed {0} seconds.' -f $TimeoutSec) }
+        $stream = $streamTask.Result
+        $file = [System.IO.File]::Create($OutFile)
+        $buffer = New-Object byte[] 81920
+        while ($true) {
+            $read = $stream.ReadAsync($buffer, 0, $buffer.Length)
+            if (-not $read.Wait([int][math]::Max(1, ($TimeoutSec - $timer.Elapsed.TotalSeconds) * 1000))) { throw ('The transfer passed {0} seconds.' -f $TimeoutSec) }
+            if ($read.Result -le 0) { break }
+            $file.Write($buffer, 0, $read.Result)
+        }
+    }
+    finally {
+        if ($file) { $file.Dispose() }
+        if ($stream) { $stream.Dispose() }
+        if ($response) { $response.Dispose() }
+        if ($client) { $client.Dispose() }
+        $handler.Dispose()
+    }
+}
+
 function Invoke-DownloadWithRetry {
     <#
     .SYNOPSIS
@@ -960,6 +1031,11 @@ function Invoke-DownloadWithRetry {
         fallback sends default credentials to the system proxy (Kerberos/NTLM
         auth proxies) and suppresses the 5.1 progress bar that cripples
         download throughput. TLS 1.2 is forced at module import.
+
+        With -MaxTimeSec the whole call, curl and the fallback together, ends inside that time. The fallback then runs
+        through Invoke-BoundedWebDownload with the time that is left. A curl transfer that used all of the time (exit code
+        28 after about -MaxTimeSec seconds) does not start the fallback. Exit code 28 after a shorter time is a connection
+        that did not open, and the fallback still runs for it.
 
         Throws on final failure (both methods, all attempts).
 
@@ -978,11 +1054,11 @@ function Invoke-DownloadWithRetry {
 
         [int]$RetryDelaySec = 5,
 
-        # Seconds to wait for a connection (curl and the fallback), default 30 so that a network that answers nothing ends a
-        # download soon. 0 means the limit of the tool. MaxTimeSec: seconds that the curl transfer may take in total, 0 for no
-        # limit. The fallback has no total limit (its TimeoutSec is a connection limit), so a curl transfer that ran out of
-        # time (exit code 28) does not go on to the fallback.
-        [ValidateRange(0, 3600)][int]$ConnectTimeoutSec = 30,
+        # Seconds to wait for a connection (curl; the fallback without -MaxTimeSec). -1 (default): 30 when the environment
+        # variable APP_PACKAGER_VERSION_QUERY is 1, which the app sets for a latest version check, and no limit otherwise, so
+        # that the download of a stage keeps its own pace. 0: the limit of the tool.
+        # MaxTimeSec: seconds that the call may take in total, 0 for no limit.
+        [ValidateRange(-1, 3600)][int]$ConnectTimeoutSec = -1,
 
         [ValidateRange(0, 3600)][int]$MaxTimeSec = 0,
 
@@ -990,11 +1066,15 @@ function Invoke-DownloadWithRetry {
     )
 
     $Url = ConvertTo-SafeCurlUrl $Url
+    if ($ConnectTimeoutSec -lt 0) { $ConnectTimeoutSec = if ($env:APP_PACKAGER_VERSION_QUERY -eq '1') { 30 } else { 0 } }
 
     $maxAttempts = 1 + $RetryCount
     $lastCurlExit = 0
+    $fallbackTried = $false
+    $total = [System.Diagnostics.Stopwatch]::StartNew()
 
     for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
+        if ($MaxTimeSec -gt 0 -and $total.Elapsed.TotalSeconds -ge $MaxTimeSec - 1) { break }
         if ($attempt -gt 1) {
             Write-Log ("Retrying download (attempt {0} of {1}) after {2}s delay..." -f $attempt, $maxAttempts, $RetryDelaySec) -Level WARN -Quiet:$Quiet
             Start-Sleep -Seconds $RetryDelaySec
@@ -1002,14 +1082,15 @@ function Invoke-DownloadWithRetry {
 
         $limitArgs = @()
         if ($ConnectTimeoutSec -gt 0) { $limitArgs += @('--connect-timeout', [string]$ConnectTimeoutSec) }
-        if ($MaxTimeSec -gt 0) { $limitArgs += @('--max-time', [string]$MaxTimeSec) }
+        $curlLimit = 0
+        if ($MaxTimeSec -gt 0) {
+            $curlLimit = [int][math]::Max(1, [math]::Floor($MaxTimeSec - $total.Elapsed.TotalSeconds))
+            $limitArgs += @('--max-time', [string]$curlLimit)
+        }
         $allArgs = @('-L', '--fail', '--silent', '--show-error') + $limitArgs + $ExtraCurlArgs + @('-o', $OutFile, $Url)
-        # Windows PowerShell 5.1 turns curl's stderr text into a terminating error under ErrorAction Stop,
-        # which skipped the exit code check and the fallback. Read the exit code instead.
-        $savedEap = $ErrorActionPreference
-        $ErrorActionPreference = 'Continue'
-        try { & curl.exe @allArgs 2>$null } finally { $ErrorActionPreference = $savedEap }
-        $exitCode = $LASTEXITCODE
+        $curlTimer = [System.Diagnostics.Stopwatch]::StartNew()
+        $exitCode = Invoke-CurlDownload -Arguments $allArgs
+        $curlSeconds = $curlTimer.Elapsed.TotalSeconds
 
         if ($exitCode -eq 0) {
             Test-ReleaseAssetDigest -Url $Url -OutFile $OutFile -Quiet:$Quiet
@@ -1018,9 +1099,9 @@ function Invoke-DownloadWithRetry {
         }
 
         $lastCurlExit = $exitCode
-        if ($exitCode -eq 28 -and $MaxTimeSec -gt 0) {
-            # The total time ran out. The fallback has no total limit, so it would start the transfer again without one.
-            Write-Log ("curl.exe stopped after {0} seconds (exit code 28); the transfer is not repeated through Invoke-WebRequest." -f $MaxTimeSec) -Level WARN -Quiet:$Quiet
+        if ($exitCode -eq 28 -and $curlLimit -gt 0 -and $curlSeconds -ge ($curlLimit - 2)) {
+            # The total time ran out inside curl. No time is left for the fallback.
+            Write-Log ("curl.exe stopped after {0} seconds (exit code 28, the time limit); the transfer is not repeated through Invoke-WebRequest." -f [int][math]::Round($curlSeconds)) -Level WARN -Quiet:$Quiet
             if (Test-Path -LiteralPath $OutFile) { Remove-Item -LiteralPath $OutFile -Force -ErrorAction SilentlyContinue }
             if ($attempt -lt $maxAttempts) { Write-Log ("Download attempt {0} failed. Will retry." -f $attempt) -Level WARN -Quiet:$Quiet }
             continue
@@ -1033,6 +1114,16 @@ function Invoke-DownloadWithRetry {
             Remove-Item -LiteralPath $OutFile -Force -ErrorAction SilentlyContinue
         }
 
+        $left = 0
+        if ($MaxTimeSec -gt 0) {
+            $left = $MaxTimeSec - $total.Elapsed.TotalSeconds
+            if ($left -lt 2) {
+                Write-Log 'No time is left for Invoke-WebRequest.' -Level WARN -Quiet:$Quiet
+                continue
+            }
+        }
+
+        $fallbackTried = $true
         $savedProgress = $ProgressPreference
         try {
             # Authenticated system proxies (the environments where curl fails)
@@ -1043,9 +1134,14 @@ function Invoke-DownloadWithRetry {
             # difference between KB/s and full line speed on large installers.
             $ProgressPreference = 'SilentlyContinue'
 
-            $webArgs = @{ Uri = $Url; OutFile = $OutFile; UseBasicParsing = $true; ErrorAction = 'Stop' }
-            if ($ConnectTimeoutSec -gt 0) { $webArgs['TimeoutSec'] = $ConnectTimeoutSec }
-            Invoke-WebRequest @webArgs
+            if ($MaxTimeSec -gt 0) {
+                Invoke-BoundedWebDownload -Url $Url -OutFile $OutFile -TimeoutSec $left
+            }
+            else {
+                $webArgs = @{ Uri = $Url; OutFile = $OutFile; UseBasicParsing = $true; ErrorAction = 'Stop' }
+                if ($ConnectTimeoutSec -gt 0) { $webArgs['TimeoutSec'] = $ConnectTimeoutSec }
+                Invoke-WebRequest @webArgs
+            }
 
             Write-Log "Download succeeded through Invoke-WebRequest fallback." -Quiet:$Quiet
             Test-ReleaseAssetDigest -Url $Url -OutFile $OutFile -Quiet:$Quiet
@@ -1072,8 +1168,11 @@ function Invoke-DownloadWithRetry {
         $failedHost = try { ([System.Uri]$Url).Host } catch { $Url }
         $msg = "Download failed: the vendor download host does not resolve ($failedHost). The vendor site can be down, or the vendor removed the host. Try again later. Download address: $Url"
     }
-    else {
+    elseif ($fallbackTried) {
         $msg = "Download failed after $maxAttempts attempt(s) via both curl.exe and Invoke-WebRequest: $Url"
+    }
+    else {
+        $msg = "Download failed after $maxAttempts attempt(s) via curl.exe (the time limit of $MaxTimeSec seconds ran out): $Url"
     }
     Write-Log $msg -Level ERROR -Quiet:$Quiet
     throw $msg
@@ -1086,31 +1185,47 @@ function Get-RemoteFileStamp {
         Empty when the request fails or the server does not tell the size and one more of the three.
 
     .DESCRIPTION
-        The request goes through Invoke-WebRequest with the credentials of the user for the system proxy, as the download
+        The request goes through HttpClient with the credentials of the user for the system proxy, as the download
         fallback does, so it works where curl.exe does not see the proxy. A redirect is followed, and the headers of the
         last response count. The text has the form content-length=N|etag=...|last-modified=... (only the headers present).
         A caller that keeps the text with a downloaded file can read the file again while the text is unchanged.
+
+        The request asks for the file as it is stored (Accept-Encoding identity) and the client does not unpack an answer.
+        Invoke-WebRequest -Headers does not replace the default Accept-Encoding of PowerShell 7, and a compressed answer has
+        no content-length, so that route gave an empty stamp on 7 and a full stamp on 5.1.
     #>
     param(
         [Parameter(Mandatory)][string]$Url,
         [ValidateRange(1, 600)][int]$TimeoutSec = 20
     )
 
-    $savedProgress = $ProgressPreference
+    $handler = $null; $client = $null; $request = $null; $response = $null
     try {
         $Url = ConvertTo-SafeCurlUrl $Url
+        Add-Type -AssemblyName System.Net.Http -ErrorAction Stop
         [System.Net.WebRequest]::DefaultWebProxy.Credentials = [System.Net.CredentialCache]::DefaultNetworkCredentials
-        $ProgressPreference = 'SilentlyContinue'
-        # identity: PowerShell 7 asks for a compressed answer by default, and a compressed answer has no content-length, so the
-        # stamp would be empty on 7 and not on 5.1. The file that the stamp names is the file as it is stored.
-        $response = Invoke-WebRequest -Uri $Url -Method Head -UseBasicParsing -TimeoutSec $TimeoutSec -MaximumRedirection 10 -Headers @{ 'Accept-Encoding' = 'identity' } -ErrorAction Stop
+        $handler = New-Object System.Net.Http.HttpClientHandler
+        $handler.AllowAutoRedirect = $true
+        $handler.MaxAutomaticRedirections = 10
+        $handler.AutomaticDecompression = [System.Net.DecompressionMethods]::None
+        $handler.Proxy = [System.Net.WebRequest]::DefaultWebProxy
+        $client = New-Object System.Net.Http.HttpClient($handler)
+        $client.Timeout = [TimeSpan]::FromSeconds($TimeoutSec)
+        $request = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Head, $Url)
+        [void]$request.Headers.TryAddWithoutValidation('Accept-Encoding', 'identity')
+        $response = $client.SendAsync($request, [System.Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
+        [void]$response.EnsureSuccessStatusCode()
+
+        $found = @{}
+        $sets = @($response.Headers)
+        if ($response.Content) { $sets += $response.Content.Headers }
+        foreach ($set in $sets) {
+            foreach ($pair in $set) { $found[([string]$pair.Key).ToLowerInvariant()] = (@($pair.Value) -join ',') }
+        }
         $parts = @()
         $hasLength = $false
         foreach ($name in 'content-length', 'etag', 'last-modified') {
-            $value = $null
-            foreach ($key in @($response.Headers.Keys)) {
-                if ([string]$key -ieq $name) { $value = [string]@($response.Headers[$key])[0]; break }
-            }
+            $value = $found[$name]
             if ([string]::IsNullOrWhiteSpace($value)) { continue }
             if ($name -eq 'content-length') { $hasLength = $true }
             $parts += ('{0}={1}' -f $name, $value.Trim())
@@ -1119,7 +1234,12 @@ function Get-RemoteFileStamp {
         return ($parts -join '|')
     }
     catch { return '' }
-    finally { $ProgressPreference = $savedProgress }
+    finally {
+        if ($response) { $response.Dispose() }
+        if ($request) { $request.Dispose() }
+        if ($client) { $client.Dispose() }
+        if ($handler) { $handler.Dispose() }
+    }
 }
 Export-ModuleMember -Function Get-RemoteFileStamp
 
@@ -8157,6 +8277,50 @@ function Resolve-AppSiteSpelling {
     return $Text
 }
 
+function Test-AppSiteJsonDateKind {
+    # $true when ConvertFrom-Json has the parameter DateKind (PowerShell 7.5 and later). A function of its own so that a test
+    # can answer for an older host.
+    return (Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind')
+}
+
+function ConvertFrom-AppSiteJToken {
+    # A Newtonsoft token as the objects that ConvertFrom-Json gives: an object, a list (as one list) or a value.
+    param($Token)
+    if ($null -eq $Token) { return $null }
+    if ($Token -is [Newtonsoft.Json.Linq.JObject]) {
+        $table = [ordered]@{}
+        foreach ($property in $Token.Properties()) { $table[[string]$property.Name] = (ConvertFrom-AppSiteJToken -Token $property.Value) }
+        return [pscustomobject]$table
+    }
+    if ($Token -is [Newtonsoft.Json.Linq.JArray]) {
+        $items = New-Object System.Collections.Generic.List[object]
+        foreach ($child in $Token.Children()) { $items.Add((ConvertFrom-AppSiteJToken -Token $child)) }
+        return , $items.ToArray()
+    }
+    $value = $Token.Value
+    if ($value -is [long] -and $value -ge [int]::MinValue -and $value -le [int]::MaxValue) { return [int]$value }
+    return $value
+}
+
+function ConvertFrom-AppSiteJsonText {
+    # The parsed value of a JSON text with every time text kept as text. PowerShell 7.5 and later: ConvertFrom-Json
+    # -DateKind String. PowerShell 7.0 to 7.4 turn a time text into a date, so the text is read with Newtonsoft.Json
+    # (DateParseHandling None). Windows PowerShell 5.1 keeps the text. Assign the result: a list result must not be
+    # wrapped in @().
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$Text)
+    if (Test-AppSiteJsonDateKind) { return ($Text | ConvertFrom-Json -ErrorAction Stop -DateKind String) }
+    if ($PSVersionTable.PSEdition -eq 'Core') {
+        $reader = New-Object Newtonsoft.Json.JsonTextReader((New-Object System.IO.StringReader($Text)))
+        try {
+            $reader.DateParseHandling = [Newtonsoft.Json.DateParseHandling]::None
+            $token = [Newtonsoft.Json.Linq.JToken]::ReadFrom($reader)
+        }
+        finally { $reader.Close() }
+        return (ConvertFrom-AppSiteJToken -Token $token)
+    }
+    return ($Text | ConvertFrom-Json -ErrorAction Stop)
+}
+
 function Read-AppSiteJson {
     # The parsed object, or $null when the file is missing, empty or not JSON.
     param([Parameter(Mandatory)][string]$Path)
@@ -8165,9 +8329,7 @@ function Read-AppSiteJson {
         $text = Resolve-AppSiteSpelling -Text ([IO.File]::ReadAllText($Path))
         if ([string]::IsNullOrWhiteSpace($text)) { return $null }
         # PowerShell 7 turns an ISO text into a date; the contract keeps the text.
-        $splat = @{}
-        if ((Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind')) { $splat['DateKind'] = 'String' }
-        return ($text | ConvertFrom-Json -ErrorAction Stop @splat)
+        return (ConvertFrom-AppSiteJsonText -Text $text)
     }
     catch { return $null }
 }
@@ -8194,19 +8356,33 @@ function ConvertTo-AppSiteOrdered {
 function ConvertTo-AppSiteCopy {
     # A deep copy, so that a site file value never shares an object with the live preferences. A list is copied item by
     # item and returned as one list (a one-item list and an empty list keep their form: the pipeline would unwrap them).
-    # An object goes through JSON, and PowerShell 7 keeps a time text as text (it would turn it into a date and write it again
-    # in the zone of this computer).
+    # An object is copied property by property, so that a time text stays text on every host (a JSON round trip turns it
+    # into a date on 7.0 to 7.4 and on 5.1, and the date is then written again in the zone of this computer). A date value
+    # (not a text) is copied as a text in the round-trip form, in a list and in an object alike.
+    # The result of a list is one array. Assign it ($copy = ConvertTo-AppSiteCopy ...). Do not wrap the call in @(): that
+    # puts the array into a second array.
     param($Value)
     if ($null -eq $Value) { return $null }
+    if ($Value -is [datetime]) { return $Value.ToString('o') }
+    if ($Value -is [datetimeoffset]) { return $Value.ToString('o') }
     if ($Value -is [string] -or $Value -is [ValueType]) { return $Value }
     if ($Value -is [System.Collections.IList]) {
         $items = New-Object System.Collections.Generic.List[object]
         foreach ($item in $Value) { $items.Add((ConvertTo-AppSiteCopy -Value $item)) }
         return , $items.ToArray()
     }
-    $splat = @{}
-    if ((Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind')) { $splat['DateKind'] = 'String' }
-    return (ConvertTo-Json -InputObject $Value -Depth 12 | ConvertFrom-Json @splat)
+    if ($Value -is [System.Collections.IDictionary]) {
+        $table = [ordered]@{}
+        foreach ($key in @($Value.Keys)) { $table[[string]$key] = (ConvertTo-AppSiteCopy -Value $Value[$key]) }
+        return [pscustomobject]$table
+    }
+    if (Test-AppSiteFileObject $Value) {
+        $table = [ordered]@{}
+        foreach ($property in $Value.PSObject.Properties) { $table[[string]$property.Name] = (ConvertTo-AppSiteCopy -Value $property.Value) }
+        return [pscustomobject]$table
+    }
+    # Any other object goes through JSON.
+    return (ConvertFrom-AppSiteJsonText -Text (ConvertTo-Json -InputObject $Value -Depth 12))
 }
 
 function Remove-AppSiteOverrideSecret {
@@ -8630,9 +8806,7 @@ function ConvertFrom-AppSiteFileJson {
     param([Parameter(Mandatory)][byte[]]$Bytes)
     try {
         $text = (New-Object System.Text.UTF8Encoding($false, $true)).GetString($Bytes)
-        $splat = @{}
-        if ((Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind')) { $splat['DateKind'] = 'String' }
-        $parsed = $text | ConvertFrom-Json -ErrorAction Stop @splat
+        $parsed = ConvertFrom-AppSiteJsonText -Text $text
         if ((Test-AppSiteFileObject $parsed)) { return $parsed }
         return $null
     }
