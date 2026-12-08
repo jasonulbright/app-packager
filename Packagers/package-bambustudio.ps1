@@ -155,14 +155,14 @@ function Get-LatestBambuStudioRelease {
         $json = (Invoke-QueryCurl -L --fail --silent --show-error -A "PowerShell" @(Get-GitHubApiCurlArgs) $GitHubApiUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch GitHub release info: $GitHubApiUrl" }
 
-        $release = Select-GitHubReleaseByAsset -Releases @(ConvertFrom-Json $json) -AssetFilter { $_.name -match '^Bambu_Studio_win.*\.exe$' }
+        $release = Select-GitHubReleaseByAsset -Releases @(ConvertFrom-Json $json) -AssetFilter { $_.name -match '^Bambu_Studio_(?:win[-_]?)?v?\d.*\.exe$' }
         $version = ConvertTo-BambuStudioVersion -Tag $release.tag_name
 
         # Asset names carry a build timestamp and have changed prefix across
         # releases, so the Windows installer is matched on shape, not on a
         # literal name.
         $asset = $release.assets |
-            Where-Object { $_.name -match '^Bambu_Studio_win.*\.exe$' } |
+            Where-Object { $_.name -match '^Bambu_Studio_(?:win[-_]?)?v?\d.*\.exe$' } |
             Select-Object -First 1
 
         if (-not $asset) {

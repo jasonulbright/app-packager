@@ -97,6 +97,8 @@ if ($StageOnly -and $PackageOnly) {
 
 # --- Configuration ---
 $DownloadPageUrl = "https://www.2brightsparks.com/download-syncbackfree.html"
+# The vendor page answers 403 to a request without a browser user agent.
+$PageUserAgent   = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
 $InstallerUrl    = "https://www.2brightsparks.com/assets/software/SyncBack_Setup.exe"
 $InstallerFile   = "SyncBack_Setup.exe"
 
@@ -144,7 +146,7 @@ function Get-LatestSyncBackFreeVersion {
     Write-Log "Download page                : $DownloadPageUrl" -Quiet:$Quiet
 
     try {
-        $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error -A $PageUserAgent $DownloadPageUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the SyncBackFree download page." }
 
         $m = [regex]::Match($html, '"softwareVersion"\s*:\s*"(?<ver>\d+(?:\.\d+)+)"')

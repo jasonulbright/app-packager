@@ -99,7 +99,7 @@ if ($StageOnly -and $PackageOnly) {
 
 # --- Configuration ---
 $LearnPageUrl = "https://learn.microsoft.com/en-us/sql/connect/odbc/download-odbc-driver-for-sql-server"
-$FwLinkUrl    = "https://go.microsoft.com/fwlink/?linkid=2345415&clcid=0x409"
+$FwLinkUrl    = "https://go.microsoft.com/fwlink/?linkid=2378279&clcid=0x409"
 $MsiFileName  = "msodbcsql18.msi"
 
 $VendorFolder = "Microsoft"

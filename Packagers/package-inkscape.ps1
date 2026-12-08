@@ -87,6 +87,7 @@ if ($StageOnly -and $PackageOnly) {
 
 # --- Configuration ---
 $HomePageUrl = "https://inkscape.org/"
+$ReleaseListUrl = "https://inkscape.org/release/"
 
 $VendorFolder = "Inkscape"
 $AppFolder    = "Inkscape"
@@ -99,26 +100,17 @@ $BaseDownloadRoot = Join-Path $DownloadRoot "Inkscape"
 function Get-LatestInkscapeVersion {
     param([switch]$Quiet)
 
-    Write-Log "Home page                    : $HomePageUrl" -Quiet:$Quiet
+    Write-Log "Release list                  : $ReleaseListUrl" -Quiet:$Quiet
 
     try {
-        # Use the home page (fast) instead of /release/ (slow, JS-heavy)
-        $html = (Invoke-QueryCurl -L --fail --silent --show-error $HomePageUrl) -join ''
-        if ($LASTEXITCODE -ne 0) { throw "Failed to fetch Inkscape home page." }
+        # The home page links the pre-release (inkscape-1.5alpha) before the stable release, so the release list is read:
+        # the highest version that has a whole-number name and a closing slash is the stable release.
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error $ReleaseListUrl) -join ''
+        if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the Inkscape release list." }
 
-        # Parse version from "Current Stable Version" or MSI link or general pattern
-        if ($html -match 'inkscape-(\d+\.\d+(?:\.\d+)?)\.msi') {
-            $version = $Matches[1]
-        }
-        elseif ($html -match '/release/inkscape-(\d+\.\d+(?:\.\d+)?)') {
-            $version = $Matches[1]
-        }
-        elseif ($html -match 'Inkscape\s+(\d+\.\d+(?:\.\d+)?)') {
-            $version = $Matches[1]
-        }
-        else {
-            throw "Could not parse version from Inkscape home page."
-        }
+        $versions = @([regex]::Matches($html, '/release/inkscape-(\d+\.\d+(?:\.\d+)?)/') | ForEach-Object { [version]$_.Groups[1].Value } | Sort-Object -Descending -Unique)
+        if ($versions.Count -eq 0) { throw "Could not parse a version from the Inkscape release list." }
+        $version = $versions[0].ToString()
 
         Write-Log "Latest Inkscape version      : $version" -Quiet:$Quiet
         return $version
