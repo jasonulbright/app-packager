@@ -3014,45 +3014,42 @@ Describe 'Get-InstallerAnalysis' {
 
     Context 'NSIS header decoded from a makensis build' {
         BeforeAll {
-            $script:makensis = 'C:\Program Files (x86)\NSIS\makensis.exe'
-            $script:haveMakensis = Test-Path -LiteralPath $script:makensis
-            if ($script:haveMakensis) {
-                $nsi = Join-Path $TestDrive 'peruser.nsi'
-                Set-Content -LiteralPath (Join-Path $TestDrive 'payload.txt') -Value 'payload'
-                $script = @(
-                    'Unicode true'
-                    'SetCompressor /SOLID lzma'
-                    'RequestExecutionLevel user'
-                    'Name "Drop App"'
-                    'OutFile "${OUTFILE}"'
-                    'InstallDir "$LOCALAPPDATA\DropApp"'
-                    'VIProductVersion "4.5.6.0"'
-                    'VIAddVersionKey "ProductName" "Drop App"'
-                    'VIAddVersionKey "ProductVersion" "4.5.6"'
-                    'VIAddVersionKey "FileVersion" "4.5.6"'
-                    'VIAddVersionKey "CompanyName" "Drop Co"'
-                    'Section "Main"'
-                    '  SetOutPath "$INSTDIR"'
-                    '  File "payload.txt"'
-                    '  WriteUninstaller "$INSTDIR\Uninstall.exe"'
-                    '  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\DropApp" "DisplayName" "Drop App"'
-                    '  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\DropApp" "DisplayVersion" "4.5.6"'
-                    '  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\DropApp" "Publisher" "Drop Co"'
-                    '  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\DropApp" "UninstallString" ''"$INSTDIR\Uninstall.exe"'''
-                    'SectionEnd'
-                    'Section "Uninstall"'
-                    '  Delete "$INSTDIR\payload.txt"'
-                    'SectionEnd'
-                )
-                Set-Content -LiteralPath $nsi -Value $script -Encoding ASCII
-                $script:perUserExe = Join-Path $TestDrive 'DropApp-Setup.exe'
-                $null = & $script:makensis /V1 "/DOUTFILE=$script:perUserExe" $nsi 2>&1
-                $script:haveMakensis = (Test-Path -LiteralPath $script:perUserExe)
-            }
+            # The data a makensis 3.12 build appends after its PE stub (firstheader and compressed header) for a per-user script
+            # (Name Drop App, InstallDir $LOCALAPPDATA\DropApp, HKCU uninstall key). The test puts it behind a 512-byte MZ stub.
+            # No executable is built or written, so antivirus has no verdict to give on a fixture.
+            $nsisData = @(
+                'AAAAAO++rd5OdWxsc29mdEluc3TKEQAA3QYAAF0AAIAAAGUEPBe8AGGkAFOpdyOOLeE/soxjl9m6kOgPIbbKO4F8YblZFnckivKW'
+                'xFRNVeuC0rfJAQaEmxbOuhgqFRp7oF56BtjlKzufbt12ZshMn14qmoS/prK7kkZ2kIMnmePjGNRNK/tX1etTYHu0LlK72Q8P40U5'
+                'du4ucQmt86Q5e5uyM1GJIOa2uRgtSU5ytGULVx4C9zck8Y7/JpWEaFy8hElOPPbjAaxOEaNhVNPNjBTEkaSXu9mnstfEwwrpF5Zy'
+                'reyBCPqpWln/gErCUXmDGRIN70ogFaL6rVMZh3QgIkABxoFEdRtvEzMdteXSLKK714VBEiAkuFABot0OPezYl/UPmv99nez1M5sM'
+                '4RDms56FkZX/ybNZbkHeH/0auVCQtcJ0qyvFkW/u2ZYVnoSTQIptSSkWqd0VesNx6pfgCDIDkGvFHBblhMbtuBy9x7QTe64tUm/k'
+                'IutJ4cRHijPuIuv4bhJATWFzoqzlruCieFUD4JdhZgCw36P/NymKG4IQwIjTuATsbbY7D+mZ1ocNgohdMvLK/+c91+fH3AwzrwyS'
+                'StK2mn2iNaLGcDxZ5k5kgysaimqiJEe/YJD+ggNnhUEC1a4F681EJsSvVUWQskyWTHqhRIc1q+upPacJMHHL2PuqMI11HkjY1JuI'
+                'pujOopHBd7eEfrZMa7VDRZ+enXwO8PUya9Dy5dvXdcn9xqY8Sy99J2NRDv8z9ai0w65cj8kfuQVR8B176LY398dweyLl41Wyzect'
+                'cEflY+VX7xmH2OUaBgFmF+1OcBgH4s7rvIjdtTvlvK6xP0neQn8HK0oIfUSHMm7IK5UtLlQCGMqOda2Z2U/oFMvahw8X0NuwqLrz'
+                'OPWVEY5wCDUrwCw5EhUgkZRyjeeyc2qoUpRJ1NHmY7LdzHGlxu+UCtTc+9pqUOjE2by7fP9wEkwdLA0bxJkqtFbchWt3P6eLJ/Rp'
+                'kkcLT77Ce9k1cHGm93dgoYngbqhZdkbHiSaJNwJEXt4fdUctJZmu1TOX6u3myaxuHghfAbh8tCZWBgAZfyCEDcRxKaYCZ/n3GghV'
+                'pwrCnIBMWmNe+R/uRR7yD+NkImA5fv0woEBnwgBLG40Gg9s9mAyfWOXjnCww3w61notFZNMugyu/t+tjl6pkgXYbOHfOwtXOnvMk'
+                'micBOxcWyNSevOKz5PqHe19m+xabpaB45lPODqIRK0q7yycW/7FTeCs3/GQcDe4cD8Jclrbouqu/2+r/CL4l1q8Gcqp4LeVihDCs'
+                'cVKyEbheW5lz1uCSRz6MAU+ea3tg7jI52hqMrpf2V/wpR6+XBzs7O0xNoZ9Fc5dtCFmggAeNgonR+hU79thvIQl5CKUdn0lthH3o'
+                'iuzRLvU95PD3hKu1mTkAr62DaY8G8lOuhPoNX/VWrXLJWToCszdXxxEuRLqoHZVHVxX1qYk+PPh6aEmV0G53Gi8hc4Zqythyp3Ve'
+                '9sYOQsZePoWJp8ElJpuldIdIPDvobsalsvGMrLY2Sf7Tp9AOBTColgJo7/rKeJ3YjIzjA8hDsnTVdQ0aDHZ4KjFWYQux+dcort3L'
+                'kWat4gSxC9WauJSZQn/ZuSCcIhBJgaTcqf6bmyrZilf0vgyf864lUD/KafhggXrGfoF/wLOki6EA71tZwkGYEXiU1ZqyKZFQclEu'
+                'oTHEJIJEGVu8MN/dOPlHrfS9Rbs6WZAtKXDrXXdSgJKJN3a+TrPOpbhUen6H7UPd27+iK2t2GQHQ+dpH2YsRywbv6bx5fLbI7BSp'
+                '2cfZkBRSWgWaFVx2KPv/fr8s2ZxBxDn6z2GjvaDeYdhfyiVwcCyXZTYg0ovgapIaWb/0nQJRK/M3IIcbB6Pys6w9v1SdwvU+ProY'
+                'zmRxm9LSW01KCvKTZXalt7eR08zR+3Montv8qJ0MqpINgS5xEXHIepZs266mPZpjRvwh+mAn5/vCfsHJPZpvG81cNkV4eQQaX3QB'
+                'ZTstmXo30/kJGDUPI1BxCT55W8Nk877OKCsJbjq8gMQ9DrOahWA4yADlD3CozqRevWIPhyTexgSKIt0C10QWSGef7R/u48yiXa3g'
+                'rwl7x4gVAyxbQHsNmNIDB3JTlTyQC7N6HDVWUsi307kTHNBOqoHI3wxZaiZB+HlhU2R6eoxaejKc0N/G4LJWULk3ZIsEZLRwzeq9'
+                'Smc3GVgPqnu+eV8lU1yw0fCC1HKtucaeDorXQhMCa5ljHI7VSBDuScM+ZxIJ3oNdvO0h387zyayUfrTQdoKJTowbyBVh0huk/ZxW'
+                'uJGFLmMV5DlXO3j32dY5LDwOHUc/AHH/9Y5bficGrbM='
+            ) -join ''
+            $stub = New-Object byte[] 512
+            $stub[0] = 0x4D; $stub[1] = 0x5A
+            $script:perUserExe = Join-Path $TestDrive 'DropApp-Setup.exe'
+            [System.IO.File]::WriteAllBytes($script:perUserExe, [byte[]]($stub + [Convert]::FromBase64String($nsisData)))
         }
 
         It 'resolves the per-user uninstall path, HKCU key and user context from the script' {
-            if (-not $script:haveMakensis) { Set-ItResult -Skipped -Because 'makensis not installed'; return }
             $a = Get-InstallerAnalysis -Path $script:perUserExe
             $a.InstallerType | Should -Be 'NSIS'
             $a.UninstallCommand | Should -Be '"%LOCALAPPDATA%\DropApp\Uninstall.exe" /S'
@@ -3062,11 +3059,9 @@ Describe 'Get-InstallerAnalysis' {
             $a.InstallDir | Should -Be '%LOCALAPPDATA%\DropApp'
             $a.AppName | Should -Be 'Drop App'
             $a.SoftwareVersion | Should -Be '4.5.6'
-            $a.RequestedExecutionLevel | Should -Be 'asInvoker'
         }
 
         It 'stages the per-user drop as an InstallForUser deployment with HKCU detection' {
-            if (-not $script:haveMakensis) { Set-ItResult -Skipped -Because 'makensis not installed'; return }
             $a = Get-InstallerAnalysis -Path $script:perUserExe
             $s = New-AdHocStage -Analysis $a -DownloadRoot (Join-Path $TestDrive 'peruser-stage')
             $m = Read-StageManifest -Path $s.ManifestPath

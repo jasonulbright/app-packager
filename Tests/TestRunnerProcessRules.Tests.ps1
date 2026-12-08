@@ -97,7 +97,11 @@ Describe 'The child runners of the two scripts' {
         $r['quick'].StdOut.Trim() | Should -Be 'out'
         $r['quick'].StdErr.Trim() | Should -Be 'err'
         $r['hang'].TimedOut | Should -BeTrue
-        Get-Process -Id ([int](Wait-File $childFile 5)) -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+        # The job ends the child at once, but the process object can stay a moment on a slow host: wait up to 10 s for it to go.
+        $childPid = [int](Wait-File $childFile 5)
+        $until = (Get-Date).AddSeconds(10)
+        while ((Get-Process -Id $childPid -ErrorAction SilentlyContinue) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 200 }
+        Get-Process -Id $childPid -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
         New-TempCount | Should -Be $before
     }
 
