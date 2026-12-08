@@ -16,7 +16,7 @@ ArpName: KeePassXC
 
 .DESCRIPTION
     Resolves the newest release from the GitHub releases API, downloads the
-    Win64 MSI, stages content to a versioned local folder with ARP detection
+    x64 MSI, stages content to a versioned local folder with ARP detection
     metadata, and creates a ConfigMgr Application with registry-based detection.
 
     ARP detection is derived from MSI properties (ProductCode becomes registry
@@ -127,11 +127,11 @@ function Assert-MsiPayload {
 function Get-LatestKeePassXCRelease {
     <#
     .SYNOPSIS
-        Returns the newest KeePassXC version and its Win64 MSI URL.
+        Returns the newest KeePassXC version and its x64 MSI URL.
     .DESCRIPTION
-        The release also carries a LegacyWindows MSI built for pre-AVX2 CPUs
-        and a matching zip, so the asset name is anchored on the plain Win64
-        MSI rather than the first Windows asset found.
+        The x64 MSI is named -x64.msi from 2.8.0 and -Win64.msi before. Some
+        releases also carry LegacyWindows and ARM64 MSIs, so the asset name is
+        anchored on the plain x64 MSI rather than the first Windows asset found.
     #>
     param([switch]$Quiet)
 
@@ -142,13 +142,13 @@ function Get-LatestKeePassXCRelease {
         $json = (Invoke-QueryCurl -L --fail --silent --show-error -H "User-Agent: app-packager" @(Get-GitHubApiCurlArgs) $GitHubApiUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to query GitHub releases API." }
 
-        $release = Select-GitHubReleaseByAsset -Releases @(ConvertFrom-Json $json) -AssetFilter { $_.name -match '^KeePassXC-(\d+(?:\.\d+)+)-Win64\.msi$' }
+        $release = Select-GitHubReleaseByAsset -Releases @(ConvertFrom-Json $json) -AssetFilter { $_.name -match '^KeePassXC-(\d+(?:\.\d+)+)-(?:Win64|x64)\.msi$' }
         $asset = $release.assets |
-            Where-Object { $_.name -match '^KeePassXC-(\d+(?:\.\d+)+)-Win64\.msi$' } |
+            Where-Object { $_.name -match '^KeePassXC-(\d+(?:\.\d+)+)-(?:Win64|x64)\.msi$' } |
             Select-Object -First 1
-        if (-not $asset) { throw "Could not locate a Win64 MSI asset in the latest release." }
+        if (-not $asset) { throw "Could not locate an x64 MSI asset in the latest release." }
 
-        $version = [regex]::Match($asset.name, '^KeePassXC-(?<ver>\d+(?:\.\d+)+)-Win64\.msi$').Groups['ver'].Value
+        $version = [regex]::Match($asset.name, '^KeePassXC-(?<ver>\d+(?:\.\d+)+)-(?:Win64|x64)\.msi$').Groups['ver'].Value
 
         Write-Log "Latest KeePassXC version     : $version" -Quiet:$Quiet
 

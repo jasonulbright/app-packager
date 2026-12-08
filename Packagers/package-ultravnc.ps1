@@ -163,20 +163,25 @@ exit $proc.ExitCode
 function Get-UltraVncSetupPath {
     <#
     .SYNOPSIS
-        Returns the category-relative path of the x64 setup entry for a
-        release, or nothing when the detail page does not list it.
+        Returns the relative path of the x64 setup entry for a release, or
+        nothing when the detail page does not list it.
     .DESCRIPTION
         The detail page links the entry under /all/summary/ or under
         /component/jdownloads/summary/, with or without a query string. The
-        download handler takes the same relative path under
-        /component/jdownloads/send/.
+        download handler takes the same relative path under /all/send/0/. The
+        entry is named "<id>-ultravnc-1830-x64-setup.html" or
+        "<id>-ultravnc-1-8-3-2-x64-installer.html". A development build
+        carries "-dev-" before the architecture and is not matched.
     #>
     param(
         [Parameter(Mandatory)][AllowEmptyString()][string]$Html,
-        [Parameter(Mandatory)][string]$Compact
+        [Parameter(Mandatory)][string]$Compact,
+        [AllowEmptyString()][string]$Dashed = ''
     )
 
-    $rx = [regex]('href\s*=\s*"/(?:all|component/jdownloads)/summary/(?<path>[^"?]*?' + [regex]::Escape($Compact) + '-x64-setup\.html(?:\?[^"]*)?)"')
+    $slug = [regex]::Escape($Compact)
+    if ($Dashed) { $slug = '(?:' + $slug + '|' + [regex]::Escape($Dashed) + ')' }
+    $rx = [regex]('href\s*=\s*"/(?:all|component/jdownloads)/summary/(?<path>[^"?]*?' + $slug + '-x64-(?:setup|installer)\.html(?:\?[^"]*)?)"')
     $m = $rx.Match($Html)
     if (-not $m.Success) { return $null }
     return $m.Groups['path'].Value
@@ -214,22 +219,28 @@ function Get-LatestUltraVncRelease {
             throw "Could not locate any release entries on the UltraVNC download index."
         }
 
-        $best = @($entries) | Sort-Object { [version]$_.Version } -Descending | Select-Object -First 1
-        $version = $best.Version
-        $compact = $version -replace '\.', ''
+        # The index also lists development builds. Their detail page has no
+        # release setup entry, so the newest release that has one is taken.
+        $setupPath = $null
+        $version = ''
+        $candidates = @($entries | Sort-Object { [version]$_.Version } -Descending | Select-Object -First 6)
+        foreach ($best in $candidates) {
+            $version = $best.Version
+            $detailUrl = $SiteRoot + $best.Href
+            Write-Log "Release detail page          : $detailUrl" -Quiet:$Quiet
 
-        $detailUrl = $SiteRoot + $best.Href
-        Write-Log "Release detail page          : $detailUrl" -Quiet:$Quiet
+            $detailHtml = (Invoke-QueryCurl -L --fail --silent --show-error (ConvertTo-SafeCurlUrl $detailUrl)) -join "`n"
+            if ($LASTEXITCODE -ne 0) { throw "Failed to fetch UltraVNC release detail page: $detailUrl" }
 
-        $detailHtml = (Invoke-QueryCurl -L --fail --silent --show-error (ConvertTo-SafeCurlUrl $detailUrl)) -join "`n"
-        if ($LASTEXITCODE -ne 0) { throw "Failed to fetch UltraVNC release detail page: $detailUrl" }
-
-        $setupPath = Get-UltraVncSetupPath -Html $detailHtml -Compact $compact
+            $setupPath = Get-UltraVncSetupPath -Html $detailHtml -Compact ($version -replace '\.', '') -Dashed ($version -replace '\.', '-')
+            if ($setupPath) { break }
+            Write-Log "UltraVNC $version has no release x64 setup entry; skipped." -Quiet:$Quiet
+        }
         if (-not $setupPath) {
-            throw "Could not locate the x64 setup entry for UltraVNC $version on $detailUrl"
+            throw "Could not locate an x64 setup entry in the newest $($candidates.Count) UltraVNC releases."
         }
 
-        $sendUrl = "$SiteRoot/component/jdownloads/send/$setupPath"
+        $sendUrl = "$SiteRoot/all/send/0/$setupPath"
 
         $stub = (Invoke-QueryCurl -L --fail --silent --show-error (ConvertTo-SafeCurlUrl $sendUrl)) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch UltraVNC download handler: $sendUrl" }

@@ -130,7 +130,7 @@ function Get-LatestNetworkManagerRelease {
         $json = (Invoke-QueryCurl -L --fail --silent --show-error @(Get-GitHubApiCurlArgs) $GitHubApiUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to query GitHub releases API." }
 
-        $release = Select-GitHubReleaseByAsset -Releases @(ConvertFrom-Json $json) -AssetFilter { $_.name -match '(?i)^NETworkManager_.*_Setup\.msi$' }
+        $release = Select-GitHubReleaseByAsset -Releases @(ConvertFrom-Json $json) -AssetFilter { $_.name -match '(?i)^NETworkManager_[\d.]+_Setup(?:_win-x64)?\.msi$' }
         if ($release.prerelease) { throw "Latest NETworkManager release is flagged prerelease; refusing to stage." }
 
         $version = $release.tag_name -replace '^v', ''
@@ -139,7 +139,7 @@ function Get-LatestNetworkManagerRelease {
         }
 
         $asset = $release.assets |
-            Where-Object { $_.name -match '(?i)^NETworkManager_.*_Setup\.msi$' } |
+            Where-Object { $_.name -match '(?i)^NETworkManager_[\d.]+_Setup(?:_win-x64)?\.msi$' } |
             Select-Object -First 1
         if (-not $asset) { throw "No Setup MSI asset found in the latest release." }
 

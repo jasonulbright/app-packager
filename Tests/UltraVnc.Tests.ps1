@@ -62,6 +62,16 @@ Describe 'UltraVNC setup entry on the release detail page' {
         Get-UltraVncSetupPath -Html $Html -Compact '1830' | Should -Be $Expected
     }
 
+    It 'reads the installer entry named with dashes' {
+        $html = '<a href="/all/summary/3-setup/520-ultravnc-1-8-3-2-x64-installer.html">x64</a>'
+        Get-UltraVncSetupPath -Html $html -Compact '1832' -Dashed '1-8-3-2' | Should -Be '3-setup/520-ultravnc-1-8-3-2-x64-installer.html'
+    }
+
+    It 'does not take a development build' {
+        $html = '<a href="/all/summary/3-setup/530-ultravnc-1832-dev-x64-setup.html">x64</a>'
+        Get-UltraVncSetupPath -Html $html -Compact '1832' -Dashed '1-8-3-2' | Should -BeNullOrEmpty
+    }
+
     It 'returns nothing when the release has no x64 setup entry: <Name>' -TestCases @(
         @{ Name = 'other release'; Html = '<a href="/all/summary/3-setup/508-ultravnc-1829-x64-setup.html">x64</a>' }
         @{ Name = 'x86 and msi only'; Html = '<a href="/all/summary/3-setup/506-ultravnc-1830-x86-setup.html">x86</a><a href="/all/summary/3-setup/509-ultravnc-1830-msi-x64.html">msi</a>' }
