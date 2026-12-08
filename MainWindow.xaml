@@ -442,6 +442,7 @@
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <CheckBox IsChecked="{Binding Selected, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}"
+                                          ToolTip="Include this application in the actions for selected applications."
                                           HorizontalAlignment="Center"
                                           VerticalAlignment="Center"/>
                             </DataTemplate>
@@ -450,6 +451,7 @@
                     <!-- The icon comes from the icon pack, read into memory and set on the image by
                          the row loading code (no binding); a packager without an icon shows a placeholder. -->
                     <DataGridTemplateColumn x:Name="colIcon" Width="44" MinWidth="44" CanUserSort="False" CanUserResize="False">
+                        <DataGridTemplateColumn.HeaderStyle><Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource MahApps.Styles.DataGridColumnHeader}"><Setter Property="Padding" Value="6,0,6,0"/><Setter Property="HorizontalContentAlignment" Value="Left"/><Setter Property="ToolTip" Value="The icon of the application."/></Style></DataGridTemplateColumn.HeaderStyle>
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <Image Width="24" Height="24" Stretch="Uniform"

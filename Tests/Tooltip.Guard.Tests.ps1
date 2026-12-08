@@ -12,22 +12,8 @@ BeforeAll {
     $script:XamlDocs = @(Get-XamlDocument)
     $script:ControlType = 'Button', 'CheckBox', 'ToggleButton', 'RadioButton', 'TextBox', 'ComboBox', 'PasswordBox', 'DataGrid', 'ListBox', 'ListView', 'TreeView', 'ToggleSwitch', 'Slider', 'NumericUpDown'
 
-    # A control that explains itself by its label, or that holds only line numbers, needs no tooltip.
-    $script:Exempt = @{
-        btnClose        = 'The label says what it does.'
-        btnCancel       = 'The label says what it does.'
-        btnOk           = 'The label says what it does.'
-        btnContinue     = 'The label says what it does.'
-        btnNameOk       = 'The label says what it does.'
-        btnNameCancel   = 'The label says what it does.'
-        btnDropCancel   = 'The label says what it does.'
-        btnCmCancel     = 'The label says what it does.'
-        btnReviewCancel = 'The label says what it does.'
-        btnUnsavedCancel = 'The label says what it does.'
-        txtNameValue    = 'The prompt above the box says what to type.'
-        txtScriptGutter = 'Line numbers of the script. It takes no input.'
-        txtDetectGutter = 'Line numbers of the detection script. It takes no input.'
-    }
+    # No control is exempt. Q-222 gave a tip to the buttons that the label explained and to the line number boxes.
+    $script:Exempt = @{}
 
     function Get-ControlWithoutTip {
         param($Doc)

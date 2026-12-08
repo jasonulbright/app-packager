@@ -5927,6 +5927,9 @@ $script:GridHeaderTip = @{
         'Vendor URL'          = 'The vendor web page of the application.'
         'Last Checked (UTC)'  = 'When the version check last ran.'
     }
+    dgAppGrid = @{
+        '' = 'Check an application to include it in the action for checked applications.'
+    }
     dgApps = @{
         'Track'          = 'Track the application in One Click.'
         'ConfigMgr'      = 'Publish the application to ConfigMgr.'
@@ -5935,9 +5938,11 @@ $script:GridHeaderTip = @{
         'Cadence (Days)' = 'Days that a version check stays fresh for the application.'
     }
     gridDiscover = @{
+        ''               = 'Check an application to include it.'
         'Inventory Name' = 'The name in hardware inventory.'
     }
     gridCves = @{
+        'CVE'      = 'The ID of the CVE.'
         'CVSS'     = 'The severity score of the CVE.'
         'EPSS'     = 'The probability that the CVE is exploited.'
         'KEV'      = 'Yes when the CVE is in the Known Exploited Vulnerabilities catalog.'
@@ -5950,9 +5955,11 @@ $script:GridHeaderTip = @{
         'Intune'        = 'Publish the application to Intune.'
         'Last Published' = 'When the application was last published.'
         'Planned'       = 'The action that the plan has for the application.'
+        'WSUS Result'   = 'The result of the WSUS publish step.'
         'Reason'        = 'Why the plan has this action.'
     }
     gridUpdates = @{
+        'Package ID'   = 'The package ID of the update.'
         'Approved For' = 'The groups that the update is approved for.'
     }
     dgDetClauses = @{
@@ -5960,6 +5967,7 @@ $script:GridHeaderTip = @{
         'Subject' = 'What the clause checks.'
     }
     dgRequirements = @{
+        'Rule ID'    = 'The ID of the rule.'
         'Applies To' = 'The variants that the rule applies to.'
     }
     dgVariants = @{
@@ -5980,6 +5988,7 @@ $script:GridHeaderTip = @{
         'Code'     = 'The code of the finding.'
     }
     dgBuilds = @{
+        'Build ID' = 'The ID of the build.'
         'Result' = 'The result of the build.'
     }
 }
@@ -6368,7 +6377,7 @@ $menuCopyCveIds.Header = "Copy CVE IDs"
 
 $menuExportCheckResult = New-Object System.Windows.Controls.MenuItem
 $menuExportCheckResult.Header = "Export Check ConfigMgr results..."
-$menuExportCheckResult.ToolTip = "Saves the result of the last Check ConfigMgr run as a CSV or JSON file. The file type in the dialog chooses all checked applications or only those with an update available."
+$menuExportCheckResult.ToolTip = "Save the result of the last Check ConfigMgr run as a CSV or JSON file."
 $menuSepExport = New-Object System.Windows.Controls.Separator
 $menuSep0 = New-Object System.Windows.Controls.Separator
 
@@ -6998,7 +7007,7 @@ function New-AppFlowPanel {
                                 VerticalAlignment="Center"/>
         <TextBlock Grid.Row="1" Grid.Column="0" Text="Default destinations" VerticalAlignment="Center" FontSize="12" Margin="0,8,8,0"/>
         <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,8,0,0"
-                    ToolTip="The destinations of every tracked app that has no selection of its own in the grid.">
+                    ToolTip="The default destinations of the tracked apps with no selection of their own.">
             <CheckBox x:Name="chkOneClickMecm" ToolTip="Publish to ConfigMgr by default." Content="ConfigMgr" FontSize="12" Margin="0,0,16,0" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
             <CheckBox x:Name="chkOneClickWsus" ToolTip="Publish to WSUS by default." Content="WSUS" FontSize="12" Margin="0,0,16,0" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
             <CheckBox x:Name="chkOneClickIntune" ToolTip="Publish to Intune by default." Content="Intune" FontSize="12" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
@@ -7020,7 +7029,7 @@ function New-AppFlowPanel {
             <DataGridTemplateColumn MinWidth="82" Header="Track" Width="82" CanUserSort="True" SortMemberPath="Tracked">
                 <DataGridTemplateColumn.CellTemplate>
                     <DataTemplate>
-                        <CheckBox IsChecked="{Binding Tracked, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}"
+                        <CheckBox IsChecked="{Binding Tracked, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" ToolTip="Track this application in the version checks."
                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </DataTemplate>
                 </DataGridTemplateColumn.CellTemplate>
@@ -7030,21 +7039,21 @@ function New-AppFlowPanel {
             <DataGridTemplateColumn MinWidth="119" Header="ConfigMgr" Width="119" CanUserSort="True" SortMemberPath="ConfigMgr">
                 <DataGridTemplateColumn.CellTemplate>
                     <DataTemplate>
-                        <CheckBox IsChecked="{Binding ConfigMgr, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <CheckBox IsChecked="{Binding ConfigMgr, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" ToolTip="Publish this application to ConfigMgr by default." HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </DataTemplate>
                 </DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>
             <DataGridTemplateColumn MinWidth="78" Header="WSUS" Width="78" CanUserSort="True" SortMemberPath="WSUS">
                 <DataGridTemplateColumn.CellTemplate>
                     <DataTemplate>
-                        <CheckBox IsChecked="{Binding WSUS, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <CheckBox IsChecked="{Binding WSUS, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" ToolTip="Publish this application to WSUS by default." HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </DataTemplate>
                 </DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>
             <DataGridTemplateColumn MinWidth="89" Header="Intune" Width="89" CanUserSort="True" SortMemberPath="Intune">
                 <DataGridTemplateColumn.CellTemplate>
                     <DataTemplate>
-                        <CheckBox IsChecked="{Binding Intune, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <CheckBox IsChecked="{Binding Intune, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" ToolTip="Publish this application to Intune by default." HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </DataTemplate>
                 </DataGridTemplateColumn.CellTemplate>
             </DataGridTemplateColumn>
@@ -7187,7 +7196,7 @@ function Show-PreviewDialog {
     <DockPanel Margin="12">
         <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
             <Button x:Name="btnCopy" ToolTip="Copy the text to the clipboard."  Content="Copy" Margin="0,0,8,0" Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
-            <Button x:Name="btnClose" Content="Close" IsDefault="True" IsCancel="True" Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
+            <Button x:Name="btnClose" ToolTip="Close this window." Content="Close" IsDefault="True" IsCancel="True" Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
         </StackPanel>
         <TextBox x:Name="txtContent" ToolTip="The text of this window."
                  IsReadOnly="True"
@@ -7393,7 +7402,7 @@ function Show-CommandOverrideDialog {
         <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right">
             <Button x:Name="btnRevert" ToolTip="Clear both commands and use the packager defaults." Content="Revert to Default" Style="{DynamicResource DialogButton}"/>
             <Button x:Name="btnSave" ToolTip="Save both commands."   Content="Save"              Style="{DynamicResource DialogAccentButton}" IsDefault="True"/>
-            <Button x:Name="btnCancel" Content="Cancel"            Style="{DynamicResource DialogButton}" IsCancel="True"/>
+            <Button x:Name="btnCancel" ToolTip="Close the window and keep the commands as they were." Content="Cancel"            Style="{DynamicResource DialogButton}" IsCancel="True"/>
         </StackPanel>
     </Grid>
 </Controls:MetroWindow>
@@ -10812,8 +10821,8 @@ function New-OptionsDialog {
         <Border Grid.Column="0" Grid.ColumnSpan="3" Grid.Row="1"
                 BorderBrush="{DynamicResource MahApps.Brushes.Gray8}" BorderThickness="0,1,0,0">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,12,20,12">
-                <Button x:Name="btnOK"     Content="OK" Margin="0,0,8,0" IsDefault="True" Style="{DynamicResource DialogAccentButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
-                <Button x:Name="btnCancel" Content="Cancel" IsCancel="True" Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
+                <Button x:Name="btnOK" ToolTip="Save the options and close the window."     Content="OK" Margin="0,0,8,0" IsDefault="True" Style="{DynamicResource DialogAccentButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
+                <Button x:Name="btnCancel" ToolTip="Close the window and discard the changes." Content="Cancel" IsCancel="True" Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
             </StackPanel>
         </Border>
     </Grid>
@@ -11075,8 +11084,8 @@ function New-StageReviewDialog {
         <ContentControl Grid.Row="1" x:Name="contentArea" Margin="24,0,12,12"/>
         <Border Grid.Row="2" BorderBrush="{DynamicResource MahApps.Brushes.Gray8}" BorderThickness="0,1,0,0">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,12,20,12">
-                <Button x:Name="btnContinue" Content="Continue" Margin="0,0,8,0" IsDefault="True" Style="{DynamicResource DialogAccentButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
-                <Button x:Name="btnCancel" Content="Cancel" IsCancel="True" Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
+                <Button x:Name="btnContinue" ToolTip="Continue with the settings of this window." Content="Continue" Margin="0,0,8,0" IsDefault="True" Style="{DynamicResource DialogAccentButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
+                <Button x:Name="btnCancel" ToolTip="Close the window and do not continue." Content="Cancel" IsCancel="True" Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
             </StackPanel>
         </Border>
     </Grid>
@@ -13019,7 +13028,7 @@ function Show-DropIntakeDialog {
             <Button x:Name="btnDropSavePackager" ToolTip="Save this installer as a packager script." Content="Save as Packager" Margin="0,0,8,0" Controls:ControlsHelper.ContentCharacterCasing="Normal" Style="{DynamicResource DialogButton}"/>
             <Button x:Name="btnDropStage" ToolTip="Stage the installer without building a ConfigMgr application." Content="Stage" Margin="0,0,8,0" Controls:ControlsHelper.ContentCharacterCasing="Normal" Style="{DynamicResource DialogButton}"/>
             <Button x:Name="btnDropStagePackage" ToolTip="Stage the installer, then build the ConfigMgr application." Content="Stage and Package" Margin="0,0,8,0" Controls:ControlsHelper.ContentCharacterCasing="Normal" Style="{DynamicResource DialogAccentButton}"/>
-            <Button x:Name="btnDropCancel" Content="Cancel" IsCancel="True" Controls:ControlsHelper.ContentCharacterCasing="Normal" Style="{DynamicResource DialogButton}"/>
+            <Button x:Name="btnDropCancel" ToolTip="Close the window without a change." Content="Cancel" IsCancel="True" Controls:ControlsHelper.ContentCharacterCasing="Normal" Style="{DynamicResource DialogButton}"/>
         </StackPanel>
     </Grid>
 </Controls:MetroWindow>
@@ -13138,7 +13147,7 @@ function Show-DropIntakeDialog {
             $btnStagePkg.ToolTip = $PackageUnavailableReason
         }
         elseif (-not $confirmed) {
-            $btnStagePkg.ToolTip = 'Confirm the predicted values first. Packaging a wrong silent switch deploys a broken app.'
+            $btnStagePkg.ToolTip = 'Confirm the predicted values first, because a wrong silent switch deploys a broken app.'
         }
         else {
             $btnStagePkg.ToolTip = 'Stage the installer, then build the ConfigMgr application.'
@@ -14299,7 +14308,7 @@ function Show-CmImportDialog {
                 <Button x:Name="btnCmConvert" Content="Convert" Margin="0,0,8,0"
                         Style="{DynamicResource DialogAccentButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"
                         ToolTip="Copy the content and make the Intune app folders."/>
-                <Button x:Name="btnCmCancel" Content="Cancel" IsCancel="True"
+                <Button x:Name="btnCmCancel" ToolTip="Close the window without converting the application." Content="Cancel" IsCancel="True"
                         Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
             </WrapPanel>
         </Border>
@@ -14568,7 +14577,7 @@ function Show-IntuneReviewDialog {
             <Button x:Name="btnReviewAccept" ToolTip="Accept the dropped requirements and continue." Content="Accept Dropped Requirements and Continue" Margin="0,0,8,0"
                     Style="{DynamicResource DialogButton}"
                     Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
-            <Button x:Name="btnReviewCancel" Content="Cancel" IsCancel="True"
+            <Button x:Name="btnReviewCancel" ToolTip="Close the window and publish nothing." Content="Cancel" IsCancel="True"
                     Style="{DynamicResource DialogButton}"
                     Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
         </StackPanel>
@@ -14913,7 +14922,7 @@ function Show-CveDetailDialog {
         </DataGrid>
         <Border Grid.Row="2" BorderBrush="{DynamicResource MahApps.Brushes.Gray8}" BorderThickness="0,1,0,0">
             <DockPanel Margin="16,10,16,10">
-                <Button x:Name="btnClose" DockPanel.Dock="Right" Content="Close"
+                <Button x:Name="btnClose" ToolTip="Close this window." DockPanel.Dock="Right" Content="Close"
                         Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
                 <StackPanel Orientation="Horizontal">
                     <Button x:Name="btnRefresh" Content="Refresh" Margin="0,0,8,0"
@@ -15207,7 +15216,7 @@ function Show-OneClickPlanDialog {
                 <DataGridTemplateColumn MinWidth="95" x:Name="colInclude" Header="Include" Width="95">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
-                            <CheckBox IsChecked="{Binding Include, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" Tag="Include" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <CheckBox IsChecked="{Binding Include, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" ToolTip="Include this application in the One Click plan." Tag="Include" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
@@ -15216,21 +15225,21 @@ function Show-OneClickPlanDialog {
                 <DataGridTemplateColumn MinWidth="119" x:Name="colMecm" Header="ConfigMgr" Width="119">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
-                            <CheckBox IsChecked="{Binding ConfigMgr, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" Tag="ConfigMgr" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <CheckBox IsChecked="{Binding ConfigMgr, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" ToolTip="Publish this application to ConfigMgr in the One Click plan." Tag="ConfigMgr" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
                 <DataGridTemplateColumn MinWidth="78" x:Name="colWsus" Header="WSUS" Width="78">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
-                            <CheckBox IsChecked="{Binding WSUS, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" Tag="WSUS" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <CheckBox IsChecked="{Binding WSUS, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" ToolTip="Publish this application to WSUS in the One Click plan." Tag="WSUS" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
                 <DataGridTemplateColumn MinWidth="89" x:Name="colIntune" Header="Intune" Width="89">
                     <DataGridTemplateColumn.CellTemplate>
                         <DataTemplate>
-                            <CheckBox IsChecked="{Binding Intune, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" Tag="Intune" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <CheckBox IsChecked="{Binding Intune, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}" ToolTip="Publish this application to Intune in the One Click plan." Tag="Intune" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </DataTemplate>
                     </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
@@ -15245,7 +15254,7 @@ function Show-OneClickPlanDialog {
         </DataGrid>
         <Border Grid.Row="2" BorderBrush="{DynamicResource MahApps.Brushes.Gray8}" BorderThickness="0,1,0,0">
             <DockPanel Margin="16,10,16,10">
-                <Button x:Name="btnClose" DockPanel.Dock="Right" Content="Close"
+                <Button x:Name="btnClose" ToolTip="Close this window." DockPanel.Dock="Right" Content="Close"
                         Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
                 <Button x:Name="btnCancelRun" DockPanel.Dock="Right" Content="Cancel" Margin="0,0,8,0" Visibility="Collapsed"
                         Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"
@@ -15929,7 +15938,7 @@ function Show-WorkbenchUnsavedDialog {
             <Button x:Name="btnUnsavedDiscard" ToolTip="Discard the changes and continue." Content="Discard" Margin="0,0,8,0"
                     Style="{DynamicResource DialogButton}"
                     Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
-            <Button x:Name="btnUnsavedCancel" Content="Cancel" IsCancel="True"
+            <Button x:Name="btnUnsavedCancel" ToolTip="Go back to the window and keep the changes." Content="Cancel" IsCancel="True"
                     Style="{DynamicResource DialogButton}"
                     Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
         </StackPanel>
@@ -15979,12 +15988,12 @@ function Show-WorkbenchNameDialog {
     </Window.Resources>
     <StackPanel Margin="18,16,18,14">
         <TextBlock x:Name="txtNamePrompt" FontSize="12" Margin="0,0,0,8"/>
-        <TextBox x:Name="txtNameValue" FontSize="12" Height="28" Margin="0,0,0,16"/>
+        <TextBox x:Name="txtNameValue" ToolTip="Enter the name of the profile." FontSize="12" Height="28" Margin="0,0,0,16"/>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button x:Name="btnNameOk" Content="OK" Margin="0,0,8,0" IsDefault="True"
+            <Button x:Name="btnNameOk" ToolTip="Accept the name and close the window." Content="OK" Margin="0,0,8,0" IsDefault="True"
                     Style="{DynamicResource DialogAccentButton}"
                     Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
-            <Button x:Name="btnNameCancel" Content="Cancel" IsCancel="True"
+            <Button x:Name="btnNameCancel" ToolTip="Close the window without a name." Content="Cancel" IsCancel="True"
                     Style="{DynamicResource DialogButton}"
                     Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
         </StackPanel>
@@ -18049,8 +18058,8 @@ function Show-WsusPasswordPrompt {
         <TextBlock x:Name="txtPrompt" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,10"/>
         <PasswordBox x:Name="pwdValue" ToolTip="Type the value that the prompt asks for." FontSize="13" Margin="0,0,0,14"/>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button x:Name="btnOk" Content="OK" Margin="0,0,8,0" IsDefault="True" Style="{DynamicResource DialogAccentButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
-            <Button x:Name="btnCancel" Content="Cancel" IsCancel="True" Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
+            <Button x:Name="btnOk" ToolTip="Use this password for the certificate and close the window." Content="OK" Margin="0,0,8,0" IsDefault="True" Style="{DynamicResource DialogAccentButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
+            <Button x:Name="btnCancel" ToolTip="Close the window without a password." Content="Cancel" IsCancel="True" Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
         </StackPanel>
     </StackPanel>
 </Controls:MetroWindow>
@@ -18118,7 +18127,7 @@ function Show-WsusPublishedUpdatesDialog {
         </DataGrid>
         <Border Grid.Row="2" BorderBrush="{DynamicResource MahApps.Brushes.Gray8}" BorderThickness="0,1,0,0">
             <DockPanel Margin="16,10,16,10">
-                <Button x:Name="btnClose" DockPanel.Dock="Right" Content="Close" IsCancel="True"
+                <Button x:Name="btnClose" ToolTip="Close this window." DockPanel.Dock="Right" Content="Close" IsCancel="True"
                         Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
                 <Button x:Name="btnCatalog" DockPanel.Dock="Right" Content="Catalog Import" Margin="0,0,8,0"
                         Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"
@@ -18262,7 +18271,7 @@ function Show-WsusCatalogImportDialog {
         <TextBox Grid.Row="3" x:Name="txtResults" ToolTip="The result of the import." IsReadOnly="True" TextWrapping="Wrap" FontFamily="Consolas" FontSize="12"
                  VerticalScrollBarVisibility="Auto"/>
         <DockPanel Grid.Row="4" Margin="0,10,0,0">
-            <Button x:Name="btnClose" DockPanel.Dock="Right" Content="Close" IsCancel="True"
+            <Button x:Name="btnClose" ToolTip="Close this window." DockPanel.Dock="Right" Content="Close" IsCancel="True"
                     Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
             <TextBlock x:Name="txtStatus" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"/>
         </DockPanel>
