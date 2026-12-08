@@ -1,5 +1,13 @@
 # Changelog
 
+## [2026.12.08.0182] - 2026-12-08
+
+### Fixed
+
+- Find the current KeePassXC and NETworkManager releases.
+- Use the current download link for ODBC Driver 18.
+- Stage Inkscape, SyncBackFree, UltraVNC and Bambu Studio again.
+
 ## [2026.12.07.0181] - 2026-12-07
 
 ### Changed
