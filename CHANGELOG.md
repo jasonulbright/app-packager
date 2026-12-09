@@ -1,5 +1,11 @@
 # Changelog
 
+## [2026.12.08.0183] - 2026-12-08
+
+### Changed
+
+- Read Discover inventory from the site database or ConfigMgr administration service.
+
 ## [2026.12.08.0182] - 2026-12-08
 
 ### Fixed

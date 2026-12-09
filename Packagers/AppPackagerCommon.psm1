@@ -8264,7 +8264,7 @@ function Get-LatestCorrettoRelease {
 # outside this process; the site folder is the store.
 
 $script:AppSiteScopedKeys = @(
-    'SiteCode', 'ProviderMachineName', 'FileShareRoot', 'ContentDistribution', 'Wsus', 'DistributionOverrides',
+    'SiteCode', 'ProviderMachineName', 'DiscoverySource', 'FileShareRoot', 'ContentDistribution', 'Wsus', 'DistributionOverrides',
     'DiscoverySqlServer', 'DiscoverySqlInstance', 'DiscoverySqlPort', 'DiscoverySqlDatabase'
 )
 $script:AppSiteStateKeys = @('LastCmVersion', 'LastCmChecked', 'LastCmSite')
@@ -8793,6 +8793,7 @@ $script:AppSiteFileItems = @(
     [pscustomobject]@{ Id = 'apd.wsus'; Label = 'WSUS server settings'; Keys = @('Wsus'); Environment = $true }
     [pscustomobject]@{ Id = 'apd.sql-server'; Label = 'Discovery SQL Server'; Keys = @('DiscoverySqlServer'); Environment = $true }
     [pscustomobject]@{ Id = 'apd.sql-database'; Label = 'Discovery SQL database'; Keys = @('DiscoverySqlDatabase'); Environment = $true }
+    [pscustomobject]@{ Id = 'apd.discovery-source'; Label = 'Discover inventory source'; Keys = @('DiscoverySource'); Environment = $false; DefaultKey = 'DiscoverySource'; DefaultValue = 'SqlDatabase' }
     [pscustomobject]@{ Id = 'apd.provider'; Label = 'SMS Provider (server FQDN)'; Keys = @('ProviderMachine'); Environment = $true }
 )
 
@@ -8978,6 +8979,8 @@ function Export-AppSiteFile {
         foreach ($key in $item.Keys) {
             if ($key.Split('.')[-1] -match $script:AppSiteSecretName) { continue }
             $value = Get-AppSiteFileValue -Object $source -Path $key
+            if ($item.Id -ceq 'apd.discovery-source' -and [string]$value -ine 'AdminService') { continue }
+            if ($key -ceq $item.DefaultKey -and [string]$value -ceq [string]$item.DefaultValue) { continue }
             # The source was read from the file just now and is not used again, so a copy is needed only where a value passes on as it is.
             if ($key -ne 'DistributionOverrides') { $value = ConvertTo-AppSiteCopy -Value $value }
             # An empty container Apps is no setting: Desktop would read it as an application. The merge also cleans the secrets.
@@ -8993,6 +8996,7 @@ function Export-AppSiteFile {
     $identity = Read-AppSiteJson -Path (Join-Path $folder 'site.json')
     if ($identity -and $identity.label) { $label = ConvertTo-AppSiteFileLabel -Label ([string]$identity.label) }
     $scopeItems = foreach ($item in $script:AppSiteFileItems) {
+        if ($item.Id -ceq 'apd.discovery-source' -and -not ($ids -contains $item.Id)) { continue }
         [ordered]@{ id = $item.Id; keys = @($item.Keys); environmentValue = [bool]$item.Environment; present = [bool]($ids -contains $item.Id) }
     }
     $scope = [ordered]@{ items = @($scopeItems); neverExported = @('apd.site-code', 'apd.github-token', 'apd.intune-secret', 'apd.feed-credentials', 'apd.nvd-key', 'apd.check-cm-result', 'apd.inventory', 'apd.site-operations', 'apd.deployments') }

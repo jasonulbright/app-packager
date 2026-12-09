@@ -464,6 +464,199 @@ function Get-CMInventorySnapshot {
 }
 
 # ---------------------------------------------------------------------------
+# Administration Service access
+# ---------------------------------------------------------------------------
+
+function Invoke-DiscoveryAdminServiceRequest {
+    param([Parameter(Mandatory)][Uri]$Uri, [ValidateRange(1, 600)][int]$TimeoutSeconds = 30)
+    $request = [System.Net.HttpWebRequest]::Create($Uri)
+    $request.Method = 'GET'
+    $request.UseDefaultCredentials = $true
+    $request.AllowAutoRedirect = $false
+    $request.Timeout = [int][Math]::Min([int]::MaxValue, ([long]$TimeoutSeconds * 1000L))
+    $request.ReadWriteTimeout = $request.Timeout
+    $response = $null
+    $stream = $null
+    $buffer = $null
+    $memory = $null
+    try {
+        try { $response = $request.GetResponse() }
+        catch [System.Net.WebException] {
+            if ($_.Exception.Response) {
+                $response = $_.Exception.Response
+                return [pscustomobject]@{ Status = [int]$response.StatusCode; Body = '' }
+            }
+            throw
+        }
+        $stream = $response.GetResponseStream()
+        $memory = New-Object System.IO.MemoryStream
+        $buffer = New-Object byte[] 81920
+        $limit = 64MB
+        while (($read = $stream.Read($buffer, 0, $buffer.Length)) -gt 0) {
+            if ($memory.Length + $read -gt $limit) {
+                $tooLarge = New-Object System.InvalidOperationException -ArgumentList 'The administration service response exceeds 64 MiB.'
+                $tooLarge.Data['ResponseTooLarge'] = '1'
+                throw $tooLarge
+            }
+            $memory.Write($buffer, 0, $read)
+        }
+        $memory.Position = 0
+        $reader = New-Object System.IO.StreamReader($memory, [System.Text.Encoding]::UTF8, $true, 1024, $true)
+        try { $body = $reader.ReadToEnd() } finally { $reader.Dispose() }
+        return [pscustomobject]@{ Status = [int]$response.StatusCode; Body = $body }
+    }
+    finally {
+        if ($stream) { $stream.Dispose() }
+        if ($memory) { $memory.Dispose() }
+        if ($response) { $response.Dispose() }
+    }
+}
+
+function Get-DiscoveryAdminServiceItems {
+    param([Parameter(Mandatory)][string]$ProviderMachineName, [Parameter(Mandatory)][string]$RelativeUri,
+        [Parameter(Mandatory)][string]$ClassName, [ValidateRange(1, 600)][int]$TimeoutSeconds = 30,
+        [hashtable]$OperationState, [scriptblock]$ItemConsumer)
+    $hostName = $ProviderMachineName.Trim().TrimEnd('/')
+    if ($hostName -match '^https?://') { throw 'Enter the SMS Provider computer name, without a URL scheme.' }
+    if ($hostName -match '[/\\?#@]') { throw 'The SMS Provider computer name is not valid.' }
+    $base = 'https://' + $hostName + '/AdminService/'
+    $next = $RelativeUri
+    $items = New-Object System.Collections.Generic.List[object]
+    $totalCount = 0
+    for ($page = 0; $page -lt 1000; $page++) {
+        if ($OperationState) { $OperationState.Cancellation.Token.ThrowIfCancellationRequested() }
+        $uri = [Uri]::new([Uri]$base, $next)
+        if ($uri.Scheme -ne 'https' -or $uri.Host -ne $hostName -or $uri.Port -ne 443 -or -not $uri.AbsolutePath.StartsWith('/AdminService/', [StringComparison]::OrdinalIgnoreCase)) {
+            throw 'The administration service returned a page outside the configured SMS Provider. The scan has no result.'
+        }
+        try {
+            $response = Invoke-DiscoveryAdminServiceRequest -Uri $uri -TimeoutSeconds $TimeoutSeconds
+        }
+        catch {
+            if ($OperationState -and $OperationState.Cancellation.Token.IsCancellationRequested) { throw }
+            $status = 0
+            try { $status = [int]$_.Exception.Response.StatusCode } catch { $null = $_ }
+            $isTooLarge = $null -ne $_.Exception.Data -and $_.Exception.Data.Contains('ResponseTooLarge')
+            if ($isTooLarge) { $status = 413 }
+            if ($status -eq 401 -or $status -eq 403) {
+                throw "The signed-in Windows account cannot read $ClassName through the administration service on $hostName. Check its ConfigMgr role and scope."
+            }
+            if ($status -ge 400 -and $status -lt 500 -and $status -notin @(408, 413, 429)) { throw "The administration service on $hostName rejected the $ClassName query (HTTP $status). Check the SMS Provider and ConfigMgr role." }
+            $failure = New-Object System.InvalidOperationException -ArgumentList "The administration service on $hostName could not read $ClassName. Check the provider host, HTTPS certificate, account role, AdminService.log and SMSProv.log.", $_.Exception
+            $failure.Data['UserMessage'] = '1'
+            if ($status -eq 408 -or $status -eq 413 -or $status -eq 429 -or $status -ge 500) { $failure.Data['CanSplit'] = '1' }
+            elseif ($status -eq 0) {
+                $cause = $_.Exception
+                while ($cause) {
+                    if ($cause -is [System.OperationCanceledException] -or $cause -is [System.TimeoutException]) { $failure.Data['CanSplit'] = '1'; break }
+                    if ($cause -is [System.Net.WebException] -and $cause.Status -in @([System.Net.WebExceptionStatus]::Timeout, [System.Net.WebExceptionStatus]::ConnectFailure, [System.Net.WebExceptionStatus]::ReceiveFailure, [System.Net.WebExceptionStatus]::ConnectionClosed)) { $failure.Data['CanSplit'] = '1'; break }
+                    $cause = $cause.InnerException
+                }
+            }
+            throw $failure
+        }
+        $status = [int]$response.Status
+        if ($status -lt 200 -or $status -gt 299) {
+            if ($status -eq 401 -or $status -eq 403) { throw "The signed-in Windows account cannot read $ClassName through the administration service on $hostName. Check its ConfigMgr role and scope." }
+            if ($status -ge 400 -and $status -lt 500 -and $status -notin @(408, 413, 429)) { throw "The administration service on $hostName rejected the $ClassName query (HTTP $status). Check the SMS Provider and ConfigMgr role." }
+            $failure = New-Object System.InvalidOperationException -ArgumentList "The administration service on $hostName rejected the $ClassName query (HTTP $status). Check AdminService.log and SMSProv.log.", $null
+            $failure.Data['UserMessage'] = '1'
+            if ($status -eq 408 -or $status -eq 413 -or $status -eq 429 -or $status -ge 500) { $failure.Data['CanSplit'] = '1' }
+            throw $failure
+        }
+        try { $answer = ConvertFrom-Json -InputObject ([string]$response.Body) -ErrorAction Stop }
+        catch { throw "The administration service on $hostName returned an unreadable answer for $ClassName. The scan has no result." }
+        if ($null -eq $answer -or $null -eq $answer.PSObject.Properties['value']) {
+            throw "The administration service on $hostName returned an unexpected answer for $ClassName. The scan has no result."
+        }
+        $pageItems = $answer.value
+        if ($null -eq $pageItems -or $pageItems -isnot [System.Array]) {
+            throw "The administration service on $hostName returned an unexpected answer for $ClassName. The scan has no result."
+        }
+        foreach ($item in $pageItems) {
+            if ($null -eq $item -or $item -is [string] -or $item -is [ValueType] -or ($item -is [System.Collections.IEnumerable] -and $item -isnot [System.Collections.IDictionary])) {
+                throw "The administration service on $hostName returned an unexpected answer for $ClassName. The scan has no result."
+            }
+            if ($ItemConsumer) { & $ItemConsumer $item | Out-Null } else { [void]$items.Add($item) }
+            $totalCount++
+        }
+        $link = ''
+        $nextProperty = $answer.PSObject.Properties['@odata.nextLink']
+        if ($nextProperty) { $link = [string]$nextProperty.Value }
+        if (-not $link) { if ($ItemConsumer) { return $totalCount }; return $items.ToArray() }
+        $nextUri = $null
+        if (-not [Uri]::TryCreate([Uri]$uri, $link, [ref]$nextUri) -or $nextUri.Scheme -ne 'https' -or $nextUri.Host -ne $hostName -or $nextUri.Port -ne 443 -or -not $nextUri.AbsolutePath.StartsWith('/AdminService/', [StringComparison]::OrdinalIgnoreCase)) {
+            throw 'The administration service returned a page outside the configured SMS Provider. The scan has no result.'
+        }
+        $next = $nextUri.PathAndQuery.Substring('/AdminService/'.Length)
+    }
+    throw "The administration service returned more than 1000 pages for $ClassName. The scan has no result."
+}
+
+function Get-DiscoveryAdminServiceInventorySnapshot {
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$ProviderMachineName, [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9]{3}$')][string]$SiteCode,
+        [ValidateRange(1, 600)][int]$TimeoutSeconds = 30, [hashtable]$OperationState, [switch]$TestOnly)
+
+    $provider = $ProviderMachineName.Trim().TrimEnd('/')
+    if (-not $provider) { throw 'Set the SMS Provider host in Options, Connections, ConfigMgr.' }
+    $siteUri = 'wmi/SMS_Identification?$select=ThisSiteCode'
+    $site = @(Get-DiscoveryAdminServiceItems -ProviderMachineName $provider -RelativeUri $siteUri -ClassName 'SMS_Identification' -TimeoutSeconds $TimeoutSeconds -OperationState $OperationState)
+    $served = @($site | ForEach-Object { [string]$_.ThisSiteCode } | Where-Object { $_.Trim() })
+    if ($served.Count -ne 1 -or $served[0].Trim() -ine $SiteCode.Trim()) {
+        if ($served.Count -eq 1) { throw "The SMS Provider $provider serves site $($served[0]), but the site code in Options is $SiteCode. The scan has no result." }
+        throw "The administration service on $provider did not name its site. Check the provider host and ConfigMgr role."
+    }
+
+    $appFilter = [Uri]::EscapeDataString('IsExpired eq false')
+    $applications = @(Get-DiscoveryAdminServiceItems -ProviderMachineName $provider -RelativeUri "wmi/SMS_ApplicationLatest?`$select=LocalizedDisplayName&`$filter=$appFilter$(if ($TestOnly) { '&$top=1' })" -ClassName 'SMS_ApplicationLatest' -TimeoutSeconds $TimeoutSeconds -OperationState $OperationState)
+    $applicationNames = @($applications | ForEach-Object { [string]$_.LocalizedDisplayName } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    if ($TestOnly) {
+        foreach ($className in 'SMS_G_System_ADD_REMOVE_PROGRAMS', 'SMS_G_System_ADD_REMOVE_PROGRAMS_64') {
+            $filter = [Uri]::EscapeDataString("DisplayName ne '' and ResourceID ge 16777216 and ResourceID lt 16777217")
+            $null = @(Get-DiscoveryAdminServiceItems -ProviderMachineName $provider -RelativeUri "wmi/${className}?`$select=DisplayName,Version&`$filter=$filter&`$top=1" -ClassName $className -TimeoutSeconds $TimeoutSeconds -OperationState $OperationState)
+        }
+        return [pscustomobject]@{ Rows = @(); Applications = @() }
+    }
+
+    $rows = New-Object System.Collections.Generic.List[object]
+    $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    $classes = @(@{ Name = 'SMS_G_System_ADD_REMOVE_PROGRAMS'; Architecture = 'x86' }, @{ Name = 'SMS_G_System_ADD_REMOVE_PROGRAMS_64'; Architecture = 'x64' })
+    foreach ($entry in $classes) {
+        foreach ($band in @(@{ Start = [long]0; End = 16777216L; Width = 16777216L }, @{ Start = 16777216L; End = 4294967296L; Width = 4096L })) {
+          $cursor = [long]$band.Start; $end = [long]$band.End; $width = [long]$band.Width; $ceiling = [long]::MaxValue
+          while ($cursor -lt $end) {
+            if ($OperationState) { $OperationState.Cancellation.Token.ThrowIfCancellationRequested() }
+            $span = [Math]::Min($width, $end - $cursor)
+            $filterText = "DisplayName ne '' and ResourceID ge $cursor"
+            if ($cursor + $span -lt 4294967296L) { $filterText += " and ResourceID lt $($cursor + $span)" }
+            $filter = [Uri]::EscapeDataString($filterText)
+            $consumeItem = {
+                param($item)
+                $name = [string]$item.DisplayName; $version = [string]$item.Version
+                if (-not $name.Trim()) { return }
+                $key = $entry.Architecture + [char]0 + $name + [char]0 + $version
+                if ($seen.Add($key)) { $rows.Add([pscustomobject]@{ DisplayName = $name; Version = $version; Architecture = $entry.Architecture }) }
+            }.GetNewClosure()
+            try {
+                $itemCount = Get-DiscoveryAdminServiceItems -ProviderMachineName $provider -RelativeUri "wmi/$($entry.Name)?`$select=DisplayName,Version&`$filter=$filter" -ClassName $entry.Name -TimeoutSeconds $TimeoutSeconds -OperationState $OperationState -ItemConsumer $consumeItem
+            }
+            catch {
+                # Only provider capacity/time failures justify splitting. Authentication, query and certificate errors fail closed.
+                if ($OperationState -and $OperationState.Cancellation.Token.IsCancellationRequested) { throw }
+                if ($null -eq $_.Exception.Data -or -not $_.Exception.Data.Contains('CanSplit') -or $span -le 1) { throw }
+                $width = [Math]::Max(1, [long][Math]::Floor($span / 2)); $ceiling = $width; continue
+            }
+            $cursor += $span
+            if ($itemCount -lt 1000) { $ceiling = [long]::MaxValue }
+            if ($itemCount -lt 10000) { $width = [Math]::Min($span * 2, $ceiling) } else { $width = $span }
+          }
+        }
+    }
+    return [pscustomobject]@{ Rows = $rows.ToArray(); Applications = $applicationNames }
+}
+
+# ---------------------------------------------------------------------------
 # Matching
 # ---------------------------------------------------------------------------
 
@@ -756,10 +949,12 @@ function Get-DiscoveryStatusText {
     param(
         [Parameter(Mandatory)]$Snapshot,
         [Parameter(Mandatory)][int]$CandidateCount,
-        [switch]$All
+        [switch]$All,
+        [switch]$AdminService
     )
 
     if (@($Snapshot.Rows).Count -eq 0) {
+        if ($AdminService) { return 'No inventory data: the administration service returned no Add or Remove Programs rows for the account role scope. Check that hardware inventory collects Add or Remove Programs and that the ConfigMgr role can read it.' }
         return 'No inventory data: the site database has no Add or Remove Programs rows. Check that hardware inventory collects Add or Remove Programs.'
     }
 
@@ -966,7 +1161,7 @@ function Find-MecmApplicationByName {
 }
 
 Export-ModuleMember -Function @(
-    'Resolve-CMDatabaseTarget', 'Split-CMSqlServerName', 'Join-CMSqlServerName', 'Get-CMInventorySnapshot', 'Find-DiscoveryCandidate', 'Get-DiscoveryStatusText',
+    'Resolve-CMDatabaseTarget', 'Split-CMSqlServerName', 'Join-CMSqlServerName', 'Get-CMInventorySnapshot', 'Get-DiscoveryAdminServiceInventorySnapshot', 'Find-DiscoveryCandidate', 'Get-DiscoveryStatusText',
     'Test-MecmApplicationTitle', 'Get-MecmApplicationNamePattern',
     'Get-MecmAppTitle', 'Get-MecmTitleExtraWordCount', 'Select-MecmApplicationMatch', 'Test-MecmTitleStartsWith', 'Find-MecmApplicationByName',
     'Get-VersionOrderKey', 'Test-VersionIsPreRelease', 'Remove-VersionPreReleaseWord'

@@ -154,7 +154,7 @@ Describe 'The old Options window and the new one write the same keys' {
     It 'lists the keys that are new, so that a change of the schema is a decision' {
         $new = @($script:PrefLeaf | Where-Object { $p = $_; -not ($script:OldCommitPath | Where-Object { $_ -eq $p -or $p.StartsWith($_ + '.') }) -and $p -notmatch '^(DetectedTools|DeploymentConditions|CommandOverrides)' })
         $expected = @(
-            'SiteDataMigratedFrom', 'DiscoveryEnabled', 'DiscoverySqlInstance', 'DiscoverySqlPort', 'WorkbenchDataRoot', 'Vulnerability.CacheTtlMinutes',
+            'SiteDataMigratedFrom', 'DiscoveryEnabled', 'DiscoverySource', 'DiscoverySqlInstance', 'DiscoverySqlPort', 'WorkbenchDataRoot', 'Vulnerability.CacheTtlMinutes',
             'M365Options.Languages', 'M365Options.OfficeMgmtCom', 'M365Options.UpdatesEnabled', 'M365Options.ForceAppShutdown', 'M365Options.RemoveMsi', 'M365Options.MigrateArch', 'M365Options.SharedComputerLicensing', 'M365Options.DeviceBasedLicensing',
             'M365CustomConfig.Enabled', 'M365CustomConfig.FileName', 'M365CustomConfig.SizeBytes', 'GitHub.TokenProtected',
             'SSMSInstallOptions.Workloads', 'SSMSInstallOptions.Languages', 'SSMSInstallOptions.NoCache',
@@ -204,6 +204,7 @@ Describe 'An older preference file loads unchanged' {
 
     It 'gives the keys that the older file lacks their defaults' {
         $p = Read-Preferences
+        $p.DiscoverySource | Should -Be 'SqlDatabase'
         $p.DiscoverySqlInstance | Should -Be ''
         $p.DiscoverySqlPort | Should -Be 0
         $p.Intune.Cloud | Should -Be 'Commercial'
@@ -214,6 +215,11 @@ Describe 'An older preference file loads unchanged' {
         @($p.SSMSInstallOptions.Workloads).Count | Should -Be 0
         $p.AdobeReaderInstallOptions.AcceptEula | Should -BeFalse
         $p.BeyondCompareOptions.DisableRemoteProfiles | Should -BeFalse
+    }
+
+    It 'loads the Admin Service discovery source from preferences' {
+        Set-Content -LiteralPath $script:PrefPath -Value '{ "DiscoverySource": "AdminService" }' -Encoding UTF8
+        (Read-Preferences).DiscoverySource | Should -Be 'AdminService'
     }
 
     It 'loads valid Intune.Cloud values and falls back to Commercial for invalid ones' -ForEach @(

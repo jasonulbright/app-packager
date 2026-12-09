@@ -1,6 +1,6 @@
 @{
     RootModule        = 'AppPackagerDiscovery.psm1'
-    ModuleVersion     = '0.1.0'
+    ModuleVersion     = '0.2.0'
     GUID              = '55db0b0c-9651-4da6-934c-8d42c7631cbf'
     Author            = 'AppPackager'
     Description       = 'Reads Add or Remove Programs inventory from the ConfigMgr site database and finds hidden packagers that clients already have installed.'
@@ -11,6 +11,7 @@
         'Split-CMSqlServerName'
         'Join-CMSqlServerName'
         'Get-CMInventorySnapshot'
+        'Get-DiscoveryAdminServiceInventorySnapshot'
         'Find-DiscoveryCandidate'
         'Get-DiscoveryStatusText'
         'Test-MecmApplicationTitle'

@@ -27,7 +27,7 @@ The rights come from the README of the tool and the Microsoft documentation. The
 | Check Latest, Stage | Local administrator. Internet access to the vendor sites. |
 | Check ConfigMgr | Read access to the applications of the site, and the console on this computer. |
 | Publish to ConfigMgr | The right to create applications and deployment types. Write access to the File Share Root. The console. |
-| Discover Unmanaged Software | `db_datareader` on the site database `CM_<site code>`. A domain account. |
+| Discover Unmanaged Software | For SQL, `db_datareader` on `CM_<site code>`. For the administration service, an enabled HTTPS endpoint and a ConfigMgr role that can read the inventory; the result follows its scopes. Both use the signed-in Windows account. |
 | Publish to Intune | An Entra app registration with `DeviceManagementApps.ReadWrite.All`. |
 | Publish to WSUS | Membership in the WSUS Administrators group, and access to the API port and the `UpdateServicesPackages` and `WSUSTemp` shares. |
 | Convert ConfigMgr App to Intune | Read access to the application of the site. For publishing: the Intune right. |
@@ -35,7 +35,7 @@ The rights come from the README of the tool and the Microsoft documentation. The
 
 ## Limits
 
-- The SQL views that Discover reads bypass the role-based administration of the console. Give `db_datareader` only to accounts that may read the inventory of all devices.
+- The SQL views that Discover reads bypass the role-based administration of the console. Give `db_datareader` only to accounts that may read the inventory of all devices. The administration service follows ConfigMgr role scopes.
 
 ## Troubleshooting
 

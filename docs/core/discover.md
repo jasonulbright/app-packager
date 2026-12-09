@@ -4,7 +4,7 @@ Discover Unmanaged Software finds applications that clients already run and that
 
 ## What it does
 
-It reads the site database, and compares the hardware inventory of Add/Remove Programs with the packagers that the product filter hides. It offers the packagers that match as candidates.
+It reads the selected inventory source and compares Add/Remove Programs titles with the packagers that the Product Filter hides. Choose the ConfigMgr site database (SQL) or the administration service (HTTPS) in Options, Connections, ConfigMgr. The matcher and results are the same for both sources.
 
 A hidden packager is a candidate when all of these are true:
 
@@ -23,14 +23,15 @@ Use it to find out which packagers are worth turning on for your site.
 
 ## Requirements
 
-- A domain account on a domain-joined computer. Discover uses Windows authentication only.
-- The right `db_datareader` on the site database `CM_<site code>`.
+- A domain account on a domain-joined computer. Both sources use the signed-in Windows account.
+- For **Site database (SQL)**: the right `db_datareader` on `CM_<site code>`.
+- For **Administration service (HTTPS)**: the administration service must be enabled on the SMS Provider, its HTTPS certificate must be trusted by Windows, and the signed-in account needs a ConfigMgr role that can read the inventory. Results follow that role's scopes.
 - The hardware inventory classes Add/Remove Programs and Add/Remove Programs (64) in the client settings. Without them the result says `no inventory data`.
-- A site code, or both the **SQL server** and the **Database name** in Options, Connections, ConfigMgr.
+- A site code in Options, Connections, ConfigMgr. The administration service also uses the **Site server / SMS Provider** value.
 
 ## Steps
 
-1. Select **Discover Unmanaged Software**. The tool reads the site database. A progress overlay shows. **Cancel** stops the scan.
+1. Select **Discover Unmanaged Software**. The tool reads the selected source. A progress overlay shows. **Cancel** stops the scan.
 
 ![The window while Discover runs](../images/discover-running.png)
 
@@ -47,12 +48,14 @@ Use it to find out which packagers are worth turning on for your site.
 
 | Setting | Effect |
 |---|---|
+| Discover source (Options > Connections > ConfigMgr) | **Site database (SQL)** keeps the existing SQL reader. **Administration service (HTTPS)** uses the signed-in Windows account and returns only what its ConfigMgr role can read. The choice is kept with the site. |
 | SQL server, SQL instance, SQL port, Database name (Options > Connections > ConfigMgr) | The SQL Server of the site database. Discover connects to `server\instance,port`. An empty field uses the value of the site definition, and an empty database name uses `CM_` and the site code. A name `server\instance,port` in the SQL server field shows split into the three fields. |
 | Not offered by Discover (Options > Updates and CVEs > Product Filter) | Shows how many applications Discover leaves out. **Clear List** empties it. |
 
 ## Limits
 
-- The views of the database bypass the role-based administration of the console. Give `db_datareader` only to accounts that may read the inventory of all devices.
+- The SQL views bypass the role-based administration of the console. Give `db_datareader` only to accounts that may read the inventory of all devices. The administration service follows ConfigMgr role scopes.
+- Admin Service inventory reads split large `ResourceID` ranges. A range that still fails in the smallest unit ends the scan with no partial result. `ResourceID` is used only in a filter; it is never selected or returned.
 - Discover reads distinct software titles and application names. It reads no client name and no device count, and it writes nothing.
 - A scan stops after 600 seconds.
 - A per-user install is not in the machine-wide inventory.
@@ -63,6 +66,7 @@ Use it to find out which packagers are worth turning on for your site.
 | Message or symptom | Cause | Fix |
 |---|---|---|
 | `Windows authentication to SQL Server <server> failed.` | The computer is not in the domain, or the SQL service principal name is wrong. | Run as a domain account on a domain-joined computer. |
+| The administration service cannot be reached or refuses the query. | The provider host, trusted HTTPS certificate or ConfigMgr role is wrong, or the service is not enabled. | Check the SMS Provider host and role, Windows certificate trust, and `AdminService.log` and `SMSProv.log` on the provider. |
 | The status says `no inventory data`. | The client settings do not collect Add/Remove Programs. | Turn on the inventory classes. |
 
 ## Links

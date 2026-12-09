@@ -173,6 +173,18 @@ Describe 'DistributionOverrides in the site settings file' {
     }
 }
 
+Describe 'Discover source in the site settings file' {
+    BeforeEach { $script:Fx = New-Fixture }
+    AfterEach { Remove-Fixture -Fixture $script:Fx }
+
+    It 'is a site-scoped preference and round-trips through settings.json' {
+        Get-AppSiteScopedKey | Should -Contain 'DiscoverySource'
+        Save-AppSiteSettings -Prefs ([pscustomobject]@{ SiteCode = 'AB1'; DiscoverySource = 'AdminService' }) | Should -BeTrue
+        (Get-AppSiteSettings -SiteName 'AB1').DiscoverySource | Should -Be 'AdminService'
+        (Merge-AppSiteIntoPreferenceData -Data ([pscustomobject]@{ SiteCode = 'AB1' })).DiscoverySource | Should -Be 'AdminService'
+    }
+}
+
 Describe 'The two spellings of the DP group name in the site settings file' {
     BeforeEach { $script:Fx = New-Fixture }
     AfterEach { Remove-Fixture -Fixture $script:Fx }
