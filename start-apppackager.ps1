@@ -36,7 +36,7 @@
     ScriptName : start-apppackager.ps1
     Purpose    : Main window of AppPackager
     Owner      : CM Engineering
-    Version    : 2026.12.08.0182
+    Version    : 2026.12.08.0183
     Updated    : 2026-09-09
 #>
 
@@ -315,6 +315,8 @@ function Read-Preferences {
         HiddenApplications   = @()
         DiscoveryDismissed   = @()
         DiscoveryEnabled     = @()
+        # Selects where Discover reads the inventory for this site.
+        DiscoverySource      = 'SqlDatabase'
         # Empty means the server and the CM_<site> database come from the site.
         DiscoverySqlServer   = ''
         DiscoverySqlInstance = ''
@@ -628,6 +630,7 @@ function Read-Preferences {
             $defaults.$listName = $kept.ToArray()
         }
         if ($null -ne $data.DiscoverySqlServer)   { $defaults.DiscoverySqlServer   = ([string]$data.DiscoverySqlServer).Trim() }
+        if ([string]$data.DiscoverySource -ieq 'AdminService') { $defaults.DiscoverySource = 'AdminService' }
         if ($null -ne $data.DiscoverySqlDatabase) { $defaults.DiscoverySqlDatabase = ([string]$data.DiscoverySqlDatabase).Trim() }
         if ($null -ne $data.DiscoverySqlInstance) { $defaults.DiscoverySqlInstance = ([string]$data.DiscoverySqlInstance).Trim() }
         $sqlPort = 0
@@ -1679,6 +1682,7 @@ function Invoke-DiscoveryScan {
         [string]$ProviderMachineName,
         [string]$ServerOverride,
         [string]$DatabaseOverride,
+        [string]$DiscoverySource = 'SqlDatabase',
         [string]$InstanceOverride = '',
         [int]$PortOverride = 0,
         [object[]]$Packager = @(),
@@ -1702,10 +1706,22 @@ function Invoke-DiscoveryScan {
     }
     $result = [pscustomobject]@{ Ok = $false; Error = ''; Server = ''; Database = ''; StatusText = ''; Candidates = @() }
     try {
-        if (-not (Get-Command -Name 'Get-CMInventorySnapshot' -ErrorAction SilentlyContinue)) {
+        $adminService = ([string]$DiscoverySource -ieq 'AdminService')
+        $reader = if ($adminService) { 'Get-DiscoveryAdminServiceInventorySnapshot' } else { 'Get-CMInventorySnapshot' }
+        if (-not (Get-Command -Name $reader -ErrorAction SilentlyContinue)) {
             $result.Error = 'The discovery module AppPackagerDiscovery is not loaded. Reinstall AppPackager.'
             return $result
         }
+
+        if ($adminService) {
+            if ($SiteCode -notmatch '^[A-Za-z0-9]{3}$') { $result.Error = 'Set the site code in Options, Connections, ConfigMgr.'; return $result }
+            if ([string]::IsNullOrWhiteSpace($ProviderMachineName)) { $result.Error = 'Set the SMS Provider host in Options, Connections, ConfigMgr.'; return $result }
+            $result.Server = $ProviderMachineName.Trim()
+            $result.Database = 'the administration service'
+            $snapshotArgs = @{ ProviderMachineName = $ProviderMachineName.Trim(); SiteCode = $SiteCode.Trim(); OperationState = $OperationState }
+            $snapshot = Get-DiscoveryAdminServiceInventorySnapshot @snapshotArgs
+        }
+        else {
 
         $targetArgs = @{}
         if (-not [string]::IsNullOrWhiteSpace($SiteCode)) { $targetArgs.SiteCode = $SiteCode.Trim() }
@@ -1731,14 +1747,15 @@ function Invoke-DiscoveryScan {
         $snapshotArgs = @{ Server = $result.Server; Database = $result.Database }
         if ($OperationState) { $snapshotArgs.OperationState = $OperationState }
         $snapshot = Get-CMInventorySnapshot @snapshotArgs
+        }
         if ($All) {
             # Same query, same connection; only the filter changes: every supported packager that the inventory shows.
             $candidates = @(Find-DiscoveryCandidate -Snapshot $snapshot -Packager @($Packager) -HiddenScript @($HiddenScript) -DismissedScript @($DismissedScript) -All | Where-Object { $_ })
-            $result.StatusText = [string](Get-DiscoveryStatusText -Snapshot $snapshot -CandidateCount $candidates.Count -All)
+            $result.StatusText = [string](Get-DiscoveryStatusText -Snapshot $snapshot -CandidateCount $candidates.Count -All -AdminService:$adminService)
         }
         else {
             $candidates = @(Find-DiscoveryCandidate -Snapshot $snapshot -Packager @($Packager) -HiddenScript @($HiddenScript) -DismissedScript @($DismissedScript) | Where-Object { $_ })
-            $result.StatusText = [string](Get-DiscoveryStatusText -Snapshot $snapshot -CandidateCount $candidates.Count)
+            $result.StatusText = [string](Get-DiscoveryStatusText -Snapshot $snapshot -CandidateCount $candidates.Count -AdminService:$adminService)
         }
         $result.Candidates = $candidates
         $result.Ok = $true
@@ -1756,7 +1773,8 @@ function Resolve-DiscoveryProviderName {
     # so a drive the console or Check ConfigMgr opened is visible only here.
     param(
         [string]$Preference,
-        [string]$SiteCode
+        [string]$SiteCode,
+        [switch]$RequireSiteDrive
     )
     if (-not [string]::IsNullOrWhiteSpace($Preference)) { return $Preference.Trim() }
     if (Get-Command -Name 'Resolve-CMProviderMachineName' -ErrorAction SilentlyContinue) {
@@ -1767,7 +1785,7 @@ function Resolve-DiscoveryProviderName {
     try { $drives = @(Get-PSDrive -PSProvider CMSite -ErrorAction Stop | Where-Object { $_ }) } catch { return '' }
     if ($drives.Count -eq 0) { return '' }
     $drive = $drives | Where-Object { -not [string]::IsNullOrWhiteSpace($SiteCode) -and [string]$_.Name -eq $SiteCode.Trim() } | Select-Object -First 1
-    if (-not $drive) { $drive = $drives[0] }
+    if (-not $drive -and -not $RequireSiteDrive) { $drive = $drives[0] }
     return ([string]$drive.Root).Trim()
 }
 
@@ -6580,11 +6598,12 @@ function Get-SidebarSystemState {
     $wsusReady = [bool]($wsusInUse -and $Prefs.Wsus -and -not [string]::IsNullOrWhiteSpace([string]$Prefs.Wsus.ServerName))
     $wsusReason = $(if ($wsusInUse) { 'Set the WSUS server in Options, Connections, WSUS.' } else { 'WSUS is ' + $notInUse })
 
-    # Discovery reads the site database over SQL, so the console is not needed.
+    # Discovery reads the configured source, so the console is not needed.
+    $adminServiceDiscovery = ([string]$Prefs.DiscoverySource -ieq 'AdminService')
     $sqlOverride = [bool](-not [string]::IsNullOrWhiteSpace([string]$Prefs.DiscoverySqlServer) -and -not [string]::IsNullOrWhiteSpace([string]$Prefs.DiscoverySqlDatabase))
     $discoverReason = ''
     if (-not $mecmInUse) { $discoverReason = 'ConfigMgr is ' + $notInUse }
-    elseif ([string]::IsNullOrWhiteSpace($siteCode) -and -not $sqlOverride) { $discoverReason = 'Set the site code, or the SQL server and database, in Options, Connections, ConfigMgr.' }
+    elseif ([string]::IsNullOrWhiteSpace($siteCode) -and ($adminServiceDiscovery -or -not $sqlOverride)) { $discoverReason = $(if ($adminServiceDiscovery) { 'Set the site code in Options, Connections, ConfigMgr.' } else { 'Set the site code, or the SQL server and database, in Options, Connections, ConfigMgr.' }) }
 
     # The conversion reads the application with the console cmdlets. The dialog
     # asks for the site code, so a blank saved site code does not block it.
@@ -6596,7 +6615,7 @@ function Get-SidebarSystemState {
         ConvertCmEnabled     = (-not $convertReason)
         ConvertCmToolTip     = $(if ($convertReason) { 'Convert ConfigMgr App to Intune: ' + $convertReason } else { 'Convert an existing ConfigMgr application to Intune Win32 apps, one app for each deployment type. It reads ConfigMgr and changes nothing there.' })
         DiscoverAllEnabled   = (-not $discoverReason)
-        DiscoverAllToolTip   = $(if ($discoverReason) { 'Discover all supported software: ' + $discoverReason } else { 'Find every app that we support as a packager and that hardware inventory shows installed on devices, whether or not a ConfigMgr application exists. Uses the same site database query as Discover Unmanaged Software.' })
+        DiscoverAllToolTip   = $(if ($discoverReason) { 'Discover all supported software: ' + $discoverReason } else { 'Find every app that we support as a packager and that hardware inventory shows installed on devices, whether or not a ConfigMgr application exists. Uses the inventory source selected in Options, Connections, ConfigMgr.' })
         DiscoverEnabled      = (-not $discoverReason)
         DiscoverToolTip      = $(if ($discoverReason) { 'Discover unmanaged software: ' + $discoverReason } else { 'Find hidden apps that hardware inventory shows installed on devices and that have no ConfigMgr application' })
         CheckMecmEnabled     = (-not $mecmReason)
@@ -8177,8 +8196,16 @@ function Connect-OptionsFieldLink {
         $instanceBox = $e['cm.sqlInstance'].Focus
         $portBox = $e['cm.sqlPort'].Focus
         $databaseBox = $e['cm.sqlDatabase'].Focus
+        $providerBox = $e['cm.provider'].Focus
         $siteBox = $(if ($e.Contains('cm.siteCode')) { $e['cm.siteCode'].Focus } else { $null })
+        $sourceBox = $(if ($e.Contains('cm.discoverySource')) { $e['cm.discoverySource'].Focus } else { $null })
         $refresh = {
+            if ($sourceBox -and $sourceBox.SelectedItem -and [string]$sourceBox.SelectedItem.Tag -eq 'AdminService') {
+                $provider = [string]$providerBox.Text
+                if (-not $provider.Trim()) { $provider = 'the SMS Provider in ConfigMgr settings' }
+                $targetText.Text = ('Administration service on {0} (HTTPS)' -f $provider.Trim())
+                return
+            }
             $port = 0
             [void][int]::TryParse($portBox.Text.Trim(), [ref]$port)
             $name = Join-CMSqlServerName -Server $serverBox.Text -Instance $instanceBox.Text -Port $port
@@ -8187,12 +8214,13 @@ function Connect-OptionsFieldLink {
             if (-not $database) { $database = $(if ($siteBox -and $siteBox.Text.Trim()) { 'CM_' + $siteBox.Text.Trim().ToUpperInvariant() } else { 'CM_<site code>' }) }
             $targetText.Text = ('{0}, database {1}' -f $name, $database)
         }.GetNewClosure()
-        foreach ($box in @($serverBox, $instanceBox, $portBox, $databaseBox, $siteBox)) {
+        foreach ($box in @($providerBox, $serverBox, $instanceBox, $portBox, $databaseBox, $siteBox)) {
             if (-not $box) { continue }
             # The site code is an editable list: its text box raises the routed event.
             if ($box -is [System.Windows.Controls.ComboBox]) { $box.AddHandler([System.Windows.Controls.Primitives.TextBoxBase]::TextChangedEvent, [System.Windows.Controls.TextChangedEventHandler]$refresh) }
             else { $box.Add_TextChanged($refresh) }
         }
+        if ($sourceBox) { $sourceBox.Add_SelectionChanged($refresh) }
         & $refresh
     }
 
@@ -8498,6 +8526,7 @@ function Get-OptionsSectionDefinition {
                     FromText = { param($Text) $parsed = ConvertFrom-SuiteSiteFolderName -Name ([string]$Text); if ($parsed) { $script:SiteRequest = $parsed.FolderName; $parsed.SiteCode } else { [string]$Text } }
                     Validate = { param($Text) if ($Text -and -not (Test-SuiteSiteName -Name $Text)) { 'The site code is three letters or digits, for example ABC. SMS, CON, ENV, AUX, NUL and PRN are not allowed. A second environment with the same code is written ABC~2.' } } }
                 @{ Id = 'cm.provider'; Title = 'Site server / SMS Provider'; Kind = 'Text'; Pref = 'ProviderMachineName'; MaxLength = 200; Tip = 'The computer name of the SMS Provider of the site.'; Keywords = 'smsprovider provider site server' }
+                @{ Id = 'cm.discoverySource'; Title = 'Discover source'; Kind = 'Combo'; Pref = 'DiscoverySource'; Default = 'SqlDatabase'; Items = @(@{ Label = 'Site database (SQL)'; Value = 'SqlDatabase' }, @{ Label = 'Administration service (HTTPS)'; Value = 'AdminService' }); Tip = 'Uses the signed-in Windows account and ConfigMgr role for Admin Service reads.'; Keywords = 'discovery inventory admin service rest https sql' }
                 @{ Id = 'cm.dbGroup'; Kind = 'Group'; Title = 'Site database'; Description = 'Discover unmanaged software reads this database. An empty field takes its value from the site definition.' }
                 @{ Id = 'cm.sqlServer'; Title = 'SQL server'; Kind = 'Text'; Pref = 'DiscoverySqlServer'; MaxLength = 200; Tip = 'The host name of the SQL Server that holds the site database.'; Keywords = 'discovery sql discover' }
                 @{ Id = 'cm.sqlInstance'; Title = 'SQL instance'; Kind = 'Text'; Pref = 'DiscoverySqlInstance'; MaxLength = 128; Tip = 'The named instance of the SQL Server; empty uses the default instance.'; Keywords = 'discovery sql discover' }
@@ -9348,14 +9377,19 @@ function Initialize-OptionsWsusSection {
 }
 
 function Test-OptionsConfigMgrConnection {
-    # Opens the SMS Provider and the site database with the values given. Never throws.
-    param([string]$SiteCode, [string]$Provider, [string]$SqlServer, [string]$SqlInstance, [int]$SqlPort, [string]$Database)
+    # Tests the selected discovery source with the values shown on the page. Never throws.
+    param([string]$SiteCode, [string]$Provider, [string]$SqlServer, [string]$SqlInstance, [int]$SqlPort, [string]$Database, [string]$DiscoverySource = 'SqlDatabase')
     $check = [string][char]0x2713
     $cross = [string][char]0x2717
     $connection = $null
     try {
         if ($SiteCode -notmatch '^[A-Za-z0-9]{3}$') { return ($cross + ' Enter the three-character site code first.') }
-        $providerName = Resolve-DiscoveryProviderName -Preference $Provider -SiteCode $SiteCode
+        $providerName = Resolve-DiscoveryProviderName -Preference $Provider -SiteCode $SiteCode -RequireSiteDrive:($DiscoverySource -ieq 'AdminService')
+        if ($DiscoverySource -ieq 'AdminService') {
+            if (-not $providerName) { return ($cross + ' Set the SMS Provider host in Options, Connections, ConfigMgr.') }
+            $null = Get-DiscoveryAdminServiceInventorySnapshot -ProviderMachineName $providerName -SiteCode $SiteCode -TimeoutSeconds 30 -TestOnly
+            return ('{0} Site {1}: administration service on {2} answered over HTTPS with the signed-in Windows account.' -f $check, $SiteCode.ToUpperInvariant(), $providerName)
+        }
         $arguments = @{ SiteCode = $SiteCode; ServerOverride = $SqlServer; DatabaseOverride = $Database; InstanceOverride = $SqlInstance; PortOverride = $SqlPort }
         if ($providerName) { $arguments.ProviderMachineName = $providerName }
         $target = Resolve-CMDatabaseTarget @arguments
@@ -9425,7 +9459,7 @@ function Initialize-OptionsTestSection {
                 [void][int]::TryParse((Get-OptionsLiveText -Context $ctx -FieldId 'cm.sqlPort'), [ref]$port)
                 Test-OptionsConfigMgrConnection -SiteCode (Get-OptionsLiveText -Context $ctx -FieldId 'cm.siteCode') -Provider (Get-OptionsLiveText -Context $ctx -FieldId 'cm.provider') `
                     -SqlServer (Get-OptionsLiveText -Context $ctx -FieldId 'cm.sqlServer') -SqlInstance (Get-OptionsLiveText -Context $ctx -FieldId 'cm.sqlInstance') -SqlPort $port `
-                    -Database (Get-OptionsLiveText -Context $ctx -FieldId 'cm.sqlDatabase')
+                    -Database (Get-OptionsLiveText -Context $ctx -FieldId 'cm.sqlDatabase') -DiscoverySource (Get-OptionsLiveText -Context $ctx -FieldId 'cm.discoverySource')
             })
         }.GetNewClosure())
 
@@ -13997,9 +14031,10 @@ function Start-DiscoveryScan {
 
     $scanArgs = @{
         SiteCode            = [string]$script:Prefs.SiteCode
-        ProviderMachineName = Resolve-DiscoveryProviderName -Preference ([string]$script:Prefs.ProviderMachineName) -SiteCode ([string]$script:Prefs.SiteCode)
+        ProviderMachineName = Resolve-DiscoveryProviderName -Preference ([string]$script:Prefs.ProviderMachineName) -SiteCode ([string]$script:Prefs.SiteCode) -RequireSiteDrive:([string]$script:Prefs.DiscoverySource -ieq 'AdminService')
         ServerOverride      = [string]$script:Prefs.DiscoverySqlServer
         DatabaseOverride    = [string]$script:Prefs.DiscoverySqlDatabase
+        DiscoverySource     = [string]$script:Prefs.DiscoverySource
         InstanceOverride    = [string]$script:Prefs.DiscoverySqlInstance
         PortOverride        = [int]$script:Prefs.DiscoverySqlPort
         Packager            = $packagers
@@ -14011,9 +14046,10 @@ function Start-DiscoveryScan {
     Set-ActionButtonsEnabled -Enabled $false
     $busyTitle = $(if ($All) { 'Discovering all supported software' } else { 'Discovering unmanaged software' })
     $logLabel = $(if ($All) { 'Discover all supported software' } else { 'Discover unmanaged software' })
-    Show-BusyIndicator -Title $busyTitle -Step 'Reading the Add/Remove Programs inventory from the site database...' -AllowCancel
-    $txtStatus.Text = 'Reading Add/Remove Programs inventory from the ConfigMgr site database...'
-    Add-LogLine -Message ($logLabel + ': reading hardware inventory from the ConfigMgr site database.')
+    $sourceLabel = if ([string]$script:Prefs.DiscoverySource -ieq 'AdminService') { 'the ConfigMgr administration service over HTTPS' } else { 'the ConfigMgr site database' }
+    Show-BusyIndicator -Title $busyTitle -Step "Reading the Add/Remove Programs inventory from $sourceLabel..." -AllowCancel
+    $txtStatus.Text = "Reading Add/Remove Programs inventory from $sourceLabel..."
+    Add-LogLine -Message ($logLabel + ': reading hardware inventory from ' + $sourceLabel + '.')
 
     $script:DiscoveryJob = $null
     try {

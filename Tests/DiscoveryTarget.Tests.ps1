@@ -67,7 +67,7 @@ Describe 'Discover button rule and the scan agree on the SQL target' {
 
     It 'passes the stored SMS Provider to the site lookup' {
         $scan = Invoke-DiscoveryScan -SiteCode 'MCM' -ProviderMachineName ' cm02.contoso.com ' -Packager @() -HiddenScript @() -DismissedScript @()
-        $scan.Ok | Should -BeTrue
+        $scan.Ok | Should -BeTrue -Because $scan.Error
         Should -Invoke -ModuleName AppPackagerDiscovery Get-DiscoverySiteDefinition -Times 1 -ParameterFilter { $ProviderMachineName -eq 'cm02.contoso.com' }
         Should -Invoke -ModuleName AppPackagerDiscovery Get-DiscoveryProviderMachineName -Times 0
     }
@@ -86,6 +86,32 @@ Describe 'Discover provider name from APP_PACKAGER_CM_PROVIDER' {
             if ($null -eq $saved) { Remove-Item Env:\APP_PACKAGER_CM_PROVIDER -ErrorAction SilentlyContinue }
             else { $env:APP_PACKAGER_CM_PROVIDER = $saved }
         }
+    }
+}
+
+Describe 'Discover Admin Service target' {
+    BeforeEach {
+        Mock Get-DiscoveryAdminServiceInventorySnapshot { [pscustomobject]@{ Rows = @(); Applications = @() } }
+        Mock Get-CMInventorySnapshot { throw 'SQL must not be called for the Admin Service source.' }
+        Mock Resolve-CMDatabaseTarget { throw 'SQL target resolution must not run for the Admin Service source.' }
+    }
+
+    It 'uses the SMS Provider and site code without resolving or opening SQL' {
+        $scan = Invoke-DiscoveryScan -SiteCode MCM -ProviderMachineName cm01.contoso.com -DiscoverySource AdminService -Packager @()
+        $scan.Ok | Should -BeTrue -Because $scan.Error
+        $scan.Server | Should -Be 'cm01.contoso.com'
+        $scan.Database | Should -Be 'the administration service'
+        $scan.StatusText | Should -Match 'administration service.*role scope'
+        Should -Invoke Get-DiscoveryAdminServiceInventorySnapshot -Times 1 -Exactly -ParameterFilter { $ProviderMachineName -eq 'cm01.contoso.com' -and $SiteCode -eq 'MCM' }
+        Should -Invoke Resolve-CMDatabaseTarget -Times 0
+        Should -Invoke Get-CMInventorySnapshot -Times 0
+    }
+
+    It 'requires a site code for the Admin Service even when SQL overrides are saved' {
+        $scan = Invoke-DiscoveryScan -ProviderMachineName cm01.contoso.com -DiscoverySource AdminService -ServerOverride sql01 -DatabaseOverride CM_MCM
+        $scan.Ok | Should -BeFalse
+        $scan.Error | Should -Match 'site code'
+        Should -Invoke Get-DiscoveryAdminServiceInventorySnapshot -Times 0
     }
 }
 

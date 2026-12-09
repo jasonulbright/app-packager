@@ -13,31 +13,31 @@ BeforeAll {
         $script:Ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $Name }, $false)
     }
     # The log call of the helper goes to a list, so that the test sees where the raw text went.
-    $global:UserErrorLog = New-Object System.Collections.Generic.List[string]
-    function global:Write-Log { param([string]$Message, [string]$Level) $global:UserErrorLog.Add($Message) }
+    $script:UserErrorLog = New-Object System.Collections.Generic.List[string]
+    function Write-Log { param([string]$Message, [string]$Level) $script:UserErrorLog.Add($Message) }
     . ([scriptblock]::Create((Get-ShellFunction 'Get-UserErrorText').Extent.Text))
     . ([scriptblock]::Create((Get-ShellFunction 'Get-HttpStatusCode').Extent.Text))
 }
 
 AfterAll {
-    Remove-Item function:global:Write-Log -ErrorAction SilentlyContinue
-    Remove-Variable -Name UserErrorLog -Scope Global -ErrorAction SilentlyContinue
+    Remove-Item function:Write-Log -ErrorAction SilentlyContinue
+    Remove-Variable -Name UserErrorLog -Scope Script -ErrorAction SilentlyContinue
 }
 
 Describe 'Get-UserErrorText' {
-    BeforeEach { $global:UserErrorLog.Clear() }
+    BeforeEach { $script:UserErrorLog.Clear() }
 
     It 'passes the message of a throw statement' {
         try { throw 'The site code is required.' } catch { $r = Get-UserErrorText -ErrorRecord $_ -Fallback 'Failed.' }
         $r | Should -Be 'The site code is required.'
-        $global:UserErrorLog.Count | Should -Be 0
+        $script:UserErrorLog.Count | Should -Be 0
     }
 
     It 'returns the fallback for an engine error and writes the raw text to the log' {
         try { $null.Foo() } catch { $r = Get-UserErrorText -ErrorRecord $_ -Fallback 'Failed. See the log file.' }
         $r | Should -Be 'Failed. See the log file.'
-        $global:UserErrorLog.Count | Should -Be 1
-        $global:UserErrorLog[0] | Should -Match 'Error detail kept out of the window'
+        $script:UserErrorLog.Count | Should -Be 1
+        $script:UserErrorLog[0] | Should -Match 'Error detail kept out of the window'
     }
 
     It 'returns the fallback for a .NET exception' {

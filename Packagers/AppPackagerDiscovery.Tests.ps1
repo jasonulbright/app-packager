@@ -855,3 +855,60 @@ Describe 'Get-DiscoveryStatusText' {
         Get-DiscoveryStatusText -Snapshot $snap -CandidateCount $Count | Should -Be $Expected
     }
 }
+
+Describe 'Get-DiscoveryAdminServiceInventorySnapshot' {
+    function New-AdminHttpAnswer {
+        param([object[]]$Items)
+        [pscustomobject]@{ Status = 200; Body = (ConvertTo-Json -InputObject ([ordered]@{ value = @($Items) }) -Depth 8 -Compress) }
+    }
+    BeforeEach {
+        $script:AdminUris = @()
+        Mock -ModuleName AppPackagerDiscovery Invoke-DiscoveryAdminServiceRequest {
+            $script:AdminUris += [string]$Uri.AbsoluteUri
+            if ($Uri.AbsoluteUri -match '/SMS_Identification\?') { return [pscustomobject]@{ Status = 200; Body = '{"value":[{"ThisSiteCode":"MCM"}]}' } }
+            if ($Uri.AbsoluteUri -match '/SMS_ApplicationLatest\?') { return [pscustomobject]@{ Status = 200; Body = '{"value":[{"LocalizedDisplayName":"Managed App"}]}' } }
+            $title = if ($Uri.AbsoluteUri -match 'ADD_REMOVE_PROGRAMS_64') { '64-bit title' } else { '32-bit title' }
+            $rows = @([pscustomobject]@{ DisplayName = $title; Version = '1.2'; ResourceID = 16777221 }, [pscustomobject]@{ DisplayName = $title; Version = '1.2'; ResourceID = 16777222 })
+            [pscustomobject]@{ Status = 200; Body = (ConvertTo-Json -InputObject ([ordered]@{ value = @($rows) }) -Depth 8 -Compress) }
+        }
+    }
+
+    It 'verifies the site, uses the signed-in Windows account, and returns only distinct title metadata and app names' {
+        $snapshot = Get-DiscoveryAdminServiceInventorySnapshot -ProviderMachineName 'cm01.contoso.com' -SiteCode MCM
+        @($snapshot.Rows | ForEach-Object { '{0}|{1}|{2}' -f $_.DisplayName, $_.Version, $_.Architecture } | Sort-Object) | Should -Be @('32-bit title|1.2|x86', '64-bit title|1.2|x64')
+        @($snapshot.Applications) | Should -Be @('Managed App')
+        foreach ($uri in $script:AdminUris) { $uri | Should -Match '^https://cm01\.contoso\.com/AdminService/wmi/' }
+        foreach ($uri in $script:AdminUris) { $uri | Should -Not -Match 'ResourceID%20ge%20(16777221|16777222)' }
+        Should -Invoke -ModuleName AppPackagerDiscovery Invoke-DiscoveryAdminServiceRequest -Times $script:AdminUris.Count -Exactly
+        $decodedUris = @($script:AdminUris | ForEach-Object { [Uri]::UnescapeDataString($_) })
+        @($decodedUris | Where-Object { $_ -match 'ResourceID ge 0 and ResourceID lt 16777216' }).Count | Should -Be 2
+        @($decodedUris | Where-Object { $_ -match 'ResourceID ge 16777216 and ResourceID lt 16781312' }).Count | Should -Be 2
+    }
+
+    It 'refuses a provider that names a different site before reading inventory' {
+        Mock -ModuleName AppPackagerDiscovery Invoke-DiscoveryAdminServiceRequest { [pscustomobject]@{ Status = 200; Body = '{"value":[{"ThisSiteCode":"ABC"}]}' } } -ParameterFilter { $Uri.AbsoluteUri -match '/SMS_Identification\?' }
+        { Get-DiscoveryAdminServiceInventorySnapshot -ProviderMachineName 'cm01.contoso.com' -SiteCode MCM } | Should -Throw '*serves site ABC*'
+        Should -Invoke -ModuleName AppPackagerDiscovery Invoke-DiscoveryAdminServiceRequest -Times 1 -Exactly
+    }
+
+    It 'rejects a URL scheme in the configured provider rather than accepting a nonstandard endpoint' {
+        { Get-DiscoveryAdminServiceInventorySnapshot -ProviderMachineName 'http://cm01.contoso.com' -SiteCode MCM } | Should -Throw '*without a URL scheme*'
+    }
+
+    It 'tests the Admin Service with bounded reads only' {
+        $null = Get-DiscoveryAdminServiceInventorySnapshot -ProviderMachineName 'cm01.contoso.com' -SiteCode MCM -TestOnly
+        $script:AdminUris | Should -Contain 'https://cm01.contoso.com/AdminService/wmi/SMS_Identification?$select=ThisSiteCode'
+        @($script:AdminUris | Where-Object { $_ -match 'SMS_G_System_ADD_REMOVE_PROGRAMS' }).Count | Should -Be 2
+        foreach ($uri in @($script:AdminUris | Where-Object { $_ -notmatch 'SMS_Identification' })) { $uri | Should -Match '\$top=1' }
+    }
+
+    It 'rejects null, singleton and non-object page rows without returning a partial inventory' -ForEach @(
+        @{ Json = '{"value":null}' }
+        @{ Json = '{"value":{"DisplayName":"one"}}' }
+        @{ Json = '{"value":[null]}' }
+        @{ Json = '{"value":[1]}' }
+    ) {
+        Mock -ModuleName AppPackagerDiscovery Invoke-DiscoveryAdminServiceRequest { [pscustomobject]@{ Status = 200; Body = $Json } }
+        { Get-DiscoveryAdminServiceInventorySnapshot -ProviderMachineName 'cm01.contoso.com' -SiteCode MCM } | Should -Throw '*unexpected answer*'
+    }
+}

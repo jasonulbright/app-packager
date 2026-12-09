@@ -36,7 +36,7 @@ Select the systems that AppPackager publishes to. The sidebar disables the butto
 
 #### ConfigMgr
 
-**Site code** (a list of the saved sites, in which you can also type a new code), **Site server / SMS Provider**, the site database (**SQL server**, **SQL instance**, **SQL port**, **Database name**) and **Content share UNC**. Discover connects to `server\instance,port`. An empty database field takes its value from the site definition, and an empty database name means `CM_` and the site code. A name `server\instance,port` in the SQL server field shows split into the three fields. **Console status** shows whether the console is installed on this computer.
+**Site code** (a list of the saved sites, in which you can also type a new code), **Site server / SMS Provider**, **Discover source**, the site database (**SQL server**, **SQL instance**, **SQL port**, **Database name**) and **Content share UNC**. Discover source chooses the site database (SQL) or the administration service (HTTPS). The administration service uses the signed-in Windows account and returns only the data allowed by that account's ConfigMgr role. The SQL fields are used only by the SQL source. Discover connects to `server\instance,port`. An empty database field takes its value from the site definition, and an empty database name means `CM_` and the site code. A name `server\instance,port` in the SQL server field shows split into the three fields. **Console status** shows whether the console is installed on this computer.
 
 ![The ConfigMgr section](../images/options-configmgr.png)
 
@@ -64,7 +64,7 @@ The server, the **Port**, **Use SSL**, the signing certificate, the classificati
 
 #### Test Connection
 
-One button for each system. ConfigMgr reads the SMS Provider and opens the site database. WSUS connects to the server. Intune requests a Graph token. Each test uses the values that are in the fields, before you select OK.
+One button for each system. ConfigMgr tests the selected Discover source. WSUS connects to the server. Intune requests a Graph token. Each test uses the values that are in the fields, before you select OK.
 
 ![The Test connection section](../images/options-test-connection.png)
 

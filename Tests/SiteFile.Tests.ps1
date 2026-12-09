@@ -108,6 +108,12 @@ BeforeAll {
         }
         finally { $zip.Dispose() }
     }
+    function script:Get-EntryJson {
+        param([string]$Path, [string]$Name)
+        $zip = [IO.Compression.ZipFile]::OpenRead($Path)
+        try { $reader = New-Object IO.StreamReader($zip.GetEntry($Name).Open()); try { $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() } }
+        finally { $zip.Dispose() }
+    }
     function script:Get-TreeCount { param($Root) @(Get-ChildItem -LiteralPath $Root -Recurse -Force -ErrorAction SilentlyContinue).Count }
 
     $script:AbSettings = @'
@@ -145,6 +151,38 @@ Describe 'Export-AppSiteFile' {
         $read.Content.Settings.ContentDistribution.DpGroupName | Should -Be 'AB1 DPs'
         # the PowerShell provider key travels as ProviderMachine
         $read.Content.Settings.ProviderMachine | Should -Be 'cm.ab1.example.com'
+    }
+
+    It 'omits the default SQL source from settings and scope for APD compatibility' {
+        $settings = $script:AbSettings | ConvertFrom-Json
+        $settings | Add-Member -NotePropertyName DiscoverySource -NotePropertyValue 'SqlDatabase' -Force
+        New-Site -Name 'AB1' -Provider 'cm.ab1.example.com' -Settings (ConvertTo-Json -InputObject $settings -Depth 12) -Label 'Production site' | Out-Null
+        $path = Join-Path $script:fx.Out 'sql-source.zip'
+        (Export-AppSiteFile -SiteName 'AB1' -Path $path).Ok | Should -BeTrue
+        $read = Read-AppSiteFile -Path $path
+        $read.Ok | Should -BeTrue -Because $read.Reason
+        $read.Content.Settings.PSObject.Properties['DiscoverySource'] | Should -BeNullOrEmpty
+        $read.Content.ItemIds | Should -Not -Contain 'apd.discovery-source'
+        $scope = Get-EntryJson -Path $path -Name 'scope.json'
+        @($scope.items | Where-Object id -eq 'apd.discovery-source').Count | Should -Be 0
+    }
+
+    It 'exports and imports the Admin Service source as a recognized APD site setting' {
+        $settings = $script:AbSettings | ConvertFrom-Json
+        $settings | Add-Member -NotePropertyName DiscoverySource -NotePropertyValue 'AdminService' -Force
+        New-Site -Name 'AB1' -Provider 'cm.ab1.example.com' -Settings (ConvertTo-Json -InputObject $settings -Depth 12) -Label 'Production site' | Out-Null
+        $path = Join-Path $script:fx.Out 'admin-service.zip'
+        (Export-AppSiteFile -SiteName 'AB1' -Path $path).Ok | Should -BeTrue
+        $read = Read-AppSiteFile -Path $path
+        $read.Ok | Should -BeTrue -Because $read.Reason
+        $read.Content.Settings.DiscoverySource | Should -BeExactly 'AdminService'
+        $read.Content.ItemIds | Should -Contain 'apd.discovery-source'
+        $scope = Get-EntryJson -Path $path -Name 'scope.json'
+        ($scope.items | Where-Object id -eq 'apd.discovery-source').present | Should -BeTrue
+        $target = Get-AppSiteFileNewName -Content $read.Content
+        (Invoke-AppSiteFileImport -Content $read.Content -TargetSite $target).Outcome | Should -Be 'Done'
+        $targetSettings = Read-Json -Path (Join-Path (Get-SuiteSiteFolder -SiteCode $target) 'settings.json')
+        $targetSettings.DiscoverySource | Should -BeExactly 'AdminService'
     }
 
     It 'never carries a planted secret, the site code value or other data' {
@@ -316,7 +354,7 @@ Describe 'Read-AppSiteFile and a hostile zip' {
         Export-AppSiteFile -SiteName 'AB1' -Path $path | Out-Null
         $bytes = [IO.File]::ReadAllBytes($path)
         $cut = Join-Path $script:fx.Out 'cut.zip'
-        [IO.File]::WriteAllBytes($cut, $bytes[0..([int]($bytes.Length / 2))])
+        [IO.File]::WriteAllBytes($cut, $bytes[0..($bytes.Length - 2)])
         (Read-AppSiteFile -Path $cut).Ok | Should -BeFalse
     }
 
