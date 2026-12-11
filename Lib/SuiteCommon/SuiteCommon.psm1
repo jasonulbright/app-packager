@@ -2519,7 +2519,7 @@ function Show-ThemedMessage {
         <TextBlock x:Name="txtMsg"  Grid.Row="0" Grid.Column="1" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center"/>
         <StackPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
             <Button x:Name="btnPrimary"   ToolTip="Confirm and close this message." IsDefault="True" Style="{StaticResource DialogAccentButton}"/>
-            <Button x:Name="btnSecondary" ToolTip="Decline and close this message." IsCancel="True" Visibility="Collapsed" Margin="0" Style="{StaticResource DialogButton}"/>
+            <Button x:Name="btnSecondary" ToolTip="Close this message without the main action." IsCancel="True" Visibility="Collapsed" Margin="0" Style="{StaticResource DialogButton}"/>
         </StackPanel>
     </Grid>
 </Controls:MetroWindow>
@@ -3361,7 +3361,7 @@ function Invoke-SuiteUiWork {
             <TextBlock x:Name="txtStep" Grid.Column="1" VerticalAlignment="Center" FontSize="13" TextWrapping="Wrap"/>
         </Grid>
         <TextBlock x:Name="txtNote" Grid.Row="1" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed"/>
-        <Button x:Name="btnCancel" Grid.Row="2" ToolTip="Stop the running action and close the window." Content="Cancel" HorizontalAlignment="Right" Margin="0" IsCancel="True"
+        <Button x:Name="btnCancel" Grid.Row="2" ToolTip="Stop the running action and close the dialog." Content="Cancel" HorizontalAlignment="Right" Margin="0" IsCancel="True"
                 Style="{StaticResource DialogButton}"/>
     </Grid>
 </Controls:MetroWindow>
@@ -3625,8 +3625,8 @@ function Show-CollectionPickerDialog {
                    Foreground="{DynamicResource MahApps.Brushes.Gray1}"
                    Text="Pick a collection (folders are not selectable)."/>
         <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
-            <Button x:Name="btnOk"     ToolTip="Use the selected collection and close the window." Content="OK"     Style="{StaticResource DialogAccentButton}" IsDefault="True" IsEnabled="False"/>
-            <Button x:Name="btnCancel" ToolTip="Close the window without a choice." Content="Cancel" Style="{StaticResource DialogButton}"        IsCancel="True"/>
+            <Button x:Name="btnOk"     ToolTip="Use the selected collection and close the dialog." Content="OK"     Style="{StaticResource DialogAccentButton}" IsDefault="True" IsEnabled="False"/>
+            <Button x:Name="btnCancel" ToolTip="Close the dialog without a choice." Content="Cancel" Style="{StaticResource DialogButton}"        IsCancel="True"/>
         </StackPanel>
     </Grid>
 </Controls:MetroWindow>

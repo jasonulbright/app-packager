@@ -5928,7 +5928,7 @@ $script:GridHeaderTip = @{
         'Last Checked (UTC)'  = 'When the version check last ran.'
     }
     dgAppGrid = @{
-        '' = 'Check an application to include it in the action for checked applications.'
+        '' = 'Select this application for the actions on selected applications.'
     }
     dgApps = @{
         'Track'          = 'Track the application in One Click.'
@@ -7402,7 +7402,7 @@ function Show-CommandOverrideDialog {
         <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right">
             <Button x:Name="btnRevert" ToolTip="Clear both commands and use the packager defaults." Content="Revert to Default" Style="{DynamicResource DialogButton}"/>
             <Button x:Name="btnSave" ToolTip="Save both commands."   Content="Save"              Style="{DynamicResource DialogAccentButton}" IsDefault="True"/>
-            <Button x:Name="btnCancel" ToolTip="Close the window and keep the commands as they were." Content="Cancel"            Style="{DynamicResource DialogButton}" IsCancel="True"/>
+            <Button x:Name="btnCancel" ToolTip="Close the dialog and keep the commands as they were." Content="Cancel"            Style="{DynamicResource DialogButton}" IsCancel="True"/>
         </StackPanel>
     </Grid>
 </Controls:MetroWindow>
@@ -10527,7 +10527,10 @@ function New-OptionsApplicationGrid {
     [xml]$xml = Expand-SharedStyle $xaml
     $grid = [System.Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xml))
     if ($script:GridHeaderTip) {
+        # Keep the tip of the checkbox column: its header text is empty, so no setting has it.
         $tips = @{}
+        $checkTip = $script:GridHeaderTip['dgAppGrid']
+        if ($checkTip -and $checkTip.ContainsKey('')) { $tips[''] = [string]$checkTip[''] }
         foreach ($s in $settings) { $tips[[string]$s.Header] = [string]$s.Tip }
         $script:GridHeaderTip['dgAppGrid'] = $tips
     }
@@ -10821,8 +10824,8 @@ function New-OptionsDialog {
         <Border Grid.Column="0" Grid.ColumnSpan="3" Grid.Row="1"
                 BorderBrush="{DynamicResource MahApps.Brushes.Gray8}" BorderThickness="0,1,0,0">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,12,20,12">
-                <Button x:Name="btnOK" ToolTip="Save the options and close the window."     Content="OK" Margin="0,0,8,0" IsDefault="True" Style="{DynamicResource DialogAccentButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
-                <Button x:Name="btnCancel" ToolTip="Close the window and discard the changes." Content="Cancel" IsCancel="True" Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
+                <Button x:Name="btnOK" ToolTip="Save the options and close the dialog."     Content="OK" Margin="0,0,8,0" IsDefault="True" Style="{DynamicResource DialogAccentButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
+                <Button x:Name="btnCancel" ToolTip="Close the dialog and discard the changes." Content="Cancel" IsCancel="True" Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
             </StackPanel>
         </Border>
     </Grid>
@@ -11085,7 +11088,7 @@ function New-StageReviewDialog {
         <Border Grid.Row="2" BorderBrush="{DynamicResource MahApps.Brushes.Gray8}" BorderThickness="0,1,0,0">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,12,20,12">
                 <Button x:Name="btnContinue" ToolTip="Continue with the settings of this window." Content="Continue" Margin="0,0,8,0" IsDefault="True" Style="{DynamicResource DialogAccentButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
-                <Button x:Name="btnCancel" ToolTip="Close the window and do not continue." Content="Cancel" IsCancel="True" Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
+                <Button x:Name="btnCancel" ToolTip="Close the dialog and do not continue." Content="Cancel" IsCancel="True" Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
             </StackPanel>
         </Border>
     </Grid>
@@ -13028,7 +13031,7 @@ function Show-DropIntakeDialog {
             <Button x:Name="btnDropSavePackager" ToolTip="Save this installer as a packager script." Content="Save as Packager" Margin="0,0,8,0" Controls:ControlsHelper.ContentCharacterCasing="Normal" Style="{DynamicResource DialogButton}"/>
             <Button x:Name="btnDropStage" ToolTip="Stage the installer without building a ConfigMgr application." Content="Stage" Margin="0,0,8,0" Controls:ControlsHelper.ContentCharacterCasing="Normal" Style="{DynamicResource DialogButton}"/>
             <Button x:Name="btnDropStagePackage" ToolTip="Stage the installer, then build the ConfigMgr application." Content="Stage and Package" Margin="0,0,8,0" Controls:ControlsHelper.ContentCharacterCasing="Normal" Style="{DynamicResource DialogAccentButton}"/>
-            <Button x:Name="btnDropCancel" ToolTip="Close the window without a change." Content="Cancel" IsCancel="True" Controls:ControlsHelper.ContentCharacterCasing="Normal" Style="{DynamicResource DialogButton}"/>
+            <Button x:Name="btnDropCancel" ToolTip="Close the dialog without a change." Content="Cancel" IsCancel="True" Controls:ControlsHelper.ContentCharacterCasing="Normal" Style="{DynamicResource DialogButton}"/>
         </StackPanel>
     </Grid>
 </Controls:MetroWindow>
@@ -14308,7 +14311,7 @@ function Show-CmImportDialog {
                 <Button x:Name="btnCmConvert" Content="Convert" Margin="0,0,8,0"
                         Style="{DynamicResource DialogAccentButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"
                         ToolTip="Copy the content and make the Intune app folders."/>
-                <Button x:Name="btnCmCancel" ToolTip="Close the window without converting the application." Content="Cancel" IsCancel="True"
+                <Button x:Name="btnCmCancel" ToolTip="Close the dialog without converting the application." Content="Cancel" IsCancel="True"
                         Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
             </WrapPanel>
         </Border>
@@ -14577,7 +14580,7 @@ function Show-IntuneReviewDialog {
             <Button x:Name="btnReviewAccept" ToolTip="Accept the dropped requirements and continue." Content="Accept Dropped Requirements and Continue" Margin="0,0,8,0"
                     Style="{DynamicResource DialogButton}"
                     Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
-            <Button x:Name="btnReviewCancel" ToolTip="Close the window and publish nothing." Content="Cancel" IsCancel="True"
+            <Button x:Name="btnReviewCancel" ToolTip="Close the dialog and publish nothing." Content="Cancel" IsCancel="True"
                     Style="{DynamicResource DialogButton}"
                     Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
         </StackPanel>
@@ -15990,10 +15993,10 @@ function Show-WorkbenchNameDialog {
         <TextBlock x:Name="txtNamePrompt" FontSize="12" Margin="0,0,0,8"/>
         <TextBox x:Name="txtNameValue" ToolTip="Enter the name of the profile." FontSize="12" Height="28" Margin="0,0,0,16"/>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button x:Name="btnNameOk" ToolTip="Accept the name and close the window." Content="OK" Margin="0,0,8,0" IsDefault="True"
+            <Button x:Name="btnNameOk" ToolTip="Accept the name and close the dialog." Content="OK" Margin="0,0,8,0" IsDefault="True"
                     Style="{DynamicResource DialogAccentButton}"
                     Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
-            <Button x:Name="btnNameCancel" ToolTip="Close the window without a name." Content="Cancel" IsCancel="True"
+            <Button x:Name="btnNameCancel" ToolTip="Close the dialog without a name." Content="Cancel" IsCancel="True"
                     Style="{DynamicResource DialogButton}"
                     Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
         </StackPanel>
@@ -18058,8 +18061,8 @@ function Show-WsusPasswordPrompt {
         <TextBlock x:Name="txtPrompt" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,10"/>
         <PasswordBox x:Name="pwdValue" ToolTip="Type the value that the prompt asks for." FontSize="13" Margin="0,0,0,14"/>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button x:Name="btnOk" ToolTip="Use this password for the certificate and close the window." Content="OK" Margin="0,0,8,0" IsDefault="True" Style="{DynamicResource DialogAccentButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
-            <Button x:Name="btnCancel" ToolTip="Close the window without a password." Content="Cancel" IsCancel="True" Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
+            <Button x:Name="btnOk" ToolTip="Use this password for the certificate and close the dialog." Content="OK" Margin="0,0,8,0" IsDefault="True" Style="{DynamicResource DialogAccentButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
+            <Button x:Name="btnCancel" ToolTip="Close the dialog without a password." Content="Cancel" IsCancel="True" Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
         </StackPanel>
     </StackPanel>
 </Controls:MetroWindow>

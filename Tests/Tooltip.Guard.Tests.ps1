@@ -85,4 +85,15 @@ Describe 'The column header tips' {
         $bad = foreach ($grid in $script:HeaderTip.Keys) { foreach ($h in $script:HeaderTip[$grid].Keys) { if (-not (Test-OneSentence $script:HeaderTip[$grid][$h])) { '{0}/{1}' -f $grid, $h } } }
         @($bad) | Should -BeNullOrEmpty
     }
+
+    It 'keeps the tip of the checkbox column when the grid tips are built' {
+        $path = Join-Path $script:RepoRoot 'start-apppackager.ps1'
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$null, [ref]$null)
+        $build = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq '$script:GridHeaderTip[''dgAppGrid'']' }, $true))
+        $build.Count | Should -Be 1
+        $script:HeaderTip['dgAppGrid'].ContainsKey('') | Should -BeTrue
+        $block = $build[0].Parent.Extent.Text
+        $block | Should -Match '\$tips\[''''\]\s*=' -Because 'the tip table of the grid is replaced, so the build must copy the checkbox column tip first'
+        $block.IndexOf('$tips[''''] =') | Should -BeLessThan $block.IndexOf('$script:GridHeaderTip[''dgAppGrid''] = $tips')
+    }
 }

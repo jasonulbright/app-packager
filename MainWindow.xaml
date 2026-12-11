@@ -442,7 +442,7 @@
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <CheckBox IsChecked="{Binding Selected, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}"
-                                          ToolTip="Include this application in the actions for selected applications."
+                                          ToolTip="Select this application for the actions on selected applications."
                                           HorizontalAlignment="Center"
                                           VerticalAlignment="Center"/>
                             </DataTemplate>
@@ -505,7 +505,7 @@
                     <TextBlock x:Name="lblLogOutput" DockPanel.Dock="Top" Text="Log Output"
                                FontSize="11" FontWeight="SemiBold"
                                Margin="8,6,0,4"/>
-                    <TextBox x:Name="txtLog" ToolTip="The log of this session."
+                    <TextBox x:Name="txtLog" ToolTip="The messages that the app writes while it works."
                              IsReadOnly="True"
                              IsUndoEnabled="False"
                              UndoLimit="0"
