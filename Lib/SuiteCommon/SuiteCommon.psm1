@@ -3292,8 +3292,10 @@ function Get-SuiteErrorText {
     if ($null -eq $script:SuiteErrorTextType) {
         $script:SuiteErrorTextType = $false
         try {
-            if ($env:SMS_ADMIN_UI_PATH) {
-                $library = Join-Path -Path (Split-Path -Path $env:SMS_ADMIN_UI_PATH -Parent) -ChildPath 'SrsResources.dll'
+            # The resolver also finds a console that SMS_ADMIN_UI_PATH does not name. The library is beside the module.
+            $module = Resolve-ConfigurationManagerModulePath
+            if ($module) {
+                $library = Join-Path -Path (Split-Path -Path $module -Parent) -ChildPath 'SrsResources.dll'
                 if (Test-Path -LiteralPath $library -PathType Leaf) {
                     $type = [System.Reflection.Assembly]::LoadFrom($library).GetType('SrsResources.Localization')
                     if ($type) { $script:SuiteErrorTextType = $type }
