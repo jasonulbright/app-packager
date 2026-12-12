@@ -1,5 +1,13 @@
 # Changelog
 
+## [2026.12.12.0184] - 2026-12-12
+
+### Changed
+
+- Say the same thing in the same words in the tooltips of every tool.
+- Say "dialog" in the tooltips of dialog buttons.
+- Add tooltips to controls that had none.
+
 ## [2026.12.08.0183] - 2026-12-08
 
 ### Changed
