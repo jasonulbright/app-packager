@@ -27,6 +27,7 @@
 $script:__SuiteLogPath         = $null
 $script:__SuiteVerbose         = $false
 $script:OriginalLocation       = $null
+$script:SuiteErrorTextType     = $null
 $script:ConnectedSiteCode      = $null
 $script:ConnectedSMSProvider   = $null
 $script:ConnectedAt            = $null
@@ -3247,6 +3248,88 @@ function Request-SuiteUiWorkCancel {
         $ctx.Note.Text = 'Cancel requested. The step that runs now finishes first. No further step starts.'
         $ctx.Note.Visibility = [System.Windows.Visibility]::Visible
     }
+}
+
+function Get-SuiteErrorText {
+    <#
+    .SYNOPSIS
+        Returns the text of a Windows, Windows Installer, Windows Update or Configuration Manager error code.
+
+    .DESCRIPTION
+        The text comes from SrsResources.dll of the Configuration Manager console. A computer without the
+        console gets the Windows text for a Windows error code. The result is empty for 0, for a value that
+        is not a number and for a code that has no known text, so a caller adds the text only when there is one.
+
+        Use it for error codes only. An exit code of a program that is not an installer (curl, 7-Zip, a
+        script) has its own meaning, and this text would be wrong for it.
+
+    .PARAMETER Code
+        The error code: a signed or unsigned 32-bit number, or a text such as '0x87D00324' or '-2016410844'.
+
+    .EXAMPLE
+        Get-SuiteErrorText -Code '0x87D00324'
+
+        # The application was not detected after installation completed.
+    #>
+    [CmdletBinding()]
+    [OutputType([string])]
+    param(
+        [Parameter(Mandatory)][AllowNull()][AllowEmptyString()][object]$Code
+    )
+
+    $text = ([string]$Code).Trim()
+    [long]$number = 0
+    if ($text -match '^0[xX]([0-9A-Fa-f]{1,8})\z') {
+        $number = [System.Convert]::ToInt64($Matches[1], 16)
+    } elseif (-not [long]::TryParse($text, [ref]$number)) {
+        return ''
+    }
+    if ($number -eq 0 -or $number -lt [int]::MinValue -or $number -gt [uint32]::MaxValue) { return '' }
+    # The library and Windows take the signed form of a 32-bit code.
+    if ($number -gt [int]::MaxValue) { $number -= 4294967296 }
+
+    $message = ''
+    if ($null -eq $script:SuiteErrorTextType) {
+        $script:SuiteErrorTextType = $false
+        try {
+            # The resolver also finds a console that SMS_ADMIN_UI_PATH does not name. The library is beside the module.
+            $module = Resolve-ConfigurationManagerModulePath
+            if ($module) {
+                $library = Join-Path -Path (Split-Path -Path $module -Parent) -ChildPath 'SrsResources.dll'
+                if (Test-Path -LiteralPath $library -PathType Leaf) {
+                    $type = [System.Reflection.Assembly]::LoadFrom($library).GetType('SrsResources.Localization')
+                    if ($type) { $script:SuiteErrorTextType = $type }
+                }
+            }
+        } catch {
+            Write-Debug -Message $_.Exception.Message
+        }
+    }
+    if ($script:SuiteErrorTextType) {
+        try {
+            $message = ([string]$script:SuiteErrorTextType::GetErrorMessage([string]$number, 'en-US')).Trim()
+        } catch {
+            Write-Debug -Message $_.Exception.Message
+        }
+        # The texts that the library gives when it does not know the code.
+        if ($message -match '^Unknown Error \(' -or $message -match '^Script execution failed with error code ') { $message = '' }
+    }
+
+    if (-not $message) {
+        # A Windows error code, or the same code as an HRESULT (0x8007nnnn).
+        $win32 = 0
+        if ($number -gt 0 -and $number -le 65535) {
+            $win32 = [int]$number
+        } elseif ($number -ge -2147024896 -and $number -le -2146959361) {
+            # 0x80070000 to 0x8007FFFF as signed numbers.
+            $win32 = [int]($number + 2147024896)
+        }
+        if ($win32 -gt 0) {
+            $message = ([System.ComponentModel.Win32Exception]$win32).Message.Trim()
+            if ($message -match '^Unknown error') { $message = '' }
+        }
+    }
+    return $message
 }
 
 function Get-SuiteStreamErrorText {
