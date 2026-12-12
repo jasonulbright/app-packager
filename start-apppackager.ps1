@@ -5928,7 +5928,7 @@ $script:GridHeaderTip = @{
         'Last Checked (UTC)'  = 'When the version check last ran.'
     }
     dgAppGrid = @{
-        '' = 'Select this application for the actions on selected applications.'
+        '' = 'Sort the applications by the check boxes. Checked applications are the scope of the bulk action.'
     }
     dgApps = @{
         'Track'          = 'Track the application in One Click.'
@@ -7196,7 +7196,7 @@ function Show-PreviewDialog {
     <DockPanel Margin="12">
         <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
             <Button x:Name="btnCopy" ToolTip="Copy the text to the clipboard."  Content="Copy" Margin="0,0,8,0" Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
-            <Button x:Name="btnClose" ToolTip="Close this window." Content="Close" IsDefault="True" IsCancel="True" Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
+            <Button x:Name="btnClose" ToolTip="Close this dialog." Content="Close" IsDefault="True" IsCancel="True" Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
         </StackPanel>
         <TextBox x:Name="txtContent" ToolTip="The text of this window."
                  IsReadOnly="True"
@@ -10825,7 +10825,7 @@ function New-OptionsDialog {
                 BorderBrush="{DynamicResource MahApps.Brushes.Gray8}" BorderThickness="0,1,0,0">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="20,12,20,12">
                 <Button x:Name="btnOK" ToolTip="Save the options and close the dialog."     Content="OK" Margin="0,0,8,0" IsDefault="True" Style="{DynamicResource DialogAccentButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
-                <Button x:Name="btnCancel" ToolTip="Close the dialog and discard the changes." Content="Cancel" IsCancel="True" Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
+                <Button x:Name="btnCancel" ToolTip="Close the dialog without saving the options." Content="Cancel" IsCancel="True" Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
             </StackPanel>
         </Border>
     </Grid>
@@ -14925,7 +14925,7 @@ function Show-CveDetailDialog {
         </DataGrid>
         <Border Grid.Row="2" BorderBrush="{DynamicResource MahApps.Brushes.Gray8}" BorderThickness="0,1,0,0">
             <DockPanel Margin="16,10,16,10">
-                <Button x:Name="btnClose" ToolTip="Close this window." DockPanel.Dock="Right" Content="Close"
+                <Button x:Name="btnClose" ToolTip="Close this dialog." DockPanel.Dock="Right" Content="Close"
                         Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
                 <StackPanel Orientation="Horizontal">
                     <Button x:Name="btnRefresh" Content="Refresh" Margin="0,0,8,0"
@@ -15257,7 +15257,7 @@ function Show-OneClickPlanDialog {
         </DataGrid>
         <Border Grid.Row="2" BorderBrush="{DynamicResource MahApps.Brushes.Gray8}" BorderThickness="0,1,0,0">
             <DockPanel Margin="16,10,16,10">
-                <Button x:Name="btnClose" ToolTip="Close this window." DockPanel.Dock="Right" Content="Close"
+                <Button x:Name="btnClose" ToolTip="Close this dialog." DockPanel.Dock="Right" Content="Close"
                         Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
                 <Button x:Name="btnCancelRun" DockPanel.Dock="Right" Content="Cancel" Margin="0,0,8,0" Visibility="Collapsed"
                         Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"
@@ -18130,7 +18130,7 @@ function Show-WsusPublishedUpdatesDialog {
         </DataGrid>
         <Border Grid.Row="2" BorderBrush="{DynamicResource MahApps.Brushes.Gray8}" BorderThickness="0,1,0,0">
             <DockPanel Margin="16,10,16,10">
-                <Button x:Name="btnClose" ToolTip="Close this window." DockPanel.Dock="Right" Content="Close" IsCancel="True"
+                <Button x:Name="btnClose" ToolTip="Close this dialog." DockPanel.Dock="Right" Content="Close" IsCancel="True"
                         Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
                 <Button x:Name="btnCatalog" DockPanel.Dock="Right" Content="Catalog Import" Margin="0,0,8,0"
                         Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"
@@ -18274,7 +18274,7 @@ function Show-WsusCatalogImportDialog {
         <TextBox Grid.Row="3" x:Name="txtResults" ToolTip="The result of the import." IsReadOnly="True" TextWrapping="Wrap" FontFamily="Consolas" FontSize="12"
                  VerticalScrollBarVisibility="Auto"/>
         <DockPanel Grid.Row="4" Margin="0,10,0,0">
-            <Button x:Name="btnClose" ToolTip="Close this window." DockPanel.Dock="Right" Content="Close" IsCancel="True"
+            <Button x:Name="btnClose" ToolTip="Close this dialog." DockPanel.Dock="Right" Content="Close" IsCancel="True"
                     Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
             <TextBlock x:Name="txtStatus" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"/>
         </DockPanel>
