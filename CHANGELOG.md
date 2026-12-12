@@ -1,5 +1,11 @@
 # Changelog
 
+## [2026.12.12.0185] - 2026-12-12
+
+### Changed
+
+- Update the shared library copy. It can give the text of an error code.
+
 ## [2026.12.12.0184] - 2026-12-12
 
 ### Changed
