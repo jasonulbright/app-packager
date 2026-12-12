@@ -77,7 +77,7 @@ try {
         $global:ScrollBarProbeDark = ($theme -eq 'dark')
         Initialize-SuiteTheme -Window $w -IsDarkGetter { [bool]$global:ScrollBarProbeDark }
         Set-DialogTheme -Dialog $w -IsDark ($theme -eq 'dark')
-        $where = $(if ($env:SUITE_VISIBLE_WINDOWS -eq '1') { 40 } else { -32000 })
+        $where = $(if ($env:SUITE_VISIBLE_WINDOWS -eq '1') { 0 } else { -32000 })
         $w.WindowStartupLocation = 'Manual'; $w.Left = $where; $w.Top = $where; $w.ShowInTaskbar = ($env:SUITE_VISIBLE_WINDOWS -eq '1')
         $w.Show()
         Wait-Layout $w 6
