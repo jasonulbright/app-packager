@@ -2518,8 +2518,8 @@ function Show-ThemedMessage {
         <TextBlock x:Name="txtIcon" Grid.Row="0" Grid.Column="0" FontSize="20" VerticalAlignment="Top" Margin="0,0,14,0"/>
         <TextBlock x:Name="txtMsg"  Grid.Row="0" Grid.Column="1" FontSize="13" TextWrapping="Wrap" VerticalAlignment="Center"/>
         <StackPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
-            <Button x:Name="btnPrimary"   IsDefault="True" Style="{StaticResource DialogAccentButton}"/>
-            <Button x:Name="btnSecondary" IsCancel="True" Visibility="Collapsed" Margin="0" Style="{StaticResource DialogButton}"/>
+            <Button x:Name="btnPrimary"   ToolTip="Confirm and close this dialog." IsDefault="True" Style="{StaticResource DialogAccentButton}"/>
+            <Button x:Name="btnSecondary" ToolTip="Close this dialog without the main action." IsCancel="True" Visibility="Collapsed" Margin="0" Style="{StaticResource DialogButton}"/>
         </StackPanel>
     </Grid>
 </Controls:MetroWindow>
@@ -2665,8 +2665,8 @@ function Show-ConfirmDialog {
         </Grid.RowDefinitions>
         <TextBlock x:Name="txtMsg" Grid.Row="0" TextWrapping="Wrap" FontSize="13" Margin="0,8,0,16"/>
         <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button x:Name="btnYes" Content="Yes" Style="{StaticResource DialogAccentButton}" IsDefault="True"/>
-            <Button x:Name="btnNo"  Content="No"  Style="{StaticResource DialogButton}"        IsCancel="True"/>
+            <Button x:Name="btnYes" ToolTip="Confirm the action and close the dialog." Content="Yes" Style="{StaticResource DialogAccentButton}" IsDefault="True"/>
+            <Button x:Name="btnNo"  ToolTip="Do not confirm and close the dialog." Content="No"  Style="{StaticResource DialogButton}"        IsCancel="True"/>
         </StackPanel>
     </Grid>
 </Controls:MetroWindow>
@@ -3361,7 +3361,7 @@ function Invoke-SuiteUiWork {
             <TextBlock x:Name="txtStep" Grid.Column="1" VerticalAlignment="Center" FontSize="13" TextWrapping="Wrap"/>
         </Grid>
         <TextBlock x:Name="txtNote" Grid.Row="1" FontSize="12" TextWrapping="Wrap" Margin="0,0,0,8" Visibility="Collapsed"/>
-        <Button x:Name="btnCancel" Grid.Row="2" Content="Cancel" HorizontalAlignment="Right" Margin="0" IsCancel="True"
+        <Button x:Name="btnCancel" Grid.Row="2" ToolTip="Request to stop the running action. A write finishes its current step first, then the dialog closes." Content="Cancel" HorizontalAlignment="Right" Margin="0" IsCancel="True"
                 Style="{StaticResource DialogButton}"/>
     </Grid>
 </Controls:MetroWindow>
@@ -3609,12 +3609,12 @@ function Show-CollectionPickerDialog {
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        <TextBox x:Name="txtPickerFilter" Grid.Row="0" FontSize="12" Padding="6,4,6,4" Margin="0,4,0,8"
+        <TextBox x:Name="txtPickerFilter" Grid.Row="0" ToolTip="Enter part of a collection name or ID to filter the tree." FontSize="12" Padding="6,4,6,4" Margin="0,4,0,8"
                  Controls:TextBoxHelper.Watermark="Filter by collection name or ID..."/>
         <Border Grid.Row="1" BorderThickness="1"
                 BorderBrush="{DynamicResource MahApps.Brushes.Gray8}"
                 Background="{DynamicResource MahApps.Brushes.ThemeBackground}">
-            <TreeView x:Name="treePicker" FontSize="12"
+            <TreeView x:Name="treePicker" ToolTip="Select a collection of the site." FontSize="12"
                       VirtualizingStackPanel.IsVirtualizing="True"
                       VirtualizingStackPanel.VirtualizationMode="Recycling"
                       Background="{DynamicResource MahApps.Brushes.ThemeBackground}"
@@ -3625,8 +3625,8 @@ function Show-CollectionPickerDialog {
                    Foreground="{DynamicResource MahApps.Brushes.Gray1}"
                    Text="Pick a collection (folders are not selectable)."/>
         <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
-            <Button x:Name="btnOk"     Content="OK"     Style="{StaticResource DialogAccentButton}" IsDefault="True" IsEnabled="False"/>
-            <Button x:Name="btnCancel" Content="Cancel" Style="{StaticResource DialogButton}"        IsCancel="True"/>
+            <Button x:Name="btnOk"     ToolTip="Use the selected collection and close the dialog." Content="OK"     Style="{StaticResource DialogAccentButton}" IsDefault="True" IsEnabled="False"/>
+            <Button x:Name="btnCancel" ToolTip="Close the dialog without a choice." Content="Cancel" Style="{StaticResource DialogButton}"        IsCancel="True"/>
         </StackPanel>
     </Grid>
 </Controls:MetroWindow>

@@ -12,22 +12,8 @@ BeforeAll {
     $script:XamlDocs = @(Get-XamlDocument)
     $script:ControlType = 'Button', 'CheckBox', 'ToggleButton', 'RadioButton', 'TextBox', 'ComboBox', 'PasswordBox', 'DataGrid', 'ListBox', 'ListView', 'TreeView', 'ToggleSwitch', 'Slider', 'NumericUpDown'
 
-    # A control that explains itself by its label, or that holds only line numbers, needs no tooltip.
-    $script:Exempt = @{
-        btnClose        = 'The label says what it does.'
-        btnCancel       = 'The label says what it does.'
-        btnOk           = 'The label says what it does.'
-        btnContinue     = 'The label says what it does.'
-        btnNameOk       = 'The label says what it does.'
-        btnNameCancel   = 'The label says what it does.'
-        btnDropCancel   = 'The label says what it does.'
-        btnCmCancel     = 'The label says what it does.'
-        btnReviewCancel = 'The label says what it does.'
-        btnUnsavedCancel = 'The label says what it does.'
-        txtNameValue    = 'The prompt above the box says what to type.'
-        txtScriptGutter = 'Line numbers of the script. It takes no input.'
-        txtDetectGutter = 'Line numbers of the detection script. It takes no input.'
-    }
+    # No control is exempt. Q-222 gave a tip to the buttons that the label explained and to the line number boxes.
+    $script:Exempt = @{}
 
     function Get-ControlWithoutTip {
         param($Doc)
@@ -98,5 +84,16 @@ Describe 'The column header tips' {
     It 'gives every header tip one short sentence' {
         $bad = foreach ($grid in $script:HeaderTip.Keys) { foreach ($h in $script:HeaderTip[$grid].Keys) { if (-not (Test-OneSentence $script:HeaderTip[$grid][$h])) { '{0}/{1}' -f $grid, $h } } }
         @($bad) | Should -BeNullOrEmpty
+    }
+
+    It 'keeps the tip of the checkbox column when the grid tips are built' {
+        $path = Join-Path $script:RepoRoot 'start-apppackager.ps1'
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$null, [ref]$null)
+        $build = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq '$script:GridHeaderTip[''dgAppGrid'']' }, $true))
+        $build.Count | Should -Be 1
+        $script:HeaderTip['dgAppGrid'].ContainsKey('') | Should -BeTrue
+        $block = $build[0].Parent.Extent.Text
+        $block | Should -Match '\$tips\[''''\]\s*=' -Because 'the tip table of the grid is replaced, so the build must copy the checkbox column tip first'
+        $block.IndexOf('$tips[''''] =') | Should -BeLessThan $block.IndexOf('$script:GridHeaderTip[''dgAppGrid''] = $tips')
     }
 }

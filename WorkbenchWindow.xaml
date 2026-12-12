@@ -341,7 +341,7 @@
 
                         <Border Grid.Row="1" Grid.Column="0" BorderBrush="{DynamicResource MahApps.Brushes.Gray8}" BorderThickness="1">
                             <DockPanel>
-                                <TextBox DockPanel.Dock="Left" x:Name="txtScriptGutter" Style="{StaticResource WbGutter}"/>
+                                <TextBox DockPanel.Dock="Left" x:Name="txtScriptGutter" ToolTip="The line numbers of the script." Style="{StaticResource WbGutter}"/>
                                 <TextBox x:Name="txtScript" ToolTip="The script of the selected target." Style="{StaticResource WbCode}" BorderThickness="0"/>
                             </DockPanel>
                         </Border>
@@ -486,7 +486,7 @@
                             <TextBlock Grid.Row="0" x:Name="txtIntuneContract" Style="{StaticResource WbNote}"/>
                             <Border Grid.Row="1" BorderBrush="{DynamicResource MahApps.Brushes.Gray8}" BorderThickness="1">
                                 <DockPanel>
-                                    <TextBox DockPanel.Dock="Left" x:Name="txtDetectGutter" Style="{StaticResource WbGutter}"/>
+                                    <TextBox DockPanel.Dock="Left" x:Name="txtDetectGutter" ToolTip="The line numbers of the detection script." Style="{StaticResource WbGutter}"/>
                                     <TextBox x:Name="txtDetectScript" ToolTip="The detection script." Style="{StaticResource WbCode}" BorderThickness="0"/>
                                 </DockPanel>
                             </Border>
