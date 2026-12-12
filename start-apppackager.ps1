@@ -5928,7 +5928,7 @@ $script:GridHeaderTip = @{
         'Last Checked (UTC)'  = 'When the version check last ran.'
     }
     dgAppGrid = @{
-        '' = 'Sort the applications by the check boxes. Checked applications are the scope of the bulk action.'
+        '' = 'Sort by the check boxes, which mark the applications that the bulk actions use.'
     }
     dgApps = @{
         'Track'          = 'Track the application in One Click.'
