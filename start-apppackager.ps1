@@ -6353,27 +6353,34 @@ $contextMenu = New-Object System.Windows.Controls.ContextMenu
 
 $menuOpenLogFolder = New-Object System.Windows.Controls.MenuItem
 $menuOpenLogFolder.Header = "Open Log Folder"
+$menuOpenLogFolder.ToolTip = "Opens the folder that holds the App Packager log files."
 
 $menuOpenStagedFolder = New-Object System.Windows.Controls.MenuItem
 $menuOpenStagedFolder.Header = "Open Staged Folder"
+$menuOpenStagedFolder.ToolTip = "Opens the download folder of this application."
 
 $menuOpenNetworkShare = New-Object System.Windows.Controls.MenuItem
 $menuOpenNetworkShare.Header = "Open Network Share"
+$menuOpenNetworkShare.ToolTip = "Opens the folder of this application on the content share."
 
 $menuSep1 = New-Object System.Windows.Controls.Separator
 
 $menuCopyLatestVersion = New-Object System.Windows.Controls.MenuItem
 $menuCopyLatestVersion.Header = "Copy Latest Version"
+$menuCopyLatestVersion.ToolTip = "Copies the latest version number to the clipboard."
 
 $menuEditApplication = New-Object System.Windows.Controls.MenuItem
 $menuEditApplication.Header = "Edit application..."
+$menuEditApplication.ToolTip = "Opens this application in the Workbench."
 
 # The CVE source submenu is rebuilt for the selected row each time the menu opens.
 $menuOpenCveSources = New-Object System.Windows.Controls.MenuItem
 $menuOpenCveSources.Header = "Open CVE Sources"
+$menuOpenCveSources.ToolTip = "Opens a web page with CVE data for this application."
 
 $menuCopyCveIds = New-Object System.Windows.Controls.MenuItem
 $menuCopyCveIds.Header = "Copy CVE IDs"
+$menuCopyCveIds.ToolTip = "Copies the CVE IDs from the last CVE check to the clipboard."
 
 $menuExportCheckResult = New-Object System.Windows.Controls.MenuItem
 $menuExportCheckResult.Header = "Export Check ConfigMgr results..."

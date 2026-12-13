@@ -97,3 +97,22 @@ Describe 'The column header tips' {
         $block.IndexOf('$tips[''''] =') | Should -BeLessThan $block.IndexOf('$script:GridHeaderTip[''dgAppGrid''] = $tips')
     }
 }
+
+Describe 'Tooltips of the menu items that the start script builds in code' {
+    It 'gives every menu item that the start script builds a tooltip' {
+        $path = Join-Path (Split-Path -Parent $PSScriptRoot) 'start-apppackager.ps1'
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$null, [ref]$null)
+        # The parsed script holds no comment, so a commented assignment does not count.
+        $assign = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] }, $true))
+        $made = @($assign | Where-Object { $_.Right.Extent.Text -match '^New-Object\s+System\.Windows\.Controls\.MenuItem\b' })
+        $made.Count | Should -BeGreaterThan 0
+        $bad = foreach ($item in $made) {
+            # Each construction needs its own tip: in the same block, after it.
+            $block = $item.Parent
+            $name = $item.Left.Extent.Text + '.ToolTip'
+            $tip = @($assign | Where-Object { $_.Left.Extent.Text -eq $name -and $_.Extent.StartOffset -gt $item.Extent.StartOffset -and $_.Extent.EndOffset -le $block.Extent.EndOffset })
+            if (-not $tip.Count) { '{0} at line {1}' -f $item.Left.Extent.Text, $item.Extent.StartLineNumber }
+        }
+        @($bad) | Should -BeNullOrEmpty
+    }
+}

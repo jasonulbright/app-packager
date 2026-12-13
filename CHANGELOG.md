@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- Show a tooltip on 7 right-click menu items.
+
 ## [2026.12.12.0185] - 2026-12-12
 
 ### Changed
