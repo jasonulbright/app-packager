@@ -8413,6 +8413,22 @@ function Connect-OptionsFieldLink {
         $accountBox.Add_SelectionChanged($accountChanged)
         & $accountChanged
 
+        # The notice of a saved password shows only while the boxes name what that password is bound to.
+        $passwordEditor = $e['cm.sqlPassword']
+        $boundEditors = @(foreach ($id in 'cm.sqlAccount', 'cm.sqlUser', 'cm.siteCode', 'cm.provider', 'cm.sqlServer', 'cm.sqlInstance', 'cm.sqlPort') { if ($e.Contains($id)) { $e[$id] } })
+        $readBound = { (@(foreach ($editor in $boundEditors) { ([string](& $editor.Get)).Trim().ToUpperInvariant() }) -join '|') }.GetNewClosure()
+        $loadedBound = & $readBound
+        $noticeChanged = {
+            if ($passwordEditor.Hint.Tag -ne $true) { return }
+            $passwordEditor.Hint.Visibility = $(if ((& $readBound) -ceq $loadedBound) { [System.Windows.Visibility]::Visible } else { [System.Windows.Visibility]::Collapsed })
+        }.GetNewClosure()
+        foreach ($editor in $boundEditors) {
+            if ($editor.Focus -is [System.Windows.Controls.Primitives.TextBoxBase]) { $editor.Focus.Add_TextChanged($noticeChanged); continue }
+            $editor.Focus.Add_SelectionChanged($noticeChanged)
+            # An editable box changes its text without a change of the selection.
+            $editor.Focus.AddHandler([System.Windows.Controls.Primitives.TextBoxBase]::TextChangedEvent, [System.Windows.Controls.TextChangedEventHandler]$noticeChanged)
+        }
+
         $Group.ExtraValidate.Add({
                 param($ctx)
                 $account = [string](& $e['cm.sqlAccount'].Get)
@@ -9348,23 +9364,8 @@ function Initialize-OptionsConfigMgrSection {
         $loadedAccount = [string](& $accountEditor.Get)
         $loadedUser = ([string](& $Page.Editors['cm.sqlUser'].Get)).Trim()
         $userEditor = $Page.Editors['cm.sqlUser']
-        if ($fits) {
-            # The notice shows only while the boxes name what the stored password is bound to.
-            $boundEditors = @($accountEditor, $userEditor) + @(foreach ($id in 'cm.siteCode', 'cm.provider', 'cm.sqlServer', 'cm.sqlInstance', 'cm.sqlPort') { if ($Page.Editors.Contains($id)) { $Page.Editors[$id] } })
-            $readBound = { (@(foreach ($editor in $boundEditors) { ([string](& $editor.Get)).Trim().ToUpperInvariant() }) -join '|') }.GetNewClosure()
-            $loadedBound = & $readBound
-            $noticeChanged = {
-                $passwordEditor.Hint.Visibility = $(if ((& $readBound) -ceq $loadedBound) { [System.Windows.Visibility]::Visible } else { [System.Windows.Visibility]::Collapsed })
-            }.GetNewClosure()
-            foreach ($editor in $boundEditors) {
-                if ($editor.Focus -is [System.Windows.Controls.Primitives.TextBoxBase]) { $editor.Focus.Add_TextChanged($noticeChanged) }
-                else {
-                    $editor.Focus.Add_SelectionChanged($noticeChanged)
-                    # An editable box changes its text without a change of the selection.
-                    $editor.Focus.AddHandler([System.Windows.Controls.Primitives.TextBoxBase]::TextChangedEvent, [System.Windows.Controls.TextChangedEventHandler]$noticeChanged)
-                }
-            }
-        }
+        # Connect-OptionsFieldLink hides the notice while the boxes name something else.
+        $passwordEditor.Hint.Tag = $fits
         $Page.Group.ExtraCommit.Add({
                 param($ctx)
                 $account = [string](& $accountEditor.Get)
