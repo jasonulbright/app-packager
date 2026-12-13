@@ -10,6 +10,11 @@
 #>
 
 BeforeDiscovery {
+    # DPAPI has no user key in some remote sessions; the tests that store a password need it.
+    Add-Type -AssemblyName System.Security
+    $script:NoDpapi = $false
+    try { [void][System.Security.Cryptography.ProtectedData]::Protect([byte[]](1, 2), $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser) }
+    catch { $script:NoDpapi = $true }
     $script:Unreadable = @(
         @{ Name = 'a damaged preferences file'; Damage = 'preferences' }
         @{ Name = 'a damaged settings file of the site'; Damage = 'site' }
@@ -112,7 +117,7 @@ Describe 'Account kind and user name' {
     }
 }
 
-Describe 'The stored password is bound' {
+Describe 'The stored password is bound' -Skip:$script:NoDpapi {
     BeforeAll {
         $script:Secret = New-TestSecret
         $script:Bound = @{ SiteCode = 'AB1'; Account = 'WindowsAccount'; UserName = 'EXAMPLE\reader'; SqlServer = 'sql01.example.com'; ProviderMachineName = 'cm01.example.com' }
@@ -275,7 +280,7 @@ Describe 'The account of a site in the files' {
     }
     AfterEach { Remove-Fixture -Root $script:Root }
 
-    It 'stores the account with the site and the password only in the preferences file' {
+    It 'stores the account with the site and the password only in the preferences file' -Skip:$script:NoDpapi {
         Save-TestAccount -Password $script:Secret.Secure
 
         $site = Get-Content -LiteralPath $script:SiteSettings -Raw
@@ -292,14 +297,14 @@ Describe 'The account of a site in the files' {
         $signIn.Account | Should -BeExactly 'WindowsAccount'
     }
 
-    It 'does not use the password for another SQL Server' {
+    It 'does not use the password for another SQL Server' -Skip:$script:NoDpapi {
         Save-TestAccount -Password $script:Secret.Secure
         $prefs = Read-Preferences
         $prefs.DiscoverySqlServer = 'sql02.example.com'
         (Get-AppSiteDatabaseSignIn -Prefs $prefs).Refusal | Should -BeLike '*No password is stored*'
     }
 
-    It 'removes the password when the signed-in account is saved' {
+    It 'removes the password when the signed-in account is saved' -Skip:$script:NoDpapi {
         Save-TestAccount -Password $script:Secret.Secure
         Save-TestAccount -Account 'SignedInAccount' -UserName ''
         (Read-Preferences).SiteDatabasePasswordsProtected.PSObject.Properties['AB1'] | Should -BeNullOrEmpty
@@ -331,7 +336,7 @@ Describe 'The account of a site in the files' {
     }
 
     It 'refuses the signed-in account for <Name>' -ForEach $script:Unreadable {
-        Save-TestAccount -Password $script:Secret.Secure
+        Save-TestAccount
         $lock = $null
         try {
             if ($Damage -eq 'preferences') { Set-Content -LiteralPath $script:PrefsFile -Value '{ broken' }
@@ -348,7 +353,7 @@ Describe 'The account of a site in the files' {
     }
 
     It 'does not write the signed-in account over a damaged settings file of the site' {
-        Save-TestAccount -Password $script:Secret.Secure
+        Save-TestAccount
         Set-Content -LiteralPath $script:SiteSettings -Value '{ broken'
 
         Save-Preferences -Prefs (Read-Preferences)
@@ -356,7 +361,7 @@ Describe 'The account of a site in the files' {
         (Get-Content -LiteralPath $script:SiteSettings -Raw | ConvertFrom-Json).SiteDatabaseSignIn.Account | Should -BeExactly 'Unreadable'
     }
 
-    It 'leaves the account and the password out of a site file' {
+    It 'leaves the account and the password out of a site file' -Skip:$script:NoDpapi {
         Save-TestAccount -Password $script:Secret.Secure
         $zip = Join-Path $script:Root 'out\site.zip'
         (Export-AppSiteFile -SiteName 'AB1' -Path $zip).Ok | Should -BeTrue
