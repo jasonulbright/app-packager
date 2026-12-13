@@ -8524,7 +8524,8 @@ function New-OptionsFieldGroup {
             if ($null -eq $editor.Get) { continue }
             $raw = & $editor.Get
             if ($f.FromText) { $raw = & $f.FromText $raw }
-            if ($f.KeepUnknown -and -not [string]$raw) { continue }
+            # Nothing selected keeps a value that this version does not know, and an unchanged default writes nothing.
+            if ($f.KeepUnknown -and (-not [string]$raw -or ([string]$raw -ceq [string]$f.Default -and -not [string](Get-OptionsPrefValue -Context $Context -Path ([string]$f.Pref))))) { continue }
             Set-OptionsPrefValue -Context $Context -Path ([string]$f.Pref) -Value (ConvertTo-OptionsPrefValue -Field $f -Raw $raw)
         }
         foreach ($extra in $group.ExtraCommit) { & $extra $Context }

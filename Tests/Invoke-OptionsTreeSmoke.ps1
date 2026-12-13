@@ -296,6 +296,38 @@ try {
     $fresh.Editors['wsus.ssl'].Focus.IsChecked = $true
     & $assert ((& $fresh.Editors['wsus.port'].Get) -eq '8531') 'in any group, Use SSL moves a default port to 8531'
 
+    # --- the site database account ---------------------------------------------------
+    Set-Content -LiteralPath $global:FixturePrefsPath -Value $fullPrefs -Encoding UTF8
+    $script:Prefs = Read-Preferences
+    $dialog7 = New-OptionsDialog -Owner (New-OptionsTestOwner)
+    $db = $dialog7.Context.Sections['cm'].Editors
+    & $assert ((& $db['cm.sqlAccount'].Get) -eq 'SignedInAccount' -and -not $db['cm.sqlUser'].Focus.IsEnabled -and -not $db['cm.sqlPassword'].Focus.IsEnabled) 'the signed-in account is the default, and User name and Password are disabled'
+    & $db['cm.sqlAccount'].Set 'WindowsAccount'
+    & $assert ($db['cm.sqlUser'].Focus.IsEnabled -and $db['cm.sqlPassword'].Focus.IsEnabled) 'another account enables User name and Password'
+    & $db['cm.sqlUser'].Set 'reader'
+    $global:Messages = @()
+    & $assert ((& $dialog7.Apply) -eq $false -and @($global:Messages | Where-Object { $_ -match 'DOMAIN' }).Count -eq 1) 'a Windows user name without a domain stops the save'
+    & $db['cm.sqlUser'].Set 'CONTOSO\reader'
+    $typed = 'Pw-' + [guid]::NewGuid().ToString('N')
+    $db['cm.sqlPassword'].Focus.Password = $typed
+    & $assert ((& $dialog7.Apply) -eq $true) 'OK saves another account'
+    $text = Get-Content -LiteralPath $global:FixturePrefsPath -Raw
+    $script:Prefs = Read-Preferences
+    & $assert ($script:Prefs.SiteDatabaseSignIn.Account -eq 'WindowsAccount' -and @($script:Prefs.SiteDatabasePasswordsProtected.PSObject.Properties).Count -eq 1) 'the account and one protected password reload'
+    & $assert ($text -notlike ('*' + $typed + '*') -and @($global:LogLines | Where-Object { $_ -like ('*' + $typed + '*') }).Count -eq 0) 'the password is in no file and in no log line as plain text'
+    $signIn = Get-AppSiteDatabaseSignIn -Prefs $script:Prefs
+    & $assert ($signIn.Account -eq 'WindowsAccount' -and -not $signIn.Refusal) 'the stored password fits the saved account and server'
+    $dialog8 = New-OptionsDialog -Owner (New-OptionsTestOwner)
+    $db = $dialog8.Context.Sections['cm'].Editors
+    & $assert ($db['cm.sqlPassword'].Hint.Visibility -eq 'Visible' -and $db['cm.sqlPassword'].Focus.Password -eq '') 'the Password box is empty and says that a value is saved'
+    & $db['cm.sqlAccount'].Set 'SignedInAccount'
+    & $assert ((& $dialog8.Apply) -eq $true -and @($script:Prefs.SiteDatabasePasswordsProtected.PSObject.Properties).Count -eq 0) 'the signed-in account removes the stored password'
+    $script:Prefs = Read-Preferences
+    $script:Prefs.SiteDatabaseSignIn.Account = 'LaterKind'
+    $dialog9 = New-OptionsDialog -Owner (New-OptionsTestOwner)
+    & $assert ((& $dialog9.Context.Sections['cm'].Editors['cm.sqlAccount'].Get) -eq '') 'an unknown account kind selects nothing'
+    & $assert ((& $dialog9.Apply) -eq $true -and $script:Prefs.SiteDatabaseSignIn.Account -eq 'LaterKind') 'OK keeps an unknown account kind'
+
     & $assert ($script:LayoutChecked -ge 80) ('the layout probe measured {0} inputs' -f $script:LayoutChecked)
     Write-Host ''
     Write-Host ('PASS: Options tree probe, {0} checks' -f $script:PassedChecks)
