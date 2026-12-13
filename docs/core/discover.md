@@ -54,7 +54,7 @@ Use it to find out which packagers are worth turning on for your site.
 
 ## Site database account
 
-The **Site database account** setting in Options, Connections, ConfigMgr selects the account of the site database connection. Only **Site database (SQL)** uses it. Discover, Discover All Supported Software and the ConfigMgr test of Options, Test Connection use it.
+The **Site database account** setting in Options, Connections, ConfigMgr selects the account of the site database connection. Only **Site database (SQL)** uses it. Discover and Discover All Supported Software use it. So does the ConfigMgr test of Options, Test Connection.
 
 | Choice | Account of the SQL connection | What you enter |
 |---|---|---|

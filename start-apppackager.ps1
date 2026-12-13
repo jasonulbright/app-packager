@@ -8350,6 +8350,21 @@ function Connect-OptionsFieldLink {
         }.GetNewClosure()
         $accountBox.Add_SelectionChanged($accountChanged)
         & $accountChanged
+
+        $Group.ExtraValidate.Add({
+                param($ctx)
+                $account = [string](& $e['cm.sqlAccount'].Get)
+                if ($account -ne 'WindowsAccount' -and $account -ne 'SqlLogin') { return $null }
+                $problem = Get-SiteDatabaseUserNameProblem -Account $account -UserName ([string](& $e['cm.sqlUser'].Get))
+                if ($problem) { return @{ FieldId = 'cm.sqlUser'; Message = $problem } }
+                $typed = & $e['cm.sqlPassword'].Get
+                if ($typed.Length -eq 0) { return $null }
+                if ($account -eq 'SqlLogin' -and $typed.Length -gt 128) { return @{ FieldId = 'cm.sqlPassword'; Message = 'A SQL Server password has at most 128 characters.' } }
+                if (-not (Get-OptionsLiveText -Context $ctx -FieldId 'cm.sqlServer') -and -not (Get-OptionsLiveText -Context $ctx -FieldId 'cm.provider')) {
+                    return @{ FieldId = 'cm.sqlServer'; Message = 'Enter the SQL server or the SMS Provider. The password is stored for that name.' }
+                }
+                return $null
+            }.GetNewClosure()) | Out-Null
     }
 
     # The target line shows the name that Discover connects to.
@@ -8698,7 +8713,7 @@ function Get-OptionsSectionDefinition {
                 @{ Id = 'cm.sqlInstance'; Title = 'SQL instance'; Kind = 'Text'; Pref = 'DiscoverySqlInstance'; MaxLength = 128; Tip = 'The named instance of the SQL Server; empty uses the default instance.'; Keywords = 'discovery sql discover' }
                 @{ Id = 'cm.sqlPort'; Title = 'SQL port'; Kind = 'Number'; Pref = 'DiscoverySqlPort'; Min = 1; Max = 65535; ZeroIsEmpty = $true; Default = 0; Tip = 'The TCP port of the instance; empty uses port 1433 or SQL Server Browser.'; Keywords = 'discovery sql discover tcp' }
                 @{ Id = 'cm.sqlDatabase'; Title = 'Database name'; Kind = 'Text'; Pref = 'DiscoverySqlDatabase'; MaxLength = 128; Tip = 'The site database name; empty uses CM_ and the site code.'; Keywords = 'discovery sql discover cm_' }
-                @{ Id = 'cm.sqlAccount'; Title = 'Site database account'; Kind = 'Combo'; Pref = 'SiteDatabaseSignIn.Account'; Default = 'SignedInAccount'; KeepUnknown = $true; Items = @(@{ Label = 'Signed-in Windows account'; Value = 'SignedInAccount' }, @{ Label = 'Another Windows account'; Value = 'WindowsAccount' }, @{ Label = 'SQL Server login'; Value = 'SqlLogin' }); Tip = 'The account of the site database connection. It needs db_datareader on the database.'; Keywords = 'discovery sql discover credential user password login' }
+                @{ Id = 'cm.sqlAccount'; Title = 'Site database account'; Kind = 'Combo'; Pref = 'SiteDatabaseSignIn.Account'; Default = 'SignedInAccount'; KeepUnknown = $true; Items = @(@{ Label = 'Signed-in Windows account'; Value = 'SignedInAccount' }, @{ Label = 'Another Windows account'; Value = 'WindowsAccount' }, @{ Label = 'SQL Server login'; Value = 'SqlLogin' }); Tip = 'The account of the site database connection; it needs db_datareader on the database.'; Keywords = 'discovery sql discover credential user password login' }
                 @{ Id = 'cm.sqlUser'; Title = 'User name'; Kind = 'Text'; Pref = 'SiteDatabaseSignIn.UserName'; MaxLength = 256; Tip = 'DOMAIN\user or user@domain for a Windows account, or the name of the SQL Server login.'; Keywords = 'discovery sql credential account login' }
                 @{ Id = 'cm.sqlPassword'; Title = 'Password'; Kind = 'Secret'; Tip = 'Stored with DPAPI for the current Windows user and one SQL Server; empty keeps the saved password.'; Keywords = 'discovery sql credential account login dpapi' }
                 @{ Id = 'cm.sqlTarget'; Title = 'Discover reads'; Kind = 'Status'; Tip = 'The SQL Server name and database that Discover unmanaged software connects to.'; Keywords = 'discovery sql target' }
@@ -9267,20 +9282,6 @@ function Initialize-OptionsConfigMgrSection {
         # The hint shows only when the stored password fits the account and the server.
         $stored = Get-AppSiteDatabaseSignIn -Prefs $Context.Prefs -Setting ([pscustomobject]@{ Account = [string]$Context.Prefs.SiteDatabaseSignIn.Account; UserName = [string]$Context.Prefs.SiteDatabaseSignIn.UserName; Problem = '' })
         & $passwordEditor.Set $(if ($stored -and -not $stored.Refusal) { 'saved' } else { '' })
-        $Page.Group.ExtraValidate.Add({
-                param($ctx)
-                $account = [string](& $accountEditor.Get)
-                if ($account -ne 'WindowsAccount' -and $account -ne 'SqlLogin') { return $null }
-                $problem = Get-SiteDatabaseUserNameProblem -Account $account -UserName (Get-OptionsLiveText -Context $ctx -FieldId 'cm.sqlUser')
-                if ($problem) { return @{ FieldId = 'cm.sqlUser'; Message = $problem } }
-                $typed = & $passwordEditor.Get
-                if ($typed.Length -eq 0) { return $null }
-                if ($account -eq 'SqlLogin' -and $typed.Length -gt 128) { return @{ FieldId = 'cm.sqlPassword'; Message = 'A SQL Server password has at most 128 characters.' } }
-                if (-not (Get-OptionsLiveText -Context $ctx -FieldId 'cm.sqlServer') -and -not (Get-OptionsLiveText -Context $ctx -FieldId 'cm.provider')) {
-                    return @{ FieldId = 'cm.sqlServer'; Message = 'Enter the SQL server or the SMS Provider. The password is stored for that name.' }
-                }
-                return $null
-            }.GetNewClosure()) | Out-Null
         $loadedAccount = [string](& $accountEditor.Get)
         $loadedUser = ([string](& $Page.Editors['cm.sqlUser'].Get)).Trim()
         $userEditor = $Page.Editors['cm.sqlUser']
@@ -9618,7 +9619,7 @@ function Test-OptionsConfigMgrConnection {
     }
     catch {
         if ($SignIn -and $target) {
-            $message = Get-SiteDatabaseErrorMessage -Exception $_.Exception -SignIn $SignIn -Server $target.Server -Database $target.Database
+            $message = Get-SiteDatabaseErrorMessage -ErrorRecord $_ -SignIn $SignIn -Server $target.Server -Database $target.Database
             if ($message) { return ($cross + ' ' + $message) }
         }
         return ($cross + ' ' + (Get-UserErrorText -ErrorRecord $_ -Fallback 'The connection failed. See the log file.'))
@@ -9644,7 +9645,7 @@ function Test-OptionsIntuneConnection {
 function Get-OptionsSiteDatabaseSignIn {
     # The sign-in of the site database test with the values of the window: the fields when the ConfigMgr page is
     # built, else the stored account. $null for the signed-in account.
-    param([Parameter(Mandatory)][hashtable]$Context)
+    param([Parameter(Mandatory)][hashtable]$Context, [AllowEmptyString()][string]$Provider)
     if ((Get-OptionsLiveText -Context $Context -FieldId 'cm.discoverySource') -eq 'AdminService') { return $null }
     $typed = $null
     $accountEditor = Get-OptionsLiveEditor -Context $Context -FieldId 'cm.sqlAccount'
@@ -9659,7 +9660,7 @@ function Get-OptionsSiteDatabaseSignIn {
     $port = 0
     [void][int]::TryParse((Get-OptionsLiveText -Context $Context -FieldId 'cm.sqlPort'), [ref]$port)
     return Get-AppSiteDatabaseSignIn -Prefs $Context.Prefs -Setting $setting -TypedPassword $typed -SqlServer (Get-OptionsLiveText -Context $Context -FieldId 'cm.sqlServer') `
-        -SqlInstance (Get-OptionsLiveText -Context $Context -FieldId 'cm.sqlInstance') -SqlPort $port -Provider (Get-OptionsLiveText -Context $Context -FieldId 'cm.provider')
+        -SqlInstance (Get-OptionsLiveText -Context $Context -FieldId 'cm.sqlInstance') -SqlPort $port -Provider $Provider
 }
 
 function Initialize-OptionsTestSection {
@@ -9691,7 +9692,7 @@ function Initialize-OptionsTestSection {
                 Test-OptionsConfigMgrConnection -SiteCode (Get-OptionsLiveText -Context $ctx -FieldId 'cm.siteCode') -Provider (Get-OptionsLiveText -Context $ctx -FieldId 'cm.provider') `
                     -SqlServer (Get-OptionsLiveText -Context $ctx -FieldId 'cm.sqlServer') -SqlInstance (Get-OptionsLiveText -Context $ctx -FieldId 'cm.sqlInstance') -SqlPort $port `
                     -Database (Get-OptionsLiveText -Context $ctx -FieldId 'cm.sqlDatabase') -DiscoverySource (Get-OptionsLiveText -Context $ctx -FieldId 'cm.discoverySource') `
-                    -SignIn (Get-OptionsSiteDatabaseSignIn -Context $ctx)
+                    -SignIn (Get-OptionsSiteDatabaseSignIn -Context $ctx -Provider (Get-OptionsLiveText -Context $ctx -FieldId 'cm.provider'))
             })
         }.GetNewClosure())
 

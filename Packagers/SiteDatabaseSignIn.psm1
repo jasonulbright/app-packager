@@ -405,8 +405,9 @@ function Get-SiteDatabaseErrorMessage {
     .SYNOPSIS
         The text for a failure of a connection with another account, or '' when the caller has to word it.
     #>
-    param([System.Exception]$Exception, $SignIn, [string]$Server, [string]$Database)
+    param([System.Exception]$Exception, $SignIn, [string]$Server, [string]$Database, [System.Management.Automation.ErrorRecord]$ErrorRecord)
     if (-not $SignIn) { return '' }
+    if ($ErrorRecord) { $Exception = $ErrorRecord.Exception }
     $info = Get-SiteDatabaseErrorInfo -Exception $Exception
     if ($info.Reason) { return [string]$Exception.GetBaseException().Message }
     $has = { param($set) @($info.Numbers | Where-Object { $set -contains $_ }).Count -gt 0 }
