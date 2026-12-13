@@ -32,7 +32,9 @@
 # and the CM connection core. Guarded, not -Force: a -Force reimport of
 # this module (background runspace init) must not reset SuiteCommon's
 # attached logging state.
-Import-Module -Name (Join-Path $PSScriptRoot 'SiteDatabaseSignIn.psm1') -Global -DisableNameChecking
+# The site database account of the app. A copy of this module alone, for a packager run, has no use for it.
+$signInModule = Join-Path $PSScriptRoot 'SiteDatabaseSignIn.psm1'
+if (Test-Path -LiteralPath $signInModule) { Import-Module -Name $signInModule -Global -DisableNameChecking }
 
 if (-not (Get-Module -Name SuiteCommon)) {
     try {
