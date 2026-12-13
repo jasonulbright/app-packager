@@ -4,7 +4,7 @@ This page lists the rights that each action of AppPackager needs.
 
 ## What it does
 
-The tool runs with your Windows account. Configuration Manager, the file share, SQL Server, Intune and WSUS check each right.
+The tool runs with your Windows account. The site database connection can use [another account](../core/discover.md#site-database-account). Configuration Manager, the file share, SQL Server, Intune and WSUS check each right.
 
 ## When to use it
 
@@ -27,7 +27,7 @@ The rights come from the README of the tool and the Microsoft documentation. The
 | Check Latest, Stage | Local administrator. Internet access to the vendor sites. |
 | Check ConfigMgr | Read access to the applications of the site, and the console on this computer. |
 | Publish to ConfigMgr | The right to create applications and deployment types. Write access to the File Share Root. The console. |
-| Discover Unmanaged Software | For SQL, `db_datareader` on `CM_<site code>`. For the administration service, an enabled HTTPS endpoint and a ConfigMgr role that can read the inventory; the result follows its scopes. Both use the signed-in Windows account. |
+| Discover Unmanaged Software | For SQL, `db_datareader` on `CM_<site code>`. For the administration service, an enabled HTTPS endpoint and a ConfigMgr role that can read the inventory; the result follows its scopes. SQL uses the **Site database account**; the administration service uses the signed-in Windows account. |
 | Publish to Intune | An Entra app registration with `DeviceManagementApps.ReadWrite.All`. |
 | Publish to WSUS | Membership in the WSUS Administrators group, and access to the API port and the `UpdateServicesPackages` and `WSUSTemp` shares. |
 | Convert ConfigMgr App to Intune | Read access to the application of the site. For publishing: the Intune right. |
@@ -42,7 +42,7 @@ The rights come from the README of the tool and the Microsoft documentation. The
 | Message or symptom | Cause | Fix |
 |---|---|---|
 | Publish to ConfigMgr fails at the share. | No write access to the share. | Give the account write access. |
-| Discover fails with an authentication message. | The account is not a domain account, or has no right on the database. | Use a domain account with `db_datareader`. |
+| Discover fails with an authentication message. | The account is not a domain account, or has no right on the database. | Use a domain account with `db_datareader`, or set the **Site database account**. |
 
 ## Links
 

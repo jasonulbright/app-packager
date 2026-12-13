@@ -208,6 +208,7 @@
         'Resolve-AppStartupSite'
         'Initialize-AppSiteData'
         'Merge-AppSiteIntoPreferenceData'
+        'Get-AppSiteDatabaseFileState'
         'ConvertTo-CheckConfigMgrResultRow'
         'Export-CheckConfigMgrResult'
         'Write-CheckConfigMgrResultDefault'

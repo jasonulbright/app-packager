@@ -17,6 +17,7 @@ BeforeAll {
     $script:Stubs = @{
         'Get-OptionsLiveText'           = { param($Context, $FieldId) "$($Context.Mark):$FieldId" }
         'Get-OptionsLiveSecret'         = { param($Context, $FieldId) "$($Context.Mark):$FieldId" }
+        'Get-OptionsSiteDatabaseSignIn' = { param($Context) $null }
         'Test-OptionsConfigMgrConnection' = { param($SiteCode, $Provider, $SqlServer, $SqlInstance, $SqlPort, $Database) "configmgr $SiteCode" }
         'Test-OptionsIntuneConnection'  = { param($TenantId, $ClientId, $ClientSecret, $Cloud) "intune $TenantId $ClientSecret $Cloud" }
         'Get-OptionsWsusSetting'        = { param($Context) [pscustomobject]@{ ServerName = "$($Context.Mark):wsus" } }

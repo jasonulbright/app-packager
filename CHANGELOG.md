@@ -5,6 +5,10 @@
 ### Added
 
 - Show a tooltip on 7 right-click menu items.
+- Add the setting Site database account: signed-in, another Windows account or SQL login.
+- Use the account for Discover and for the ConfigMgr connection test.
+- Store the site database password encrypted for the current Windows user.
+- Refuse the site database connection when the account of the site is not known.
 
 ## [2026.12.12.0185] - 2026-12-12
 

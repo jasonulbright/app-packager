@@ -41,6 +41,7 @@ Every key of `AppPackager.preferences.json`, `Packagers\citrix-workspace-switche
 | Key | Why Options has no field |
 |---|---|
 | `FirstRunCompleted` | The Setup window writes it. The box **Don't show this again** and **Save** set it. |
+| `SiteDatabasePasswordsProtected` | The **Password** box of Options, Connections, ConfigMgr writes it. It holds the passwords of the site database accounts, encrypted with DPAPI for the Windows user, by site. |
 | `SiteDataMigratedFrom` | The tool writes the site code for which it copied the single-site files into the site folder. See [Sites and site data](site-data.md). |
 | `DiscoveryEnabled` | The Discover unmanaged software window writes it when you enable an application. |
 | `CommandOverrides.Apps` | The command override dialog of the main window edits it for each application. |
@@ -50,7 +51,7 @@ Every key of `AppPackager.preferences.json`, `Packagers\citrix-workspace-switche
 | `Installation.EnableSSON` (Citrix Workspace App) | It follows **Single sign-on** in Options, Applications, Citrix Workspace App, Installation. |
 | `DetectedTools` | The tool detects the console, 7-Zip and the Content Prep Tool at start. The Tools section shows them read-only. |
 
-The keys `Intune.Cloud` (`Commercial`, `USGov` or `USGovDoD`; default `Commercial`), `DiscoverySource` (`SqlDatabase` by default, or `AdminService`), `DiscoverySqlInstance`, `DiscoverySqlPort`, `M365Options`, `M365CustomConfig`, `BeyondCompareOptions` and the new keys of `SSMSInstallOptions` and `AdobeReaderInstallOptions` are optional. A file without them loads with their defaults, and every other key keeps its name and its meaning. A name `server\instance,port` in `DiscoverySqlServer` still works, and Options shows it split.
+The keys `Intune.Cloud` (`Commercial`, `USGov` or `USGovDoD`; default `Commercial`), `DiscoverySource` (`SqlDatabase` by default, or `AdminService`), `DiscoverySqlInstance`, `DiscoverySqlPort`, `SiteDatabaseSignIn`, `M365Options`, `M365CustomConfig`, `BeyondCompareOptions` and the new keys of `SSMSInstallOptions` and `AdobeReaderInstallOptions` are optional. A file without them loads with their defaults, and every other key keeps its name and its meaning. A name `server\instance,port` in `DiscoverySqlServer` still works, and Options shows it split.
 
 The environment variables `GITHUB_TOKEN`, `GH_TOKEN` and `NVD_API_KEY` supply tokens without a file.
 

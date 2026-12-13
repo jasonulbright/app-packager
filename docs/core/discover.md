@@ -23,8 +23,8 @@ Use it to find out which packagers are worth turning on for your site.
 
 ## Requirements
 
-- A domain account on a domain-joined computer. Both sources use the signed-in Windows account.
-- For **Site database (SQL)**: the right `db_datareader` on `CM_<site code>`.
+- A domain-joined computer. The administration service uses the signed-in Windows account.
+- For **Site database (SQL)**: the right `db_datareader` on `CM_<site code>` for the [site database account](#site-database-account).
 - For **Administration service (HTTPS)**: the administration service must be enabled on the SMS Provider, its HTTPS certificate must be trusted by Windows, and the signed-in account needs a ConfigMgr role that can read the inventory. Results follow that role's scopes.
 - The hardware inventory classes Add/Remove Programs and Add/Remove Programs (64) in the client settings. Without them the result says `no inventory data`.
 - A site code in Options, Connections, ConfigMgr. The administration service also uses the **Site server / SMS Provider** value.
@@ -52,6 +52,49 @@ Use it to find out which packagers are worth turning on for your site.
 | SQL server, SQL instance, SQL port, Database name (Options > Connections > ConfigMgr) | The SQL Server of the site database. Discover connects to `server\instance,port`. An empty field uses the value of the site definition, and an empty database name uses `CM_` and the site code. A name `server\instance,port` in the SQL server field shows split into the three fields. |
 | Not offered by Discover (Options > Updates and CVEs > Product Filter) | Shows how many applications Discover leaves out. **Clear List** empties it. |
 
+## Site database account
+
+The **Site database account** setting in Options, Connections, ConfigMgr selects the account of the site database connection. Only **Site database (SQL)** uses it. Discover, Discover All Supported Software and the ConfigMgr test of Options, Test Connection use it.
+
+| Choice | Account of the SQL connection | What you enter |
+|---|---|---|
+| **Signed-in Windows account** (default) | The account that runs the app. | Nothing. |
+| **Another Windows account** | A domain account that you name. | **User name** as `DOMAIN\user` or `user@domain`, and **Password**. |
+| **SQL Server login** | A login of SQL Server. | **User name** and **Password**. |
+
+The account needs `db_datareader` on the site database.
+
+**The computer account.** There is no separate choice for the computer account. Windows presents the computer account to a SQL Server on another computer only when the app runs as the local system or the network service account. In that case, select **Signed-in Windows account** and give `db_datareader` to `DOMAIN\COMPUTER$`. An app that you start on your desktop never uses the computer account.
+
+**Another Windows account.**
+
+- Only the SQL connection uses the account. Other actions use the signed-in account.
+- When the signed-in account has no ConfigMgr rights, fill the boxes **SQL server** and **Database name**.
+- Windows does not check the password before the connection. A wrong password counts toward the account lockout of the domain.
+- The app asks SQL Server which account it authorizes. When SQL Server saw the signed-in account, the app reads nothing and says so.
+- The app compiles a small piece of code with `Add-Type` for the Windows sign-in. Application control must allow that.
+
+**SQL Server login.**
+
+- SQL Server must permit SQL Server authentication (mixed mode). The app does not change SQL Server.
+- A user name and a password have at most 128 characters each.
+
+**The password.**
+
+- Windows encrypts the password with DPAPI for the current Windows user. The preferences file holds only the encrypted value.
+- The password is never in plain text in a file, in the log, in a script, on a command line, or in a site file.
+- A stored password is for one site, one account, one user name and one SQL Server. The server is the **SQL server** value, or the SMS Provider while that box is empty. After a change of one of them, enter the password again.
+- Leave **Password** empty to keep the saved password. Select **Signed-in Windows account** and save to delete it.
+- The App Packager .NET app reads the same account and user name of a site. It stores its own password.
+
+**Settings that the app cannot read.** The app never uses the signed-in account in place of another account. It reads nothing from the site database in these cases:
+
+- The preferences file or the settings file of the site is damaged or locked.
+- The settings name an account kind that this version does not know.
+- No password is stored for the account and the SQL Server.
+
+Correct the file, or select the **Site database account** again and save.
+
 ## Limits
 
 - The SQL views bypass the role-based administration of the console. Give `db_datareader` only to accounts that may read the inventory of all devices. The administration service follows ConfigMgr role scopes.
@@ -66,6 +109,10 @@ Use it to find out which packagers are worth turning on for your site.
 | Message or symptom | Cause | Fix |
 |---|---|---|
 | `Windows authentication to SQL Server <server> failed.` | The computer is not in the domain, or the SQL service principal name is wrong. | Run as a domain account on a domain-joined computer. |
+| `No password is stored for ... on SQL Server <server>.` | The account, the user name or the SQL Server changed, or another Windows user saved the password. | Enter the password in Options, Connections, ConfigMgr. |
+| `SQL Server <server> saw the account ..., not the Windows account ...` | Windows did not use the other account for the connection. | Check the user name, the password and the SQL server name. Use a SQL Server login, or run the app as that account. |
+| `The sign-in of the Windows account ... to SQL Server <server> failed.` | The user name or the password is wrong, or SQL Server does not admit the account. | Correct the account. Give it `db_datareader`. |
+| `SQL Server on <server> denied the SQL Server login ...` | The login or the password is wrong, or SQL Server permits only Windows authentication. | Correct the login, or ask the database administrator about mixed mode. |
 | The administration service cannot be reached or refuses the query. | The provider host, trusted HTTPS certificate or ConfigMgr role is wrong, or the service is not enabled. | Check the SMS Provider host and role, Windows certificate trust, and `AdminService.log` and `SMSProv.log` on the provider. |
 | The status says `no inventory data`. | The client settings do not collect Add/Remove Programs. | Turn on the inventory classes. |
 
