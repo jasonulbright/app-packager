@@ -119,8 +119,32 @@ function Unprotect-SiteDatabasePassword {
     }
 }
 
+function Get-SiteDatabaseSettingProblem {
+    <#
+    .SYNOPSIS
+        Why a stored account setting cannot say which account the site database uses, or ''.
+    .DESCRIPTION
+        Setting is the stored object with Account and UserName, or $null when the file names none. No named account
+        means the signed-in account only while no password is stored for the site.
+    #>
+    param($Setting, [bool]$ProtectedValueStored)
+    $account = $null
+    $user = $null
+    if ($null -ne $Setting) {
+        if ($Setting -isnot [System.Management.Automation.PSCustomObject]) { return 'the site database account in the settings has a wrong form' }
+        if ($Setting.PSObject.Properties['Account']) { $account = $Setting.Account }
+        if ($Setting.PSObject.Properties['UserName']) { $user = $Setting.UserName }
+    }
+    if (($null -ne $account -and $account -isnot [string]) -or ($null -ne $user -and $user -isnot [string])) { return 'the site database account in the settings has a wrong form' }
+    if (([string]$account).Trim()) { return '' }
+    if ($ProtectedValueStored) { return 'a password is stored for the site, and the settings name no site database account' }
+    if (([string]$user).Trim()) { return 'the settings name a user name and no site database account' }
+    return ''
+}
+
 function New-SiteDatabaseSignInObject {
-    param([string]$Account, [string]$UserName, $Password, [string]$Refusal, [string]$Key)
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification='Returns a new object. It changes no state.')]
+    param([string]$Account, [string]$UserName, [securestring]$Password, [string]$Refusal, [string]$Key)
     return [pscustomobject]@{ Account = $Account; UserName = $UserName; Password = $Password; Refusal = $Refusal; Key = $Key }
 }
 
@@ -136,7 +160,8 @@ function Get-SiteDatabaseSignIn {
     param(
         [AllowNull()][AllowEmptyString()][string]$Account,
         [AllowNull()][AllowEmptyString()][string]$UserName,
-        [AllowNull()][AllowEmptyString()][string]$StoredPassword,
+        # The stored password as DPAPI protected it.
+        [AllowNull()][AllowEmptyString()][string]$ProtectedValue,
         # A password that the user typed and has not saved.
         [securestring]$TypedPassword,
         [AllowNull()][AllowEmptyString()][string]$SiteCode,
@@ -147,7 +172,7 @@ function Get-SiteDatabaseSignIn {
     )
     $refuse = { param($Reason) New-SiteDatabaseSignInObject -Account 'Refused' -UserName '' -Password $null -Refusal $Reason -Key ('refused|' + $Reason) }
     if ($SettingsProblem) {
-        return (& $refuse ("The settings cannot be read ($SettingsProblem), so the account of the site database connection is not known. Nothing was read from the site database. Close the program that holds the file or repair it. Then select the Site database account in $SettingsLocation and save."))
+        return (& $refuse ("The settings cannot be read ($SettingsProblem), so the account of the site database connection is not known. Nothing was read from the site database. If a program holds the file, close it. If the file is damaged, repair it. Then select the Site database account in $SettingsLocation and save."))
     }
     if (([string]$Account).Trim() -ieq $script:SiteDatabaseUnreadableKind) {
         return (& $refuse ("The settings could not be read, so the account of the site database connection is not known. Nothing was read from the site database. Select the Site database account in $SettingsLocation and save."))
@@ -173,7 +198,7 @@ function Get-SiteDatabaseSignIn {
     }
     else {
         $binding = Get-SiteDatabasePasswordBinding -SiteCode $SiteCode -Account $kind -UserName $user -SqlServer $server -ProviderMachineName $ProviderMachineName
-        $password = Unprotect-SiteDatabasePassword -Value $StoredPassword -Binding $binding
+        $password = Unprotect-SiteDatabasePassword -Value $ProtectedValue -Binding $binding
     }
     $description = Get-SiteDatabaseAccountDescription -Account $kind -UserName $user
     if (-not $password -or $password.Length -eq 0) {
@@ -183,12 +208,13 @@ function Get-SiteDatabaseSignIn {
     if ($kind -eq 'SqlLogin' -and $password.Length -gt $script:SiteDatabaseMaxSqlLength) {
         return (& $refuse ("A SQL Server password has at most $($script:SiteDatabaseMaxSqlLength) characters. Correct it in $SettingsLocation."))
     }
-    $key = @($kind, $user.ToUpperInvariant(), $server.ToUpperInvariant(), ([string]$ProviderMachineName).Trim().ToUpperInvariant(), ([string]$StoredPassword)) -join '|'
+    $key = @($kind, $user.ToUpperInvariant(), $server.ToUpperInvariant(), ([string]$ProviderMachineName).Trim().ToUpperInvariant(), ([string]$ProtectedValue)) -join '|'
     return (New-SiteDatabaseSignInObject -Account $kind -UserName $user -Password $password -Refusal '' -Key $key)
 }
 
 function New-SiteDatabaseError {
     # An error with a text that is written for the user. Reason is refused, logon, sameLogin or setup.
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification='Returns a new error object. It changes no state.')]
     param([Parameter(Mandatory)][string]$Message, [Parameter(Mandatory)][string]$Reason)
     $failure = New-Object System.InvalidOperationException -ArgumentList $Message
     $failure.Data['UserMessage'] = '1'
@@ -205,6 +231,7 @@ function New-SiteDatabaseConnection {
         and does not reconnect by itself: a pool is keyed by the local identity, which a new-credentials sign-in
         does not change.
     #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification='Returns a connection object that is not open. It changes no state.')]
     param([Parameter(Mandatory)][string]$ConnectionString, $SignIn)
     if (-not $SignIn) { return (New-Object System.Data.SqlClient.SqlConnection -ArgumentList $ConnectionString) }
     # The builder is an IDictionary: keywords go through the indexer.
@@ -456,7 +483,7 @@ function Invoke-SiteDatabaseQuery {
     }
 }
 
-Export-ModuleMember -Function Get-SiteDatabaseUnreadableKind, Get-SiteDatabaseAccountKind, Get-SiteDatabaseUserNameProblem,
+Export-ModuleMember -Function Get-SiteDatabaseSettingProblem, Get-SiteDatabaseUnreadableKind, Get-SiteDatabaseAccountKind, Get-SiteDatabaseUserNameProblem,
     Get-SiteDatabaseAccountDescription, Get-SiteDatabasePasswordBinding, Protect-SiteDatabasePassword, Unprotect-SiteDatabasePassword,
     Get-SiteDatabaseSignIn, New-SiteDatabaseConnection, Open-SiteDatabaseConnection, Get-SiteDatabaseErrorInfo,
     Test-SiteDatabaseSignInFailure, Get-SiteDatabaseErrorMessage, Invoke-SiteDatabaseQuery

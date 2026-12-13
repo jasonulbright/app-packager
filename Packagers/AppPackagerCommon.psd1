@@ -209,6 +209,7 @@
         'Initialize-AppSiteData'
         'Merge-AppSiteIntoPreferenceData'
         'Get-AppSiteDatabaseFileState'
+        'Test-AppSiteDatabasePasswordStored'
         'ConvertTo-CheckConfigMgrResultRow'
         'Export-CheckConfigMgrResult'
         'Write-CheckConfigMgrResultDefault'

@@ -8450,7 +8450,9 @@ function Write-AppSiteJson {
     $text = (ConvertTo-Json -InputObject $Object -Depth 12).Replace("`r`n", "`n") + "`n"
     $tmp = '{0}.{1}.tmp' -f $Path, [guid]::NewGuid().ToString('N')
     [IO.File]::WriteAllBytes($tmp, (New-Object System.Text.UTF8Encoding($false)).GetBytes($text))
-    Move-Item -LiteralPath $tmp -Destination $Path -Force
+    # A replacement that fails is an error: the caller must not report the file as written.
+    try { Move-Item -LiteralPath $tmp -Destination $Path -Force -ErrorAction Stop }
+    finally { if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue } }
 }
 
 function ConvertTo-AppSiteOrdered {
@@ -8551,41 +8553,54 @@ function Get-AppSiteDatabaseFileState {
     .SYNOPSIS
         The site database account that the settings.json of a site holds now.
     .DESCRIPTION
-        Problem says why the account is not known: the file cannot be read, or it is missing while a copy of it
-        names another account, or while a password is stored for a site that was used. A caller then never uses the
-        signed-in account. Setting is the stored SiteDatabaseSignIn object, or $null.
+        Problem says why the account is not known: the file cannot be read, its account value has a wrong form, it is
+        missing while a copy of it names another account, or no account is named while a password is stored for the
+        site. A caller then never uses the signed-in account. Setting is the stored SiteDatabaseSignIn object, or
+        $null. Document is the file as this one read saw it. Locked says that the file could not be opened. KeepValue
+        says that a save leaves the account of the file as it is.
     #>
     param([Parameter(Mandatory)][string]$SiteName, [bool]$PasswordStored)
     $folder = Get-SuiteSiteFolder -SiteCode $SiteName
     $path = Join-Path $folder 'settings.json'
-    $settings = $null
+    $state = [pscustomobject]@{ Problem = ''; Setting = $null; Document = $null; Locked = $false; KeepValue = $false }
     $exists = $false
     for ($try = 0; $try -lt 5; $try++) {
         $exists = Test-Path -LiteralPath $path -PathType Leaf
-        if ($exists) { $settings = Read-AppSiteJson -Path $path; if ($null -ne $settings) { break } }
+        if ($exists) {
+            $text = $null
+            try { $text = [IO.File]::ReadAllText($path); $state.Locked = $false }
+            catch { $state.Locked = $true }
+            if (-not [string]::IsNullOrWhiteSpace($text)) {
+                try { $state.Document = ConvertFrom-AppSiteJsonText -Text (Resolve-AppSiteSpelling -Text $text) }
+                catch { $state.Document = $null }
+            }
+            if ($state.Document -is [System.Management.Automation.PSCustomObject]) { break }
+        }
         elseif (@(Get-AppSiteDatabaseSideFile -Path $path).Count -eq 0) { break }
         # A writer that replaces the file holds it for a moment.
         Start-Sleep -Milliseconds 100
     }
-    $state = [pscustomobject]@{ Problem = ''; Setting = $null }
     if ($exists) {
-        if ($null -eq $settings) { $state.Problem = 'the settings file of the site is damaged or locked' }
-        elseif ($settings.PSObject.Properties['SiteDatabaseSignIn']) { $state.Setting = $settings.SiteDatabaseSignIn }
-        return $state
-    }
-    foreach ($file in @(Get-AppSiteDatabaseSideFile -Path $path)) {
-        $copy = Read-AppSiteJson -Path $file.FullName
-        if ($null -eq $copy -or -not $copy.PSObject.Properties['SiteDatabaseSignIn'] -or $null -eq $copy.SiteDatabaseSignIn) { continue }
-        $account = $copy.SiteDatabaseSignIn.PSObject.Properties['Account']
-        if ($account -and (Get-SiteDatabaseAccountKind -Value $account.Value) -cne 'SignedInAccount') {
-            $state.Problem = 'the settings file of the site is missing, and a copy of it names another site database account'
+        if ($state.Document -isnot [System.Management.Automation.PSCustomObject]) {
+            $state.Document = $null
+            $state.Problem = 'the settings file of the site is damaged or locked'
             return $state
         }
+        if ($state.Document.PSObject.Properties['SiteDatabaseSignIn']) { $state.Setting = $state.Document.SiteDatabaseSignIn }
     }
-    if ($PasswordStored -and (Test-Path -LiteralPath $folder -PathType Container)) {
-        $used = @(Get-ChildItem -LiteralPath $folder -File -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'site.json' -and $_.Extension -ne '.lock' })
-        if ($used.Count -gt 0) { $state.Problem = 'the settings file of the site is missing, and a password is stored for the site' }
+    else {
+        foreach ($file in @(Get-AppSiteDatabaseSideFile -Path $path)) {
+            $copy = Read-AppSiteJson -Path $file.FullName
+            if ($null -eq $copy -or -not $copy.PSObject.Properties['SiteDatabaseSignIn'] -or $null -eq $copy.SiteDatabaseSignIn) { continue }
+            $account = $copy.SiteDatabaseSignIn.PSObject.Properties['Account']
+            if ($account -and (Get-SiteDatabaseAccountKind -Value $account.Value) -cne 'SignedInAccount') {
+                $state.Problem = 'the settings file of the site is missing, and a copy of it names another site database account'
+                return $state
+            }
+        }
     }
+    $state.Problem = Get-SiteDatabaseSettingProblem -Setting $state.Setting -ProtectedValueStored $PasswordStored
+    if ($state.Problem) { $state.Setting = $null; $state.KeepValue = $true }
     return $state
 }
 
@@ -8619,7 +8634,10 @@ function Save-AppSiteSettings {
     if (-not $site) { return $false }
     $path = Join-Path (Get-SuiteSiteFolder -SiteCode $site) 'settings.json'
     $database = Get-AppSiteDatabaseFileState -SiteName $site -PasswordStored (Test-AppSiteDatabasePasswordStored -Prefs $Prefs -SiteName $site)
-    $settings = ConvertTo-AppSiteOrdered -Object (Read-AppSiteJson -Path $path)
+    # A write over a file that another program holds would lose what it holds.
+    if ($database.Locked) { throw "Another program holds settings.json of site $site, so the settings of the site were not saved. Try again." }
+    # The account is decided from the same read that the merge uses.
+    $settings = ConvertTo-AppSiteOrdered -Object $database.Document
     foreach ($key in $script:AppSiteScopedKeys) {
         if ($key -eq 'SiteDatabaseSignIn') {
             # The App Packager .NET app writes the same file. Only a change that the user made here replaces what
@@ -8632,12 +8650,15 @@ function Save-AppSiteSettings {
             if ($mine -and $mine.PSObject.Properties['Changed']) { $changed = [bool]$mine.Changed }
             if (-not $changed) {
                 # A file that cannot say which account the site had never becomes the signed-in account.
-                if ($database.Problem) { $settings[$key] = [pscustomobject]@{ Account = (Get-SiteDatabaseUnreadableKind); UserName = '' }; continue }
+                if ($database.Problem) {
+                    # A file that names no account stays as it is: it is refused on the next read, and the .NET app keeps its own meaning.
+                    if (-not $database.KeepValue) { $settings[$key] = [pscustomobject]@{ Account = (Get-SiteDatabaseUnreadableKind); UserName = '' } }
+                    continue
+                }
                 if ($settings.Contains($key) -or -not $account -or -not (Get-SiteDatabaseAccountKind -Value $account)) { continue }
             }
             elseif (-not $account) { continue }
             $settings[$key] = [pscustomobject]@{ Account = $account; UserName = $(if ($mine.PSObject.Properties['UserName']) { [string]$mine.UserName } else { '' }) }
-            if ($changed) { $mine.PSObject.Properties.Remove('Changed') }
             continue
         }
         if (-not $Prefs.PSObject.Properties[$key]) { continue }
@@ -8652,6 +8673,8 @@ function Save-AppSiteSettings {
     $parsed = ConvertFrom-SuiteSiteFolderName -Name $site
     $settings['SiteCode'] = $parsed.SiteCode
     Write-AppSiteJson -Path $path -Object ([pscustomobject]$settings)
+    # The change is on disk. A write that failed keeps the mark for the next save.
+    if ($Prefs.PSObject.Properties['SiteDatabaseSignIn'] -and $Prefs.SiteDatabaseSignIn) { $Prefs.SiteDatabaseSignIn.PSObject.Properties.Remove('Changed') }
     return $true
 }
 
@@ -9474,7 +9497,7 @@ function Save-AppSiteState {
 #   ...
 # }
 
-Export-ModuleMember -Function Get-AppSiteScopedKey, Get-AppSiteName, Get-AppSiteFolder, Get-AppSiteSettings, Save-AppSiteSettings, Update-AppSiteIdentity, Set-AppActiveSite, Get-AppSiteList, Resolve-AppStartupSite, Initialize-AppSiteData, Merge-AppSiteIntoPreferenceData, Get-AppSiteDatabaseFileState
+Export-ModuleMember -Function Get-AppSiteScopedKey, Get-AppSiteName, Get-AppSiteFolder, Get-AppSiteSettings, Save-AppSiteSettings, Update-AppSiteIdentity, Set-AppActiveSite, Get-AppSiteList, Resolve-AppStartupSite, Initialize-AppSiteData, Merge-AppSiteIntoPreferenceData, Get-AppSiteDatabaseFileState, Test-AppSiteDatabasePasswordStored
 
 function Merge-AppSiteStateIntoHistory {
     # In a site, the ConfigMgr state of a packager comes from the site state file only. A value that the

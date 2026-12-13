@@ -90,10 +90,11 @@ The account needs `db_datareader` on the site database.
 **Settings that the app cannot read.** The app never uses the signed-in account in place of another account. It reads nothing from the site database in these cases:
 
 - The preferences file or the settings file of the site is damaged or locked.
-- The settings name an account kind that this version does not know.
+- The settings name an account kind that this version does not know, or hold the account in a wrong form.
+- A password is stored for the site, and the settings name no account. This occurs, for example, after you select **Signed-in Windows account** in the App Packager .NET app.
 - No password is stored for the account and the SQL Server.
 
-Correct the file, or select the **Site database account** again and save.
+Correct the file, or select the **Site database account** again and save. Select **Signed-in Windows account** to delete the stored password.
 
 ## Limits
 

@@ -77,7 +77,7 @@ BeforeAll {
 
     # Saves AB1 with another account and its password, as Options does.
     function script:Save-TestAccount {
-        param([string]$Account = 'WindowsAccount', [string]$UserName = 'EXAMPLE\reader', $Password, [string]$SqlServer = 'sql01.example.com')
+        param([string]$Account = 'WindowsAccount', [string]$UserName = 'EXAMPLE\reader', [securestring]$Password, [string]$SqlServer = 'sql01.example.com')
         $prefs = Read-Preferences
         $prefs.SiteCode = 'AB1'
         $prefs.ProviderMachineName = 'cm01.example.com'
@@ -174,8 +174,8 @@ Describe 'Get-SiteDatabaseSignIn never falls back to the signed-in account' {
     }
 
     It 'gives no sign-in for the signed-in account' {
-        Get-SiteDatabaseSignIn @script:Call -Account '' -UserName '' -StoredPassword '' | Should -BeNullOrEmpty
-        Get-SiteDatabaseSignIn @script:Call -Account 'SignedInAccount' -UserName '' -StoredPassword '' | Should -BeNullOrEmpty
+        Get-SiteDatabaseSignIn @script:Call -Account '' -UserName '' -ProtectedValue '' | Should -BeNullOrEmpty
+        Get-SiteDatabaseSignIn @script:Call -Account 'SignedInAccount' -UserName '' -ProtectedValue '' | Should -BeNullOrEmpty
     }
 
     It 'refuses <Name>' -ForEach @(
@@ -185,13 +185,13 @@ Describe 'Get-SiteDatabaseSignIn never falls back to the signed-in account' {
         @{ Name = 'a user name without a domain'; Account = 'WindowsAccount'; User = 'reader'; Problem = ''; Like = '*DOMAIN\user*' }
         @{ Name = 'no stored password'; Account = 'SqlLogin'; User = 'reader'; Problem = ''; Like = '*signed-in account is not used instead*' }
     ) {
-        $signIn = Get-SiteDatabaseSignIn @script:Call -Account $Account -UserName $User -StoredPassword '' -SettingsProblem $Problem
+        $signIn = Get-SiteDatabaseSignIn @script:Call -Account $Account -UserName $User -ProtectedValue '' -SettingsProblem $Problem
         $signIn | Should -Not -BeNullOrEmpty
         $signIn.Refusal | Should -BeLike $Like
     }
 
     It 'does not open a connection for a refused sign-in' {
-        $signIn = Get-SiteDatabaseSignIn @script:Call -Account 'ManagedIdentity' -UserName 'x' -StoredPassword ''
+        $signIn = Get-SiteDatabaseSignIn @script:Call -Account 'ManagedIdentity' -UserName 'x' -ProtectedValue ''
         $connection = [pscustomobject]@{ Opened = $false }
         $connection | Add-Member -MemberType ScriptMethod -Name Open -Value { $this.Opened = $true }
         { Open-SiteDatabaseConnection -Connection $connection -SignIn $signIn } | Should -Throw '*does not know*'
@@ -199,7 +199,7 @@ Describe 'Get-SiteDatabaseSignIn never falls back to the signed-in account' {
     }
 
     It 'throws the refusal from Get-CMInventorySnapshot and opens no connection' {
-        $signIn = Get-SiteDatabaseSignIn @script:Call -Account 'SqlLogin' -UserName 'reader' -StoredPassword ''
+        $signIn = Get-SiteDatabaseSignIn @script:Call -Account 'SqlLogin' -UserName 'reader' -ProtectedValue ''
         Mock -ModuleName AppPackagerDiscovery Invoke-DiscoverySqlQuery { throw 'a connection was opened' }
         { Get-CMInventorySnapshot -Server 'sql01.example.com' -Database 'CM_AB1' -SignIn $signIn } | Should -Throw '*No password is stored*'
         Should -Invoke -ModuleName AppPackagerDiscovery Invoke-DiscoverySqlQuery -Times 0
@@ -388,14 +388,14 @@ Describe 'A save of a second window (<Layout> layout)' -ForEach @(@{ Layout = 's
     BeforeAll {
         # What another window left in the files: the account, and the protected password of each site.
         function script:Set-OtherWindowSave {
-            param([string]$Layout, [string]$Account, [string]$UserName, [hashtable]$Passwords = @{})
+            param([string]$Layout, [string]$Account, [string]$UserName, [hashtable]$ProtectedValues = @{})
             $signIn = [pscustomobject]@{ Account = $Account; UserName = $UserName }
             $files = @($script:PrefsFile)
             if ($Layout -eq 'site') { $files += $script:SiteSettings }
             foreach ($file in $files) {
                 $data = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
                 $data | Add-Member -NotePropertyName SiteDatabaseSignIn -NotePropertyValue $signIn -Force
-                if ($file -eq $script:PrefsFile) { $data | Add-Member -NotePropertyName SiteDatabasePasswordsProtected -NotePropertyValue ([pscustomobject]$Passwords) -Force }
+                if ($file -eq $script:PrefsFile) { $data | Add-Member -NotePropertyName SiteDatabasePasswordsProtected -NotePropertyValue ([pscustomobject]$ProtectedValues) -Force }
                 $data | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $file -Encoding UTF8
             }
         }
@@ -409,9 +409,9 @@ Describe 'A save of a second window (<Layout> layout)' -ForEach @(@{ Layout = 's
     AfterEach { Remove-Fixture -Root $script:Root }
 
     It 'keeps the account and the passwords that the other window saved' {
-        Set-OtherWindowSave -Layout $Layout -Account 'SignedInAccount' -UserName '' -Passwords @{ AB1 = 'old' }
+        Set-OtherWindowSave -Layout $Layout -Account 'SignedInAccount' -UserName '' -ProtectedValues @{ AB1 = 'old' }
         $first = Read-Preferences
-        Set-OtherWindowSave -Layout $Layout -Account 'SqlLogin' -UserName 'reader' -Passwords @{ AB1 = 'new'; CD2 = 'other' }
+        Set-OtherWindowSave -Layout $Layout -Account 'SqlLogin' -UserName 'reader' -ProtectedValues @{ AB1 = 'new'; CD2 = 'other' }
 
         $first.CompanyName = 'theme switch'
         Save-Preferences -Prefs $first
@@ -425,9 +425,9 @@ Describe 'A save of a second window (<Layout> layout)' -ForEach @(@{ Layout = 's
     }
 
     It 'changes only the password entry of its own site when its account changed' {
-        Set-OtherWindowSave -Layout $Layout -Account 'SqlLogin' -UserName 'reader' -Passwords @{ AB1 = 'old' }
+        Set-OtherWindowSave -Layout $Layout -Account 'SqlLogin' -UserName 'reader' -ProtectedValues @{ AB1 = 'old' }
         $first = Read-Preferences
-        Set-OtherWindowSave -Layout $Layout -Account 'SqlLogin' -UserName 'reader' -Passwords @{ AB1 = 'old'; CD2 = 'other' }
+        Set-OtherWindowSave -Layout $Layout -Account 'SqlLogin' -UserName 'reader' -ProtectedValues @{ AB1 = 'old'; CD2 = 'other' }
 
         $first.SiteDatabaseSignIn.Account = 'SignedInAccount'
         $first.SiteDatabaseSignIn.UserName = ''
@@ -461,5 +461,159 @@ Describe 'A save of a second window (<Layout> layout)' -ForEach @(@{ Layout = 's
         Save-Preferences -Prefs $first
 
         (Get-Content -LiteralPath $damaged -Raw | ConvertFrom-Json).SiteDatabaseSignIn.Account | Should -BeExactly 'Unreadable'
+    }
+}
+
+Describe 'A value that names no account (<Layout> layout)' -ForEach @(@{ Layout = 'site' }, @{ Layout = 'single-site' }) {
+    BeforeAll {
+        # The file that holds the account in this layout.
+        function script:Get-AccountFile { param([string]$Layout) if ($Layout -eq 'site') { $script:SiteSettings } else { $script:PrefsFile } }
+        # Replaces the SiteDatabaseSignIn value of the account file with a JSON text, or removes it.
+        function script:Set-AccountValue {
+            param([string]$Layout, [string]$Json, [switch]$Remove)
+            $file = Get-AccountFile -Layout $Layout
+            $data = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+            if ($Remove) { $data.PSObject.Properties.Remove('SiteDatabaseSignIn') }
+            else { $data | Add-Member -NotePropertyName SiteDatabaseSignIn -NotePropertyValue (ConvertFrom-Json -InputObject ('{"v":' + $Json + '}')).v -Force }
+            $data | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $file -Encoding UTF8
+        }
+        # A protected value in the preferences file. No test opens it.
+        function script:Add-StoredValue {
+            $data = Get-Content -LiteralPath $script:PrefsFile -Raw | ConvertFrom-Json
+            $data | Add-Member -NotePropertyName SiteDatabasePasswordsProtected -NotePropertyValue ([pscustomobject]@{ AB1 = 'kept' }) -Force
+            $data | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $script:PrefsFile -Encoding UTF8
+        }
+    }
+    BeforeEach {
+        $script:Root = New-Fixture
+        if ($Layout -eq 'single-site') { $env:APP_PACKAGER_SITE = $null }
+        Save-TestAccount -Account 'SignedInAccount' -UserName ''
+    }
+    AfterEach { Remove-Fixture -Root $script:Root }
+
+    It 'refuses the value <Json>' -ForEach @(
+        @{ Json = '"WindowsAccount"' }
+        @{ Json = '5' }
+        @{ Json = '["SignedInAccount"]' }
+        @{ Json = '{"Account":["SignedInAccount"]}' }
+        @{ Json = '{"Account":"","UserName":"EXAMPLE\\reader"}' }
+    ) {
+        Set-AccountValue -Layout $Layout -Json $Json
+
+        (Get-AppSiteDatabaseSignIn -Prefs (Read-Preferences)).Refusal | Should -Not -BeNullOrEmpty
+        Save-Preferences -Prefs (Read-Preferences)
+        (Get-AppSiteDatabaseSignIn -Prefs (Read-Preferences)).Refusal | Should -Not -BeNullOrEmpty
+    }
+
+    It 'refuses an account file that holds no object' {
+        Set-Content -LiteralPath (Get-AccountFile -Layout $Layout) -Value '"text"'
+
+        (Get-AppSiteDatabaseSignIn -Prefs (Read-Preferences)).Refusal | Should -Not -BeNullOrEmpty
+    }
+
+    It 'refuses when the account is lost and a password is stored' {
+        Set-AccountValue -Layout $Layout -Remove
+        Add-StoredValue
+
+        (Get-AppSiteDatabaseSignIn -Prefs (Read-Preferences)).Refusal | Should -BeLike '*password is stored*'
+        Save-Preferences -Prefs (Read-Preferences)
+        (Get-AppSiteDatabaseSignIn -Prefs (Read-Preferences)).Refusal | Should -Not -BeNullOrEmpty
+    }
+
+    It 'keeps the default when no account is named and no password is stored' {
+        Set-AccountValue -Layout $Layout -Remove
+
+        Get-AppSiteDatabaseSignIn -Prefs (Read-Preferences) | Should -BeNullOrEmpty
+    }
+
+    It 'keeps an explicit signed-in account beside a stored password' {
+        Add-StoredValue
+
+        Get-AppSiteDatabaseSignIn -Prefs (Read-Preferences) | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'A settings file of the site that loses or holds back the account' {
+    BeforeEach { $script:Root = New-Fixture }
+    AfterEach { Remove-Fixture -Root $script:Root }
+
+    It 'refuses when the file is gone, a password is stored and the folder holds nothing else' {
+        Save-TestAccount -Account 'SignedInAccount' -UserName ''
+        $data = Get-Content -LiteralPath $script:PrefsFile -Raw | ConvertFrom-Json
+        $data | Add-Member -NotePropertyName SiteDatabasePasswordsProtected -NotePropertyValue ([pscustomobject]@{ AB1 = 'kept' }) -Force
+        $data | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $script:PrefsFile -Encoding UTF8
+        Get-ChildItem -LiteralPath (Split-Path $script:SiteSettings) -File -Recurse | Where-Object { $_.Name -ne 'site.json' } | Remove-Item -Force
+
+        (Get-AppSiteDatabaseSignIn -Prefs (Read-Preferences)).Refusal | Should -Not -BeNullOrEmpty
+    }
+
+    It 'does not write, and says so, while another program holds the file' {
+        Save-TestAccount -Account 'SqlLogin' -UserName 'reader'
+        $prefs = Read-Preferences
+        $prefs.SiteDatabaseSignIn.Account = 'SignedInAccount'
+        $prefs.SiteDatabaseSignIn | Add-Member -NotePropertyName Changed -NotePropertyValue $true -Force
+        $lock = [System.IO.File]::Open($script:SiteSettings, 'Open', 'ReadWrite', 'None')
+        try { { Save-Preferences -Prefs $prefs } | Should -Throw }
+        finally { $lock.Dispose() }
+
+        $prefs.SiteDatabaseSignIn.Changed | Should -BeTrue
+        (Get-Content -LiteralPath $script:SiteSettings -Raw | ConvertFrom-Json).SiteDatabaseSignIn.Account | Should -BeExactly 'SqlLogin'
+
+        Save-Preferences -Prefs $prefs
+        (Get-Content -LiteralPath $script:SiteSettings -Raw | ConvertFrom-Json).SiteDatabaseSignIn.Account | Should -BeExactly 'SignedInAccount'
+    }
+
+    It 'says that the preferences file was not written, and keeps the change' {
+        Save-TestAccount -Account 'SignedInAccount' -UserName ''
+        $prefs = Read-Preferences
+        $prefs.SiteDatabaseSignIn.Account = 'SqlLogin'
+        $prefs.SiteDatabaseSignIn.UserName = 'reader'
+        $prefs.SiteDatabaseSignIn | Add-Member -NotePropertyName Changed -NotePropertyValue $true -Force
+        Set-ItemProperty -LiteralPath $script:PrefsFile -Name IsReadOnly -Value $true
+        try { { Save-Preferences -Prefs $prefs } | Should -Throw }
+        finally { Set-ItemProperty -LiteralPath $script:PrefsFile -Name IsReadOnly -Value $false }
+
+        $prefs.SiteDatabaseSignIn.Changed | Should -BeTrue
+    }
+
+    It 'gives Discover the password that another window saved' {
+        Skip-WithoutDpapi
+        Save-TestAccount -Password (New-TestSecret -Text 'first-one').Secure
+        $old = Read-Preferences
+        Save-TestAccount -Password (New-TestSecret -Text 'second-one').Secure
+
+        $signIn = Get-AppSiteDatabaseSignIn -Prefs $old
+
+        $signIn.Refusal | Should -BeExactly ''
+        (New-Object System.Net.NetworkCredential('', $signIn.Password)).Password | Should -BeExactly 'second-one'
+    }
+}
+
+Describe 'The start of the window' {
+    It 'defines every function of the first save before the save' {
+        $tokens = $null; $errors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:RepoRoot 'start-apppackager.ps1'), [ref]$tokens, [ref]$errors)
+        $defined = @{}
+        foreach ($fn in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)) { $defined[$fn.Name] = $fn }
+        # The first save of the script itself, not one inside a function.
+        $first = @($ast.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] -and $_.Extent.Text -match '\bSave-Preferences\b' })[0]
+        $first | Should -Not -BeNullOrEmpty
+
+        $seen = @{}
+        $queue = New-Object System.Collections.Generic.Queue[string]
+        $queue.Enqueue('Write-PreferenceFile')
+        $late = @()
+        while ($queue.Count -gt 0) {
+            $name = $queue.Dequeue()
+            if ($seen.ContainsKey($name)) { continue }
+            $seen[$name] = $true
+            $fn = $defined[$name]
+            if ($fn.Extent.StartOffset -gt $first.Extent.StartOffset) { $late += $name }
+            foreach ($command in $fn.Body.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+                $called = $command.GetCommandName()
+                if ($called -and $defined.ContainsKey($called)) { $queue.Enqueue($called) }
+            }
+        }
+        $late | Should -BeNullOrEmpty
     }
 }

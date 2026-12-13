@@ -309,17 +309,38 @@ try {
     & $assert ((& $dialog7.Apply) -eq $false -and @($global:Messages | Where-Object { $_ -match 'DOMAIN' }).Count -eq 1) 'a Windows user name without a domain stops the save'
     & $db['cm.sqlUser'].Set 'CONTOSO\reader'
     $typed = 'Pw-' + [guid]::NewGuid().ToString('N')
-    $db['cm.sqlPassword'].Focus.Password = $typed
+    # A network logon, for example a remote session, can have no DPAPI user key.
+    Add-Type -AssemblyName System.Security
+    $canProtect = $true
+    try { [void][System.Security.Cryptography.ProtectedData]::Protect([byte[]](1, 2), $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser) }
+    catch { $canProtect = $false }
+    if ($canProtect) { $db['cm.sqlPassword'].Focus.Password = $typed }
+    else { Write-Host 'SKIP: DPAPI cannot protect in this session, so the checks of a stored password do not run.' }
     & $assert ((& $dialog7.Apply) -eq $true) 'OK saves another account'
     $text = Get-Content -LiteralPath $global:FixturePrefsPath -Raw
     $script:Prefs = Read-Preferences
-    & $assert ($script:Prefs.SiteDatabaseSignIn.Account -eq 'WindowsAccount' -and @($script:Prefs.SiteDatabasePasswordsProtected.PSObject.Properties).Count -eq 1) 'the account and one protected password reload'
+    & $assert ($script:Prefs.SiteDatabaseSignIn.Account -eq 'WindowsAccount') 'the account reloads'
     & $assert ($text -notlike ('*' + $typed + '*') -and @($global:LogLines | Where-Object { $_ -like ('*' + $typed + '*') }).Count -eq 0) 'the password is in no file and in no log line as plain text'
-    $signIn = Get-AppSiteDatabaseSignIn -Prefs $script:Prefs
-    & $assert ($signIn.Account -eq 'WindowsAccount' -and -not $signIn.Refusal) 'the stored password fits the saved account and server'
+    if ($canProtect) {
+        & $assert (@($script:Prefs.SiteDatabasePasswordsProtected.PSObject.Properties).Count -eq 1) 'one protected password reloads'
+        $signIn = Get-AppSiteDatabaseSignIn -Prefs $script:Prefs
+        & $assert ($signIn.Account -eq 'WindowsAccount' -and -not $signIn.Refusal) 'the stored password fits the saved account and server'
+    }
     $dialog8 = New-OptionsDialog -Owner (New-OptionsTestOwner)
     $db = $dialog8.Context.Sections['cm'].Editors
-    & $assert ($db['cm.sqlPassword'].Hint.Visibility -eq 'Visible' -and $db['cm.sqlPassword'].Focus.Password -eq '') 'the Password box is empty and says that a value is saved'
+    if ($canProtect) {
+        $hint = $db['cm.sqlPassword'].Hint
+        & $assert ($hint.Visibility -eq 'Visible' -and $db['cm.sqlPassword'].Focus.Password -eq '') 'the Password box is empty and says that a value is saved'
+        foreach ($field in 'cm.sqlUser', 'cm.sqlServer') {
+            $saved = [string](& $db[$field].Get)
+            & $db[$field].Set ('x' + $saved)
+            & $assert ($hint.Visibility -ne 'Visible') ('the saved-value notice hides when {0} changes' -f $field)
+            & $db[$field].Set $saved
+            & $assert ($hint.Visibility -eq 'Visible') ('the saved-value notice returns when {0} returns' -f $field)
+        }
+        & $db['cm.sqlAccount'].Set 'SqlLogin'
+        & $assert ($hint.Visibility -ne 'Visible') 'the saved-value notice hides for another account kind'
+    }
     & $db['cm.sqlAccount'].Set 'SignedInAccount'
     & $assert ((& $dialog8.Apply) -eq $true -and @($script:Prefs.SiteDatabasePasswordsProtected.PSObject.Properties).Count -eq 0) 'the signed-in account removes the stored password'
     $script:Prefs = Read-Preferences
