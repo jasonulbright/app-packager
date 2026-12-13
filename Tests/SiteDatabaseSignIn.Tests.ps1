@@ -10,11 +10,6 @@
 #>
 
 BeforeDiscovery {
-    # DPAPI has no user key in some remote sessions; the tests that store a password need it.
-    Add-Type -AssemblyName System.Security
-    $script:NoDpapi = $false
-    try { [void][System.Security.Cryptography.ProtectedData]::Protect([byte[]](1, 2), $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser) }
-    catch { $script:NoDpapi = $true }
     $script:Unreadable = @(
         @{ Name = 'a damaged preferences file'; Damage = 'preferences' }
         @{ Name = 'a damaged settings file of the site'; Damage = 'site' }
@@ -24,6 +19,14 @@ BeforeDiscovery {
 }
 
 BeforeAll {
+    Add-Type -AssemblyName System.Security
+    # A network logon, for example a remote session, can have no DPAPI user key. Each test that protects a password
+    # asks when it runs: the answer can change during a long run.
+    function script:Skip-WithoutDpapi {
+        try { [void][System.Security.Cryptography.ProtectedData]::Protect([byte[]](1, 2), $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser) }
+        catch { Set-ItResult -Skipped -Because ('DPAPI cannot protect in this session: ' + $_.Exception.GetBaseException().Message) }
+    }
+
     $script:RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
     Import-Module (Join-Path $script:RepoRoot 'Lib\SuiteCommon\SuiteCommon.psd1') -Force -DisableNameChecking -Global
     Import-Module (Join-Path $script:RepoRoot 'Packagers\AppPackagerCommon.psd1') -Force -DisableNameChecking -Global
@@ -35,7 +38,8 @@ BeforeAll {
     if ($errors) { throw ($errors.Message -join '; ') }
     foreach ($name in 'Read-Preferences', 'Write-PreferenceFile', 'Save-Preferences', 'Enable-AppSite', 'Get-LegacySiteSource', 'Set-ActiveSiteHint', 'Resolve-FirstRunCompleted',
         'Get-DeploymentTargetNames', 'Get-KnownDeploymentTarget', 'Set-DeploymentTypeContentEnvironment', 'Get-PackagerPreferenceMirror',
-        'Get-AppSiteDatabaseSetting', 'Get-AppSiteDatabaseTarget', 'Get-AppSiteDatabaseStoredPassword', 'Get-AppSiteDatabaseSignIn', 'Save-AppSiteDatabasePassword') {
+        'Get-AppSiteDatabaseSetting', 'Get-AppSiteDatabaseTarget', 'Get-AppSiteDatabaseStoredPassword', 'Get-AppSiteDatabaseSignIn', 'Save-AppSiteDatabasePassword',
+        'Sync-AppSiteDatabasePreference') {
         $fn = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }.GetNewClosure(), $false)
         if (-not $fn) { throw "start-apppackager.ps1 no longer defines $name." }
         . ([scriptblock]::Create($fn.Extent.Text))
@@ -117,12 +121,15 @@ Describe 'Account kind and user name' {
     }
 }
 
-Describe 'The stored password is bound' -Skip:$script:NoDpapi {
+Describe 'The stored password is bound' {
     BeforeAll {
         $script:Secret = New-TestSecret
         $script:Bound = @{ SiteCode = 'AB1'; Account = 'WindowsAccount'; UserName = 'EXAMPLE\reader'; SqlServer = 'sql01.example.com'; ProviderMachineName = 'cm01.example.com' }
-        $binding = Get-SiteDatabasePasswordBinding @script:Bound
-        $script:Stored = Protect-SiteDatabasePassword -Password $script:Secret.Secure -Binding $binding
+        $script:Stored = $null
+    }
+    BeforeEach {
+        Skip-WithoutDpapi
+        if (-not $script:Stored) { $script:Stored = Protect-SiteDatabasePassword -Password $script:Secret.Secure -Binding (Get-SiteDatabasePasswordBinding @script:Bound) }
     }
 
     It 'holds no plain text' {
@@ -280,7 +287,8 @@ Describe 'The account of a site in the files' {
     }
     AfterEach { Remove-Fixture -Root $script:Root }
 
-    It 'stores the account with the site and the password only in the preferences file' -Skip:$script:NoDpapi {
+    It 'stores the account with the site and the password only in the preferences file' {
+        Skip-WithoutDpapi
         Save-TestAccount -Password $script:Secret.Secure
 
         $site = Get-Content -LiteralPath $script:SiteSettings -Raw
@@ -297,14 +305,16 @@ Describe 'The account of a site in the files' {
         $signIn.Account | Should -BeExactly 'WindowsAccount'
     }
 
-    It 'does not use the password for another SQL Server' -Skip:$script:NoDpapi {
+    It 'does not use the password for another SQL Server' {
+        Skip-WithoutDpapi
         Save-TestAccount -Password $script:Secret.Secure
         $prefs = Read-Preferences
         $prefs.DiscoverySqlServer = 'sql02.example.com'
         (Get-AppSiteDatabaseSignIn -Prefs $prefs).Refusal | Should -BeLike '*No password is stored*'
     }
 
-    It 'removes the password when the signed-in account is saved' -Skip:$script:NoDpapi {
+    It 'removes the password when the signed-in account is saved' {
+        Skip-WithoutDpapi
         Save-TestAccount -Password $script:Secret.Secure
         Save-TestAccount -Account 'SignedInAccount' -UserName ''
         (Read-Preferences).SiteDatabasePasswordsProtected.PSObject.Properties['AB1'] | Should -BeNullOrEmpty
@@ -361,7 +371,8 @@ Describe 'The account of a site in the files' {
         (Get-Content -LiteralPath $script:SiteSettings -Raw | ConvertFrom-Json).SiteDatabaseSignIn.Account | Should -BeExactly 'Unreadable'
     }
 
-    It 'leaves the account and the password out of a site file' -Skip:$script:NoDpapi {
+    It 'leaves the account and the password out of a site file' {
+        Skip-WithoutDpapi
         Save-TestAccount -Password $script:Secret.Secure
         $zip = Join-Path $script:Root 'out\site.zip'
         (Export-AppSiteFile -SiteName 'AB1' -Path $zip).Ok | Should -BeTrue
@@ -370,5 +381,85 @@ Describe 'The account of a site in the files' {
         $all = (Get-ChildItem -LiteralPath $out -Recurse -File | ForEach-Object { Get-Content -LiteralPath $_.FullName -Raw }) -join "`n"
         $all | Should -Not -BeLike "*$($script:Secret.Text)*"
         $all | Should -Not -Match 'SiteDatabase|EXAMPLE\\\\reader'
+    }
+}
+
+Describe 'A save of a second window (<Layout> layout)' -ForEach @(@{ Layout = 'site' }, @{ Layout = 'single-site' }) {
+    BeforeAll {
+        # What another window left in the files: the account, and the protected password of each site.
+        function script:Set-OtherWindowSave {
+            param([string]$Layout, [string]$Account, [string]$UserName, [hashtable]$Passwords = @{})
+            $signIn = [pscustomobject]@{ Account = $Account; UserName = $UserName }
+            $files = @($script:PrefsFile)
+            if ($Layout -eq 'site') { $files += $script:SiteSettings }
+            foreach ($file in $files) {
+                $data = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+                $data | Add-Member -NotePropertyName SiteDatabaseSignIn -NotePropertyValue $signIn -Force
+                if ($file -eq $script:PrefsFile) { $data | Add-Member -NotePropertyName SiteDatabasePasswordsProtected -NotePropertyValue ([pscustomobject]$Passwords) -Force }
+                $data | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $file -Encoding UTF8
+            }
+        }
+        function script:Get-StoredMap { (Get-Content -LiteralPath $script:PrefsFile -Raw | ConvertFrom-Json).SiteDatabasePasswordsProtected }
+    }
+    BeforeEach {
+        $script:Root = New-Fixture
+        if ($Layout -eq 'single-site') { $env:APP_PACKAGER_SITE = $null }
+        Save-TestAccount -Account 'SignedInAccount' -UserName ''
+    }
+    AfterEach { Remove-Fixture -Root $script:Root }
+
+    It 'keeps the account and the passwords that the other window saved' {
+        Set-OtherWindowSave -Layout $Layout -Account 'SignedInAccount' -UserName '' -Passwords @{ AB1 = 'old' }
+        $first = Read-Preferences
+        Set-OtherWindowSave -Layout $Layout -Account 'SqlLogin' -UserName 'reader' -Passwords @{ AB1 = 'new'; CD2 = 'other' }
+
+        $first.CompanyName = 'theme switch'
+        Save-Preferences -Prefs $first
+
+        $setting = Get-AppSiteDatabaseSetting
+        $setting.Account | Should -BeExactly 'SqlLogin'
+        $setting.UserName | Should -BeExactly 'reader'
+        (Get-StoredMap).AB1 | Should -BeExactly 'new'
+        (Get-StoredMap).CD2 | Should -BeExactly 'other'
+        (Get-Content -LiteralPath $script:PrefsFile -Raw | ConvertFrom-Json).SiteDatabaseSignIn.Account | Should -BeExactly 'SqlLogin'
+    }
+
+    It 'changes only the password entry of its own site when its account changed' {
+        Set-OtherWindowSave -Layout $Layout -Account 'SqlLogin' -UserName 'reader' -Passwords @{ AB1 = 'old' }
+        $first = Read-Preferences
+        Set-OtherWindowSave -Layout $Layout -Account 'SqlLogin' -UserName 'reader' -Passwords @{ AB1 = 'old'; CD2 = 'other' }
+
+        $first.SiteDatabaseSignIn.Account = 'SignedInAccount'
+        $first.SiteDatabaseSignIn.UserName = ''
+        $first.SiteDatabaseSignIn | Add-Member -NotePropertyName Changed -NotePropertyValue $true -Force
+        Save-AppSiteDatabasePassword -Prefs $first
+        Save-Preferences -Prefs $first
+
+        (Get-AppSiteDatabaseSetting).Account | Should -BeExactly 'SignedInAccount'
+        (Get-StoredMap).PSObject.Properties['AB1'] | Should -BeNullOrEmpty
+        (Get-StoredMap).CD2 | Should -BeExactly 'other'
+    }
+
+    It 'does not write its own change a second time' {
+        $first = Read-Preferences
+        $first.SiteDatabaseSignIn.Account = 'WindowsAccount'
+        $first.SiteDatabaseSignIn.UserName = 'EXAMPLE\reader'
+        $first.SiteDatabaseSignIn | Add-Member -NotePropertyName Changed -NotePropertyValue $true -Force
+        Save-Preferences -Prefs $first
+        Set-OtherWindowSave -Layout $Layout -Account 'SqlLogin' -UserName 'reader'
+
+        Save-Preferences -Prefs $first
+
+        (Get-AppSiteDatabaseSetting).Account | Should -BeExactly 'SqlLogin'
+    }
+
+    It 'does not write the signed-in account while the files cannot be read' {
+        $first = Read-Preferences
+        $damaged = $(if ($Layout -eq 'site') { $script:SiteSettings } else { $script:PrefsFile })
+        Set-Content -LiteralPath $damaged -Value '{ broken'
+
+        Save-Preferences -Prefs $first
+
+        (Get-Content -LiteralPath $damaged -Raw | ConvertFrom-Json).SiteDatabaseSignIn.Account | Should -BeExactly 'Unreadable'
     }
 }

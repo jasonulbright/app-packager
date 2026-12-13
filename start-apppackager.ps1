@@ -1048,11 +1048,53 @@ function Get-PackagerPreferenceMirror {
     }
 }
 
+function Sync-AppSiteDatabasePreference {
+    # A second window or the .NET app can save while this one is open. A save takes the site database account, the user
+    # name and the passwords from the files, unless the user changed them in this window. A change of a password changes
+    # the entry of its own site only.
+    param([Parameter(Mandatory)]$Prefs)
+    if (-not $Prefs.PSObject.Properties['SiteDatabaseSignIn'] -or $null -eq $Prefs.SiteDatabaseSignIn) { return }
+    $mine = $Prefs.SiteDatabaseSignIn
+    $changed = [bool]($mine.PSObject.Properties['Changed'] -and $mine.Changed)
+
+    $data = $null
+    try { $data = Get-Content -LiteralPath (Get-PreferencesPath) -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop }
+    catch { $data = $null }
+    if ($null -ne $data) {
+        $map = [pscustomobject]@{}
+        if ($data.PSObject.Properties['SiteDatabasePasswordsProtected'] -and $data.SiteDatabasePasswordsProtected) { $map = $data.SiteDatabasePasswordsProtected }
+        if ($changed -and $mine.PSObject.Properties['PasswordKey']) {
+            $key = [string]$mine.PasswordKey
+            $entry = $null
+            if ($Prefs.PSObject.Properties['SiteDatabasePasswordsProtected'] -and $Prefs.SiteDatabasePasswordsProtected) { $entry = $Prefs.SiteDatabasePasswordsProtected.PSObject.Properties[$key] }
+            if ($entry) { $map | Add-Member -NotePropertyName $key -NotePropertyValue $entry.Value -Force }
+            else { $map.PSObject.Properties.Remove($key) }
+        }
+        $Prefs | Add-Member -NotePropertyName 'SiteDatabasePasswordsProtected' -NotePropertyValue $map -Force
+    }
+
+    if ($changed) { return }
+    $setting = Get-AppSiteDatabaseSetting
+    if ($setting.Problem) { $setting = [pscustomobject]@{ Account = (Get-SiteDatabaseUnreadableKind); UserName = '' } }
+    # Files that name no account leave the value in memory: it can only be stricter than the signed-in account.
+    if ($setting.Account) {
+        $mine | Add-Member -NotePropertyName 'Account' -NotePropertyValue ([string]$setting.Account) -Force
+        $mine | Add-Member -NotePropertyName 'UserName' -NotePropertyValue ([string]$setting.UserName) -Force
+    }
+}
+
 function Write-PreferenceFile {
     param([Parameter(Mandatory)][pscustomobject]$Prefs)
 
     $path = Get-PreferencesPath
-    $json = $Prefs | ConvertTo-Json -Depth 5
+    # A host that loads this function without the site database functions (a probe) writes the values as they are.
+    if (Get-Command -Name Sync-AppSiteDatabasePreference -ErrorAction SilentlyContinue) { Sync-AppSiteDatabasePreference -Prefs $Prefs }
+    # The marks of a change in this window stay in memory.
+    $stored = $Prefs.PSObject.Copy()
+    if ($stored.PSObject.Properties['SiteDatabaseSignIn'] -and $stored.SiteDatabaseSignIn) {
+        $stored.SiteDatabaseSignIn = $stored.SiteDatabaseSignIn | Select-Object -Property * -ExcludeProperty Changed, PasswordKey
+    }
+    $json = $stored | ConvertTo-Json -Depth 5
     Set-Content -LiteralPath $path -Value $json -Encoding UTF8
     Set-DeploymentTypeContentEnvironment -Prefs $Prefs
 
@@ -1076,6 +1118,10 @@ function Write-PreferenceFile {
 
     # The site folder is the store of the site-scoped keys. The file above keeps a copy of the active site for other readers.
     [void](Save-AppSiteSettings -Prefs $Prefs)
+    # The change is on disk: a later save of this window takes the files again.
+    if ($Prefs.PSObject.Properties['SiteDatabaseSignIn'] -and $Prefs.SiteDatabaseSignIn) {
+        foreach ($mark in 'Changed', 'PasswordKey') { $Prefs.SiteDatabaseSignIn.PSObject.Properties.Remove($mark) }
+    }
 }
 
 function Save-Preferences {
@@ -1794,10 +1840,16 @@ function Save-AppSiteDatabasePassword {
     if (-not $Prefs.PSObject.Properties['SiteDatabasePasswordsProtected'] -or $null -eq $Prefs.SiteDatabasePasswordsProtected) {
         $Prefs | Add-Member -NotePropertyName 'SiteDatabasePasswordsProtected' -NotePropertyValue ([pscustomobject]@{}) -Force
     }
-    if ($kind -eq 'SignedInAccount') { $Prefs.SiteDatabasePasswordsProtected.PSObject.Properties.Remove($target.Key); return }
+    # PasswordKey names the entry that the next save writes.
+    if ($kind -eq 'SignedInAccount') {
+        $Prefs.SiteDatabasePasswordsProtected.PSObject.Properties.Remove($target.Key)
+        $Prefs.SiteDatabaseSignIn | Add-Member -NotePropertyName 'PasswordKey' -NotePropertyValue $target.Key -Force
+        return
+    }
     if (-not $Password -or $Password.Length -eq 0 -or (-not $target.SqlServer -and -not $target.Provider)) { return }
     $binding = Get-SiteDatabasePasswordBinding -SiteCode $target.SiteCode -Account $kind -UserName $Prefs.SiteDatabaseSignIn.UserName -SqlServer $target.SqlServer -ProviderMachineName $target.Provider
     $Prefs.SiteDatabasePasswordsProtected | Add-Member -NotePropertyName $target.Key -NotePropertyValue (Protect-SiteDatabasePassword -Password $Password -Binding $binding) -Force
+    $Prefs.SiteDatabaseSignIn | Add-Member -NotePropertyName 'PasswordKey' -NotePropertyValue $target.Key -Force
 }
 
 function Invoke-DiscoveryScan {
@@ -9288,7 +9340,7 @@ function Initialize-OptionsConfigMgrSection {
         $Page.Group.ExtraCommit.Add({
                 param($ctx)
                 $account = [string](& $accountEditor.Get)
-                if ($account -and ($account -cne $loadedAccount -or ([string](& $userEditor.Get)).Trim() -cne $loadedUser)) {
+                if ($account -and ($account -cne $loadedAccount -or ([string](& $userEditor.Get)).Trim() -cne $loadedUser -or (& $passwordEditor.Get).Length -gt 0)) {
                     $ctx.Prefs.SiteDatabaseSignIn | Add-Member -NotePropertyName 'Changed' -NotePropertyValue $true -Force
                 }
                 Save-AppSiteDatabasePassword -Prefs $ctx.Prefs -Password (& $passwordEditor.Get)
