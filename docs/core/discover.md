@@ -112,7 +112,7 @@ Correct the file, or select the **Site database account** again and save.
 | `No password is stored for ... on SQL Server <server>.` | The account, the user name or the SQL Server changed, or another Windows user saved the password. | Enter the password in Options, Connections, ConfigMgr. |
 | `SQL Server <server> saw the account ..., not the Windows account ...` | Windows did not use the other account for the connection. | Check the user name, the password and the SQL server name. Use a SQL Server login, or run the app as that account. |
 | `The sign-in of the Windows account ... to SQL Server <server> failed.` | The user name or the password is wrong, or SQL Server does not admit the account. | Correct the account. Give it `db_datareader`. |
-| `SQL Server on <server> denied the SQL Server login ...` | The login or the password is wrong, or SQL Server permits only Windows authentication. | Correct the login, or ask the database administrator about mixed mode. |
+| `SQL Server on <server> denied the SQL Server login ...` | The account or the password is wrong, or SQL Server permits only Windows authentication. | Correct the account, or ask the database administrator about mixed mode. |
 | The administration service cannot be reached or refuses the query. | The provider host, trusted HTTPS certificate or ConfigMgr role is wrong, or the service is not enabled. | Check the SMS Provider host and role, Windows certificate trust, and `AdminService.log` and `SMSProv.log` on the provider. |
 | The status says `no inventory data`. | The client settings do not collect Add/Remove Programs. | Turn on the inventory classes. |
 

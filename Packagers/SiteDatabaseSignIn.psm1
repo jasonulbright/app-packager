@@ -390,7 +390,7 @@ function Test-SiteDatabaseSignInFailure {
     <#
     .SYNOPSIS
         True when Windows or SQL Server refused the account. A repeat gives the same result and can lock the
-        account, so a timer does not try it again. A database that the login cannot open is not such a failure.
+        account, so a timer does not try it again. A database that the account cannot open is not such a failure.
     #>
     param([System.Exception]$Exception)
     $info = Get-SiteDatabaseErrorInfo -Exception $Exception
@@ -412,7 +412,7 @@ function Get-SiteDatabaseErrorMessage {
     $has = { param($set) @($info.Numbers | Where-Object { $set -contains $_ }).Count -gt 0 }
     $description = Get-SiteDatabaseAccountDescription -Account $SignIn.Account -UserName $SignIn.UserName
     if (& $has $script:SiteDatabaseDatabaseErrors) {
-        return "Database $Database does not exist on SQL Server $Server, or the login cannot open it. Check the database name."
+        return "Database $Database does not exist on SQL Server $Server, or the account cannot open it. Check the database name."
     }
     if ((& $has $script:SiteDatabaseLoginErrors) -or $info.Message -match 'SSPI') {
         if ($SignIn.Account -eq 'SqlLogin') {
