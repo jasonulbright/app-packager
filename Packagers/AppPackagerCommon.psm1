@@ -28,14 +28,14 @@
 # Shared core
 # ---------------------------------------------------------------------------
 
-# SuiteCommon (vendored at ..\Lib\SuiteCommon) supplies logging, settings,
-# and the CM connection core. Guarded, not -Force: a -Force reimport of
-# this module (background runspace init) must not reset SuiteCommon's
-# attached logging state.
 # The site database account of the app. A copy of this module alone, for a packager run, has no use for it.
 $signInModule = Join-Path $PSScriptRoot 'SiteDatabaseSignIn.psm1'
 if (Test-Path -LiteralPath $signInModule) { Import-Module -Name $signInModule -Global -DisableNameChecking }
 
+# SuiteCommon (vendored at ..\Lib\SuiteCommon) supplies logging, settings,
+# and the CM connection core. Guarded, not -Force: a -Force reimport of
+# this module (background runspace init) must not reset SuiteCommon's
+# attached logging state.
 if (-not (Get-Module -Name SuiteCommon)) {
     try {
         Import-Module -Name (Join-Path $PSScriptRoot '..\Lib\SuiteCommon\SuiteCommon.psd1') -Global -DisableNameChecking -ErrorAction Stop
