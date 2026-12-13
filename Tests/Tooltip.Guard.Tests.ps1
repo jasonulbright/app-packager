@@ -97,3 +97,13 @@ Describe 'The column header tips' {
         $block.IndexOf('$tips[''''] =') | Should -BeLessThan $block.IndexOf('$script:GridHeaderTip[''dgAppGrid''] = $tips')
     }
 }
+
+Describe 'Tooltips of the menu items that the start script builds in code' {
+    It 'gives every menu item variable of start-apppackager.ps1 a tooltip' {
+        $path = Join-Path (Split-Path -Parent $PSScriptRoot) 'start-apppackager.ps1'
+        $text = Get-Content -LiteralPath $path -Raw
+        $made = @([regex]::Matches($text, '(?m)^\s*(\$\w+)\s*=\s*New-Object\s+System\.Windows\.Controls\.MenuItem') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+        $made.Count | Should -BeGreaterThan 0
+        @($made | Where-Object { $text -notmatch ('(?m)' + [regex]::Escape($_) + '\.ToolTip\s*=') }) | Should -BeNullOrEmpty
+    }
+}
