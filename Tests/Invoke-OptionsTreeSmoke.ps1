@@ -299,6 +299,17 @@ try {
     # --- the site database account ---------------------------------------------------
     Set-Content -LiteralPath $global:FixturePrefsPath -Value $fullPrefs -Encoding UTF8
     $script:Prefs = Read-Preferences
+    $dialog6 = New-OptionsDialog -Owner (New-OptionsTestOwner)
+    $db = $dialog6.Context.Sections['cm'].Editors
+    & $db['cm.sqlAccount'].Set 'WindowsAccount'
+    & $db['cm.sqlUser'].Set 'CONTOSO\reader'
+    & $db['cm.sqlAccount'].Set 'SignedInAccount'
+    & $assert ((& $dialog6.Apply) -eq $true) 'OK saves the signed-in account after another account was tried'
+    $script:Prefs = Read-Preferences
+    $signIn = Get-AppSiteDatabaseSignIn -Prefs $script:Prefs
+    & $assert (-not $signIn -or -not $signIn.Refusal) 'the signed-in account is not refused after a typed user name'
+    Set-Content -LiteralPath $global:FixturePrefsPath -Value $fullPrefs -Encoding UTF8
+    $script:Prefs = Read-Preferences
     $dialog7 = New-OptionsDialog -Owner (New-OptionsTestOwner)
     $db = $dialog7.Context.Sections['cm'].Editors
     & $assert ((& $db['cm.sqlAccount'].Get) -eq 'SignedInAccount' -and -not $db['cm.sqlUser'].Focus.IsEnabled -and -not $db['cm.sqlPassword'].Focus.IsEnabled) 'the signed-in account is the default, and User name and Password are disabled'
