@@ -99,11 +99,20 @@ Describe 'The column header tips' {
 }
 
 Describe 'Tooltips of the menu items that the start script builds in code' {
-    It 'gives every menu item variable of start-apppackager.ps1 a tooltip' {
+    It 'gives every menu item that the start script builds a tooltip' {
         $path = Join-Path (Split-Path -Parent $PSScriptRoot) 'start-apppackager.ps1'
-        $text = Get-Content -LiteralPath $path -Raw
-        $made = @([regex]::Matches($text, '(?m)^\s*(\$\w+)\s*=\s*New-Object\s+System\.Windows\.Controls\.MenuItem') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$null, [ref]$null)
+        # The parsed script holds no comment, so a commented assignment does not count.
+        $assign = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] }, $true))
+        $made = @($assign | Where-Object { $_.Right.Extent.Text -match '^New-Object\s+System\.Windows\.Controls\.MenuItem\b' })
         $made.Count | Should -BeGreaterThan 0
-        @($made | Where-Object { $text -notmatch ('(?m)' + [regex]::Escape($_) + '\.ToolTip\s*=') }) | Should -BeNullOrEmpty
+        $bad = foreach ($item in $made) {
+            # Each construction needs its own tip: in the same block, after it.
+            $block = $item.Parent
+            $name = $item.Left.Extent.Text + '.ToolTip'
+            $tip = @($assign | Where-Object { $_.Left.Extent.Text -eq $name -and $_.Extent.StartOffset -gt $item.Extent.StartOffset -and $_.Extent.EndOffset -le $block.Extent.EndOffset })
+            if (-not $tip.Count) { '{0} at line {1}' -f $item.Left.Extent.Text, $item.Extent.StartLineNumber }
+        }
+        @($bad) | Should -BeNullOrEmpty
     }
 }
