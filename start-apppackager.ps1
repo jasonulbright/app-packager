@@ -9370,6 +9370,8 @@ function Initialize-OptionsConfigMgrSection {
                 param($ctx)
                 $account = [string](& $accountEditor.Get)
                 if ($account -and ($account -cne $loadedAccount -or ([string](& $userEditor.Get)).Trim() -cne $loadedUser -or (& $passwordEditor.Get).Length -gt 0)) {
+                    # The field commit writes no default value, and a user name with no account is refused.
+                    $ctx.Prefs.SiteDatabaseSignIn.Account = $account
                     $ctx.Prefs.SiteDatabaseSignIn | Add-Member -NotePropertyName 'Changed' -NotePropertyValue $true -Force
                 }
                 Save-AppSiteDatabasePassword -Prefs $ctx.Prefs -Password (& $passwordEditor.Get)
