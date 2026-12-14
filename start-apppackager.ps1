@@ -1106,9 +1106,22 @@ function Sync-AppSiteDatabasePreference {
     $mine = $Prefs.SiteDatabaseSignIn
     $changed = [bool]($mine.PSObject.Properties['Changed'] -and $mine.Changed)
 
+    # A save over a file that cannot be read would write the passwords that this window holds over newer ones.
+    $path = Get-PreferencesPath
     $data = $null
-    try { $data = Get-Content -LiteralPath (Get-PreferencesPath) -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop }
-    catch { $data = $null }
+    if (Test-Path -LiteralPath $path) {
+        $read = $false
+        for ($try = 0; $try -lt 5 -and $null -eq $data; $try++) {
+            if ($try) { Start-Sleep -Milliseconds 100 }
+            try {
+                $text = Get-Content -LiteralPath $path -Raw -ErrorAction Stop
+                $read = $true
+                $data = $text | ConvertFrom-Json -ErrorAction Stop
+            }
+            catch { $data = $null }
+        }
+        if (-not $read) { throw 'The preferences file cannot be read, so the settings were not saved. Try again.' }
+    }
     if ($null -ne $data) {
         $map = [pscustomobject]@{}
         if ($data.PSObject.Properties['SiteDatabasePasswordsProtected'] -and $data.SiteDatabasePasswordsProtected) { $map = $data.SiteDatabasePasswordsProtected }
@@ -1136,16 +1149,25 @@ function Write-PreferenceFile {
     param([Parameter(Mandatory)][pscustomobject]$Prefs)
 
     $path = Get-PreferencesPath
-    # A host that loads this function without the site database functions (a probe) writes the values as they are.
-    if (Get-Command -Name Sync-AppSiteDatabasePreference -ErrorAction SilentlyContinue) { Sync-AppSiteDatabasePreference -Prefs $Prefs }
-    # The marks of a change in this window stay in memory.
-    $stored = $Prefs.PSObject.Copy()
-    if ($stored.PSObject.Properties['SiteDatabaseSignIn'] -and $stored.SiteDatabaseSignIn) {
-        $stored.SiteDatabaseSignIn = $stored.SiteDatabaseSignIn | Select-Object -Property * -ExcludeProperty Changed, PasswordKey
+    # A second window does not save between the read of the passwords and the write.
+    $lock = $null
+    if (Get-Command -Name Enter-SuiteFileLock -ErrorAction SilentlyContinue) {
+        $lock = Enter-SuiteFileLock -Path $path
+        if (-not $lock) { throw 'Another program holds the preferences file, so the settings were not saved. Try again.' }
     }
-    $json = $stored | ConvertTo-Json -Depth 5
-    # A failed write is an error, so that Options does not report the settings as saved.
-    Set-Content -LiteralPath $path -Value $json -Encoding UTF8 -ErrorAction Stop
+    try {
+        # A host that loads this function without the site database functions (a probe) writes the values as they are.
+        if (Get-Command -Name Sync-AppSiteDatabasePreference -ErrorAction SilentlyContinue) { Sync-AppSiteDatabasePreference -Prefs $Prefs }
+        # The marks of a change in this window stay in memory.
+        $stored = $Prefs.PSObject.Copy()
+        if ($stored.PSObject.Properties['SiteDatabaseSignIn'] -and $stored.SiteDatabaseSignIn) {
+            $stored.SiteDatabaseSignIn = $stored.SiteDatabaseSignIn | Select-Object -Property * -ExcludeProperty Changed, PasswordKey
+        }
+        $json = $stored | ConvertTo-Json -Depth 5
+        # A failed write is an error, so that Options does not report the settings as saved.
+        Set-Content -LiteralPath $path -Value $json -Encoding UTF8 -ErrorAction Stop
+    }
+    finally { if ($lock) { Exit-SuiteFileLock -Lock $lock } }
     Set-DeploymentTypeContentEnvironment -Prefs $Prefs
 
     $appRoot = Split-Path -Path $path -Parent

@@ -8633,46 +8633,51 @@ function Save-AppSiteSettings {
     $site = Get-AppSiteName
     if (-not $site) { return $false }
     $path = Join-Path (Get-SuiteSiteFolder -SiteCode $site) 'settings.json'
-    $database = Get-AppSiteDatabaseFileState -SiteName $site -PasswordStored (Test-AppSiteDatabasePasswordStored -Prefs $Prefs -SiteName $site)
-    # A write over a file that another program holds would lose what it holds.
-    if ($database.Locked) { throw "Another program holds settings.json of site $site, so the settings of the site were not saved. Try again." }
-    # The account is decided from the same read that the merge uses.
-    $settings = ConvertTo-AppSiteOrdered -Object $database.Document
-    foreach ($key in $script:AppSiteScopedKeys) {
-        if ($key -eq 'SiteDatabaseSignIn') {
-            # The App Packager .NET app writes the same file. Only a change that the user made here replaces what
-            # the file holds, so that an old value in memory cannot put the signed-in account back.
-            $mine = $null
-            if ($Prefs.PSObject.Properties[$key]) { $mine = $Prefs.$key }
-            $account = ''
-            $changed = $false
-            if ($mine -and $mine.PSObject.Properties['Account']) { $account = [string]$mine.Account }
-            if ($mine -and $mine.PSObject.Properties['Changed']) { $changed = [bool]$mine.Changed }
-            if (-not $changed) {
-                # A file that cannot say which account the site had never becomes the signed-in account.
-                if ($database.Problem) {
-                    # A file that names no account stays as it is: it is refused on the next read, and the .NET app keeps its own meaning.
-                    if (-not $database.KeepValue) { $settings[$key] = [pscustomobject]@{ Account = (Get-SiteDatabaseUnreadableKind); UserName = '' } }
-                    continue
+    $lock = Enter-SuiteFileLock -Path $path
+    if (-not $lock) { throw "Another program holds settings.json of site $site, so the settings of the site were not saved. Try again." }
+    try {
+        $database = Get-AppSiteDatabaseFileState -SiteName $site -PasswordStored (Test-AppSiteDatabasePasswordStored -Prefs $Prefs -SiteName $site)
+        # A write over a file that another program holds would lose what it holds.
+        if ($database.Locked) { throw "Another program holds settings.json of site $site, so the settings of the site were not saved. Try again." }
+        # The account is decided from the same read that the merge uses.
+        $settings = ConvertTo-AppSiteOrdered -Object $database.Document
+        foreach ($key in $script:AppSiteScopedKeys) {
+            if ($key -eq 'SiteDatabaseSignIn') {
+                # The App Packager .NET app writes the same file. Only a change that the user made here replaces what
+                # the file holds, so that an old value in memory cannot put the signed-in account back.
+                $mine = $null
+                if ($Prefs.PSObject.Properties[$key]) { $mine = $Prefs.$key }
+                $account = ''
+                $changed = $false
+                if ($mine -and $mine.PSObject.Properties['Account']) { $account = [string]$mine.Account }
+                if ($mine -and $mine.PSObject.Properties['Changed']) { $changed = [bool]$mine.Changed }
+                if (-not $changed) {
+                    # A file that cannot say which account the site had never becomes the signed-in account.
+                    if ($database.Problem) {
+                        # A file that names no account stays as it is: it is refused on the next read, and the .NET app keeps its own meaning.
+                        if (-not $database.KeepValue) { $settings[$key] = [pscustomobject]@{ Account = (Get-SiteDatabaseUnreadableKind); UserName = '' } }
+                        continue
+                    }
+                    if ($settings.Contains($key) -or -not $account -or -not (Get-SiteDatabaseAccountKind -Value $account)) { continue }
                 }
-                if ($settings.Contains($key) -or -not $account -or -not (Get-SiteDatabaseAccountKind -Value $account)) { continue }
+                elseif (-not $account) { continue }
+                $settings[$key] = [pscustomobject]@{ Account = $account; UserName = $(if ($mine.PSObject.Properties['UserName']) { [string]$mine.UserName } else { '' }) }
+                continue
             }
-            elseif (-not $account) { continue }
-            $settings[$key] = [pscustomobject]@{ Account = $account; UserName = $(if ($mine.PSObject.Properties['UserName']) { [string]$mine.UserName } else { '' }) }
-            continue
+            if (-not $Prefs.PSObject.Properties[$key]) { continue }
+            $value = ConvertTo-AppSiteCopy -Value $Prefs.$key
+            if ($key -ne 'DistributionOverrides') { Remove-AppSiteFileSecret -Node $value }
+            if ($key -eq 'DistributionOverrides') {
+                $value = ConvertTo-AppSiteDistributionOverride -Value $value -Stored $settings[$key]
+                if ($null -eq $value) { $settings.Remove($key); continue }
+            }
+            $settings[$key] = $value
         }
-        if (-not $Prefs.PSObject.Properties[$key]) { continue }
-        $value = ConvertTo-AppSiteCopy -Value $Prefs.$key
-        if ($key -ne 'DistributionOverrides') { Remove-AppSiteFileSecret -Node $value }
-        if ($key -eq 'DistributionOverrides') {
-            $value = ConvertTo-AppSiteDistributionOverride -Value $value -Stored $settings[$key]
-            if ($null -eq $value) { $settings.Remove($key); continue }
-        }
-        $settings[$key] = $value
+        $parsed = ConvertFrom-SuiteSiteFolderName -Name $site
+        $settings['SiteCode'] = $parsed.SiteCode
+        Write-AppSiteJson -Path $path -Object ([pscustomobject]$settings)
     }
-    $parsed = ConvertFrom-SuiteSiteFolderName -Name $site
-    $settings['SiteCode'] = $parsed.SiteCode
-    Write-AppSiteJson -Path $path -Object ([pscustomobject]$settings)
+    finally { Exit-SuiteFileLock -Lock $lock }
     # The change is on disk. A write that failed keeps the mark for the next save.
     if ($Prefs.PSObject.Properties['SiteDatabaseSignIn'] -and $Prefs.SiteDatabaseSignIn) { $Prefs.SiteDatabaseSignIn.PSObject.Properties.Remove('Changed') }
     return $true
@@ -8820,25 +8825,30 @@ function Add-AppSiteMissingSettings {
     #>
     param([Parameter(Mandatory)][string]$SiteName, [Parameter(Mandatory)]$Source)
     $path = Join-Path (Get-SuiteSiteFolder -SiteCode $SiteName) 'settings.json'
-    $settings = ConvertTo-AppSiteOrdered -Object (Read-AppSiteJson -Path $path)
-    $added = 0
-    foreach ($key in $script:AppSiteScopedKeys) {
-        if ($settings.Contains($key) -or -not $Source.PSObject.Properties[$key]) { continue }
-        if ($key -eq 'SiteDatabaseSignIn' -and (-not $Source.$key -or -not $Source.$key.PSObject.Properties['Account'] -or -not [string]$Source.$key.Account)) { continue }
-        $value = ConvertTo-AppSiteCopy -Value $Source.$key
-        if ($key -ne 'DistributionOverrides') { Remove-AppSiteFileSecret -Node $value }
-        if ($key -eq 'DistributionOverrides') {
-            $value = ConvertTo-AppSiteDistributionOverride -Value $value -Stored $value
-            if ($null -eq $value) { continue }
+    $lock = Enter-SuiteFileLock -Path $path
+    if (-not $lock) { throw "Another program holds settings.json of site $SiteName. Try again." }
+    try {
+        $settings = ConvertTo-AppSiteOrdered -Object (Read-AppSiteJson -Path $path)
+        $added = 0
+        foreach ($key in $script:AppSiteScopedKeys) {
+            if ($settings.Contains($key) -or -not $Source.PSObject.Properties[$key]) { continue }
+            if ($key -eq 'SiteDatabaseSignIn' -and (-not $Source.$key -or -not $Source.$key.PSObject.Properties['Account'] -or -not [string]$Source.$key.Account)) { continue }
+            $value = ConvertTo-AppSiteCopy -Value $Source.$key
+            if ($key -ne 'DistributionOverrides') { Remove-AppSiteFileSecret -Node $value }
+            if ($key -eq 'DistributionOverrides') {
+                $value = ConvertTo-AppSiteDistributionOverride -Value $value -Stored $value
+                if ($null -eq $value) { continue }
+            }
+            $settings[$key] = $value
+            $added++
         }
-        $settings[$key] = $value
-        $added++
+        if (-not $settings.Contains('ProviderMachineName') -and $Source.PSObject.Properties['MECM'] -and $Source.MECM -and $Source.MECM.ServerFQDN) {
+            $settings['ProviderMachineName'] = [string]$Source.MECM.ServerFQDN
+            $added++
+        }
+        if ($added -gt 0) { Write-AppSiteJson -Path $path -Object ([pscustomobject]$settings) }
     }
-    if (-not $settings.Contains('ProviderMachineName') -and $Source.PSObject.Properties['MECM'] -and $Source.MECM -and $Source.MECM.ServerFQDN) {
-        $settings['ProviderMachineName'] = [string]$Source.MECM.ServerFQDN
-        $added++
-    }
-    if ($added -gt 0) { Write-AppSiteJson -Path $path -Object ([pscustomobject]$settings) }
+    finally { Exit-SuiteFileLock -Lock $lock }
 }
 
 function Merge-AppSiteIntoPreferenceData {
@@ -9410,11 +9420,16 @@ function Invoke-AppSiteFileImport {
             $old = @(Get-ChildItem -LiteralPath $folder -Filter ('settings.json' + $script:AppSiteFileBackupInfix + '*') | Sort-Object Name -Descending | Select-Object -Skip $script:AppSiteFileMaxBackups)
             foreach ($f in $old) { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue }
         }
-        # The replace goes ahead only while the target file is still the file that was read: another save in between is not overwritten.
-        $current = ''
-        if (Test-Path -LiteralPath $targetPath -PathType Leaf) { $current = (Get-FileHash -LiteralPath $targetPath -Algorithm SHA256).Hash.ToLowerInvariant() }
-        if ($current -ne $targetHash) { throw 'The target settings changed while the import ran.' }
-        Write-AppSiteJson -Path $targetPath -Object $updated
+        $lock = Enter-SuiteFileLock -Path $targetPath
+        if (-not $lock) { throw 'Another program holds the target settings. Try again.' }
+        try {
+            # The replace goes ahead only while the target file is still the file that was read: another save in between is not overwritten.
+            $current = ''
+            if (Test-Path -LiteralPath $targetPath -PathType Leaf) { $current = (Get-FileHash -LiteralPath $targetPath -Algorithm SHA256).Hash.ToLowerInvariant() }
+            if ($current -ne $targetHash) { throw 'The target settings changed while the import ran.' }
+            Write-AppSiteJson -Path $targetPath -Object $updated
+        }
+        finally { Exit-SuiteFileLock -Lock $lock }
         $check = Read-AppSiteJson -Path $targetPath
         foreach ($w in $writes) {
             if ((ConvertTo-AppSiteFileCanonical -Value (Get-AppSiteFileValue -Object $check -Path $w.Key)) -cne (ConvertTo-AppSiteFileCanonical -Value $w.Value)) {

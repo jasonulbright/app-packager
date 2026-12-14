@@ -617,3 +617,85 @@ Describe 'The start of the window' {
         $late | Should -BeNullOrEmpty
     }
 }
+
+Describe 'A save beside another writer' {
+    BeforeAll {
+        # Holds the file lock of the shared library for a path in a second thread. While it holds the lock it can
+        # write a text to the file, and it records what the file held before it let go.
+        function script:Start-LockHolder {
+            param([string]$Path, [int]$HoldMs = 1500)
+            $state = [hashtable]::Synchronized(@{ Seen = $null })
+            $held = New-Object System.Threading.ManualResetEventSlim
+            $shell = [powershell]::Create()
+            [void]$shell.AddScript({
+                    param($Library, $Path, $HoldMs, $State, $Held)
+                    Import-Module $Library -DisableNameChecking
+                    $lock = Enter-SuiteFileLock -Path $Path
+                    $Held.Set()
+                    Start-Sleep -Milliseconds $HoldMs
+                    $State.Seen = [System.IO.File]::ReadAllText($Path)
+                    Exit-SuiteFileLock -Lock $lock
+                }).AddArgument((Join-Path $script:RepoRoot 'Lib\SuiteCommon\SuiteCommon.psd1')).AddArgument($Path).AddArgument($HoldMs).AddArgument($state).AddArgument($held)
+            $run = $shell.BeginInvoke()
+            if (-not $held.Wait(30000)) { throw 'The holder did not take the lock.' }
+            [pscustomobject]@{ Shell = $shell; Run = $run; State = $state }
+        }
+        function script:Stop-LockHolder { param($Holder) [void]$Holder.Shell.EndInvoke($Holder.Run); $Holder.Shell.Dispose() }
+    }
+    BeforeEach {
+        $script:Root = New-Fixture
+        Save-TestAccount -Account 'SignedInAccount' -UserName ''
+    }
+    AfterEach { Remove-Fixture -Root $script:Root }
+
+    It 'does not replace the <Name> while another writer holds its lock' -ForEach @(
+        @{ Name = 'settings file of the site'; File = 'site' }
+        @{ Name = 'preferences file'; File = 'preferences' }
+    ) {
+        $path = $(if ($File -eq 'site') { $script:SiteSettings } else { $script:PrefsFile })
+        $prefs = Read-Preferences
+        $prefs.FileShareRoot = '\\server\changed'
+        $prefs.CompanyName = 'changed'
+        $before = [System.IO.File]::ReadAllText($path)
+
+        $holder = Start-LockHolder -Path $path
+        try { Save-Preferences -Prefs $prefs }
+        finally { Stop-LockHolder -Holder $holder }
+
+        $holder.State.Seen | Should -BeExactly $before
+        [System.IO.File]::ReadAllText($path) | Should -Not -BeExactly $before
+    }
+
+    It 'writes nothing when the preferences file cannot be read' {
+        $data = Get-Content -LiteralPath $script:PrefsFile -Raw | ConvertFrom-Json
+        $data | Add-Member -NotePropertyName SiteDatabasePasswordsProtected -NotePropertyValue ([pscustomobject]@{ AB1 = 'first' }) -Force
+        $data | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $script:PrefsFile -Encoding UTF8
+        $prefs = Read-Preferences
+        $data.SiteDatabasePasswordsProtected.AB1 = 'second'
+        $data | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $script:PrefsFile -Encoding UTF8
+        Mock Get-Content { throw 'another program holds the file' } -ParameterFilter { $LiteralPath -eq $script:PrefsFile }
+
+        { Save-Preferences -Prefs $prefs } | Should -Throw
+
+        ([System.IO.File]::ReadAllText($script:PrefsFile) | ConvertFrom-Json).SiteDatabasePasswordsProtected.AB1 | Should -BeExactly 'second'
+    }
+
+    It 'takes the passwords from the read that succeeds after a failed one' {
+        $data = Get-Content -LiteralPath $script:PrefsFile -Raw | ConvertFrom-Json
+        $data | Add-Member -NotePropertyName SiteDatabasePasswordsProtected -NotePropertyValue ([pscustomobject]@{ AB1 = 'first' }) -Force
+        $data | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $script:PrefsFile -Encoding UTF8
+        $prefs = Read-Preferences
+        $data.SiteDatabasePasswordsProtected.AB1 = 'second'
+        $data | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $script:PrefsFile -Encoding UTF8
+        $script:Reads = 0
+        Mock Get-Content {
+            $script:Reads++
+            if ($script:Reads -eq 1) { throw 'another program holds the file' }
+            [System.IO.File]::ReadAllText($script:PrefsFile)
+        } -ParameterFilter { $LiteralPath -eq $script:PrefsFile }
+
+        Save-Preferences -Prefs $prefs
+
+        ([System.IO.File]::ReadAllText($script:PrefsFile) | ConvertFrom-Json).SiteDatabasePasswordsProtected.AB1 | Should -BeExactly 'second'
+    }
+}
