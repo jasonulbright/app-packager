@@ -942,8 +942,9 @@ Discovery retrieves distinct software titles and ConfigMgr application names in 
 
 ### Requirements
 
-- The account that runs AppPackager needs `db_datareader` on the site database `CM_<site code>`.
-- Run AppPackager as a domain account on a domain-joined computer. Discovery uses Windows authentication only. It never stores or asks for a SQL password. On a computer that is not in the domain, the query fails with this message: "Windows authentication to SQL Server `<server>` failed. Run the app as a domain account on a domain-joined computer, and check the SQL Server service principal name."
+- The site database account needs `db_datareader` on the site database `CM_<site code>`.
+- **Site database account** in Options, Connections, ConfigMgr selects the signed-in Windows account (default), another Windows account or a SQL Server login. A stored password is encrypted with DPAPI for the current Windows user. See [Site database account](docs/core/discover.md#site-database-account).
+- With the signed-in account, run AppPackager as a domain account on a domain-joined computer. On a computer that is not in the domain, the query fails with this message: "Windows authentication to SQL Server `<server>` failed. Run the app as a domain account on a domain-joined computer, and check the SQL Server service principal name."
 - Windows credentials do not pass through a second remoting hop without Kerberos delegation. Run AppPackager in a session that holds your own logon.
 - Discovery needs the site code, or both the **SQL server** and the **Database name** in Options, Connections, ConfigMgr. Without them the action is not available.
 - The client settings must collect the hardware inventory classes Add/Remove Programs (`SMS_G_System_ADD_REMOVE_PROGRAMS`) and Add/Remove Programs (64) (`SMS_G_System_ADD_REMOVE_PROGRAMS_64`). Without them the result is "no inventory data", not "nothing found".

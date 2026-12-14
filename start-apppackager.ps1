@@ -323,6 +323,10 @@ function Read-Preferences {
         # 0 means the default port of the instance.
         DiscoverySqlPort     = 0
         DiscoverySqlDatabase = ''
+        # The site database account when it is not the signed-in account. No password. An empty Account is not set.
+        SiteDatabaseSignIn   = [pscustomobject]@{ Account = ''; UserName = '' }
+        # The passwords of the site database accounts, DPAPI-protected for the Windows user, by site folder.
+        SiteDatabasePasswordsProtected = [pscustomobject]@{}
         # The site that the single-site files were copied for. Empty until the copy has run.
         SiteDataMigratedFrom = ''
         FirstRunCompleted    = $false
@@ -478,12 +482,28 @@ function Read-Preferences {
     if (-not (Test-Path -LiteralPath $path)) { return $defaults }
     $defaults.FirstRunCompleted = Resolve-FirstRunCompleted -StoredValue $null -PreferencesFileExisted $true
 
+    $parsed = $false
     try {
         $raw = Get-Content -LiteralPath $path -Raw -ErrorAction Stop
-        if ([string]::IsNullOrWhiteSpace($raw)) { return $defaults }
+        # Preferences that cannot be read do not say which account the site database uses: never the signed-in account.
+        if ([string]::IsNullOrWhiteSpace($raw)) { $defaults.SiteDatabaseSignIn.Account = 'Unreadable'; return $defaults }
         $data = $raw | ConvertFrom-Json -ErrorAction Stop
         # A host that loads this function without the packager module (a probe) reads the file as it is.
         if (Get-Command -Name Merge-AppSiteIntoPreferenceData -ErrorAction SilentlyContinue) { $data = Merge-AppSiteIntoPreferenceData -Data $data }
+        $parsed = $true
+
+        # Read first: an invalid value of another setting must not change the account of the site database.
+        $signIn = $data.PSObject.Properties['SiteDatabaseSignIn']
+        if ($signIn -and $null -ne $signIn.Value) {
+            $defaults.SiteDatabaseSignIn.Account = ([string]$signIn.Value.Account).Trim()
+            $defaults.SiteDatabaseSignIn.UserName = ([string]$signIn.Value.UserName).Trim()
+        }
+        $passwords = $data.PSObject.Properties['SiteDatabasePasswordsProtected']
+        if ($passwords -and $null -ne $passwords.Value) {
+            foreach ($entry in $passwords.Value.PSObject.Properties) {
+                if ([string]$entry.Value) { $defaults.SiteDatabasePasswordsProtected | Add-Member -NotePropertyName $entry.Name -NotePropertyValue ([string]$entry.Value) -Force }
+            }
+        }
 
         # Read first and on its own: an invalid value of an unrelated setting below stops the rest of this
         # read and must not turn this setting off. Only a real boolean true turns the check on; the packager
@@ -981,7 +1001,7 @@ function Read-Preferences {
             if ($null -ne $ws.DeclineSuperseded) { try { $defaults.Wsus.DeclineSuperseded = [bool]$ws.DeclineSuperseded } catch { <# Reading a boolean or numeric setting from the preferences file; a bad value keeps the default. #> $null = $_ } }
         }
     }
-    catch { }
+    catch { if (-not $parsed) { $defaults.SiteDatabaseSignIn.Account = 'Unreadable' } }
 
     return $defaults
 }
@@ -1028,12 +1048,155 @@ function Get-PackagerPreferenceMirror {
     }
 }
 
+function Get-AppSiteDatabaseSetting {
+    # The site database account and the protected passwords that the files hold now. Problem says why the account is
+    # not known.
+    $state = [pscustomobject]@{ Account = ''; UserName = ''; Problem = ''; ProtectedValues = $null }
+    $path = Get-PreferencesPath
+    $exists = Test-Path -LiteralPath $path -PathType Leaf
+    $data = $null
+    if ($exists) {
+        for ($try = 0; $try -lt 5 -and $data -isnot [System.Management.Automation.PSCustomObject]; $try++) {
+            try { $data = Get-Content -LiteralPath $path -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop }
+            catch { $data = $null }
+            if ($data -isnot [System.Management.Automation.PSCustomObject]) { Start-Sleep -Milliseconds 100 }
+        }
+        if ($data -isnot [System.Management.Automation.PSCustomObject]) { $state.Problem = 'the preferences file is damaged or locked'; return $state }
+        if ($data.PSObject.Properties['SiteDatabasePasswordsProtected']) { $state.ProtectedValues = $data.SiteDatabasePasswordsProtected }
+    }
+    $setting = $null
+    $site = Get-AppSiteName
+    # In the single-site layout this file names the account, so a copy of a missing one counts.
+    if (-not $exists -and -not $site) {
+        foreach ($file in @(Get-AppSiteDatabaseSideFile -Path $path)) {
+            try { $copy = Get-Content -LiteralPath $file.FullName -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop }
+            catch { continue }
+            if ($copy -and $copy.PSObject.Properties['SiteDatabaseSignIn'] -and (Test-SiteDatabaseCopySetting -Setting $copy.SiteDatabaseSignIn)) {
+                $state.Problem = 'the preferences file is missing, and a copy of it names another site database account'
+                return $state
+            }
+        }
+    }
+    if ($site) {
+        $file = Get-AppSiteDatabaseFileState -SiteName $site -PasswordStored (Test-AppSiteDatabasePasswordStored -Prefs $data -SiteName $site)
+        if ($file.Problem) { $state.Problem = $file.Problem; return $state }
+        $setting = $file.Setting
+    }
+    elseif ($exists) {
+        if ($data.PSObject.Properties['SiteDatabaseSignIn']) { $setting = $data.SiteDatabaseSignIn }
+        $code = ''
+        if ($data.PSObject.Properties['SiteCode']) { $code = ([string]$data.SiteCode).Trim().ToUpperInvariant() }
+        if (-not $code) { $code = 'default' }
+        $state.Problem = Get-SiteDatabaseSettingProblem -Setting $setting -ProtectedValueStored (Test-AppSiteDatabasePasswordStored -Prefs $data -SiteName $code)
+        if ($state.Problem) { return $state }
+    }
+    else {
+        foreach ($known in @(Get-AppSiteList)) {
+            $file = Get-AppSiteDatabaseFileState -SiteName $known.Name
+            $account = ''
+            if ($file.Setting -and $file.Setting.PSObject.Properties['Account']) { $account = [string]$file.Setting.Account }
+            if ($file.Problem -or (Get-SiteDatabaseAccountKind -Value $account) -cne 'SignedInAccount') {
+                $state.Problem = 'the preferences file is missing, and the settings of a site name another site database account'
+                return $state
+            }
+        }
+    }
+    if ($setting) {
+        if ($setting.PSObject.Properties['Account']) { $state.Account = [string]$setting.Account }
+        if ($setting.PSObject.Properties['UserName']) { $state.UserName = [string]$setting.UserName }
+    }
+    return $state
+}
+
+function Sync-AppSiteDatabasePreference {
+    # A second window or the .NET app can save while this one is open. A save takes the site database account, the user
+    # name and the passwords from the files, unless the user changed them in this window. A change of a password changes
+    # the entry of its own site only.
+    param([Parameter(Mandatory)]$Prefs)
+    if (-not $Prefs.PSObject.Properties['SiteDatabaseSignIn'] -or $null -eq $Prefs.SiteDatabaseSignIn) { return }
+    $mine = $Prefs.SiteDatabaseSignIn
+    $changed = [bool]($mine.PSObject.Properties['Changed'] -and $mine.Changed)
+
+    # A save over a file that cannot be read would write the passwords that this window holds over newer ones.
+    $path = Get-PreferencesPath
+    $data = $null
+    if (Test-Path -LiteralPath $path) {
+        $read = $false
+        for ($try = 0; $try -lt 5 -and $null -eq $data; $try++) {
+            if ($try) { Start-Sleep -Milliseconds 100 }
+            try {
+                $text = Get-Content -LiteralPath $path -Raw -ErrorAction Stop
+                $read = $true
+                $data = $text | ConvertFrom-Json -ErrorAction Stop
+            }
+            catch { $data = $null }
+        }
+        if (-not $read) { throw 'The preferences file cannot be read, so the settings were not saved. Try again.' }
+    }
+    if ($null -ne $data) {
+        $map = [pscustomobject]@{}
+        if ($data.PSObject.Properties['SiteDatabasePasswordsProtected'] -and $data.SiteDatabasePasswordsProtected) { $map = $data.SiteDatabasePasswordsProtected }
+        if ($changed -and $mine.PSObject.Properties['PasswordKey']) {
+            $key = [string]$mine.PasswordKey
+            $entry = $null
+            if ($Prefs.PSObject.Properties['SiteDatabasePasswordsProtected'] -and $Prefs.SiteDatabasePasswordsProtected) { $entry = $Prefs.SiteDatabasePasswordsProtected.PSObject.Properties[$key] }
+            if ($entry) { $map | Add-Member -NotePropertyName $key -NotePropertyValue $entry.Value -Force }
+            else { $map.PSObject.Properties.Remove($key) }
+        }
+        $Prefs | Add-Member -NotePropertyName 'SiteDatabasePasswordsProtected' -NotePropertyValue $map -Force
+    }
+
+    if ($changed) { return }
+    $setting = Get-AppSiteDatabaseSetting
+    if ($setting.Problem) { $setting = [pscustomobject]@{ Account = (Get-SiteDatabaseUnreadableKind); UserName = '' } }
+    # Files that name no account leave the value in memory: it can only be stricter than the signed-in account.
+    if ($setting.Account) {
+        $mine | Add-Member -NotePropertyName 'Account' -NotePropertyValue ([string]$setting.Account) -Force
+        $mine | Add-Member -NotePropertyName 'UserName' -NotePropertyValue ([string]$setting.UserName) -Force
+    }
+}
+
 function Write-PreferenceFile {
     param([Parameter(Mandatory)][pscustomobject]$Prefs)
 
     $path = Get-PreferencesPath
-    $json = $Prefs | ConvertTo-Json -Depth 5
-    Set-Content -LiteralPath $path -Value $json -Encoding UTF8
+    # A second window does not save between the read of the passwords and the write.
+    $lock = $null
+    if (Get-Command -Name Enter-SuiteFileLock -ErrorAction SilentlyContinue) {
+        $lock = Enter-SuiteFileLock -Path $path
+        if (-not $lock) { throw 'Another program holds the preferences file, so the settings were not saved. Try again.' }
+    }
+    try {
+        # A host that loads this function without the site database functions (a probe) writes the values as they are.
+        if (Get-Command -Name Sync-AppSiteDatabasePreference -ErrorAction SilentlyContinue) { Sync-AppSiteDatabasePreference -Prefs $Prefs }
+        # The marks of a change in this window stay in memory.
+        $stored = $Prefs.PSObject.Copy()
+        if ($stored.PSObject.Properties['SiteDatabaseSignIn'] -and $stored.SiteDatabaseSignIn) {
+            $stored.SiteDatabaseSignIn = $stored.SiteDatabaseSignIn | Select-Object -Property * -ExcludeProperty Changed, PasswordKey
+        }
+        $json = $stored | ConvertTo-Json -Depth 5
+        $before = $null
+        if (Test-Path -LiteralPath $path) { $before = [System.IO.File]::ReadAllBytes($path) }
+        # A failed write is an error, so that Options does not report the settings as saved.
+        Set-Content -LiteralPath $path -Value $json -Encoding UTF8 -ErrorAction Stop
+        # The site folder is the store of the site-scoped keys. The file above keeps a copy of the active site for
+        # other readers. The account is in one file and its password in the other: both are written, or neither.
+        $written = $false
+        try {
+            [void](Save-AppSiteSettings -Prefs $Prefs)
+            $written = $true
+        }
+        finally {
+            if (-not $written) {
+                try {
+                    if ($null -eq $before) { Remove-Item -LiteralPath $path -Force -ErrorAction Stop }
+                    else { [System.IO.File]::WriteAllBytes($path, $before) }
+                }
+                catch { Write-Warning ('The preferences file could not be put back: {0}' -f $_.Exception.Message) }
+            }
+        }
+    }
+    finally { if ($lock) { Exit-SuiteFileLock -Lock $lock } }
     Set-DeploymentTypeContentEnvironment -Prefs $Prefs
 
     $appRoot = Split-Path -Path $path -Parent
@@ -1054,8 +1217,10 @@ function Write-PreferenceFile {
         Write-Warning ("Failed to save packager preferences ({0}): {1}" -f $pkgPrefsPath, $_.Exception.Message)
     }
 
-    # The site folder is the store of the site-scoped keys. The file above keeps a copy of the active site for other readers.
-    [void](Save-AppSiteSettings -Prefs $Prefs)
+    # The change is on disk: a later save of this window takes the files again.
+    if ($Prefs.PSObject.Properties['SiteDatabaseSignIn'] -and $Prefs.SiteDatabaseSignIn) {
+        foreach ($mark in 'Changed', 'PasswordKey') { $Prefs.SiteDatabaseSignIn.PSObject.Properties.Remove($mark) }
+    }
 }
 
 function Save-Preferences {
@@ -1097,6 +1262,24 @@ function Save-Preferences {
     }
     else { Write-Log ('Site data folder not used: {0}' -f $enabled.Text) -Level WARN }
     Write-PreferenceFile -Prefs $Prefs
+}
+
+function Save-AppPreferenceEdit {
+    # Runs an edit of the preferences and saves it. A save that fails puts the old values back, so that Cancel does
+    # not leave them for a later save.
+    param([Parameter(Mandatory)][pscustomobject]$Prefs, [Parameter(Mandatory)][scriptblock]$Edit)
+    $before = ConvertTo-AppSiteCopy -Value $Prefs
+    $site = Get-AppSiteName
+    $saved = $false
+    try {
+        & $Edit
+        Save-Preferences -Prefs $Prefs
+        $saved = $true
+    }
+    finally {
+        # After a switch to another site the old values belong to the site that was left.
+        if (-not $saved -and (Get-AppSiteName) -ceq $site) { foreach ($property in $before.PSObject.Properties) { $Prefs.($property.Name) = $property.Value } }
+    }
 }
 
 function Get-LegacySiteSource {
@@ -1674,6 +1857,78 @@ function Get-DiscoveryPackagerInput {
     }
 }
 
+function Get-AppSiteDatabaseTarget {
+    # What a stored password of the site database is bound to: the site, and the SQL Server name or else the SMS Provider.
+    param($Prefs, [string]$SqlServer, [string]$SqlInstance, [int]$SqlPort, [string]$Provider)
+    $key = Get-AppSiteName
+    $code = ''
+    if ($key) { $code = (ConvertFrom-SuiteSiteFolderName -Name $key).SiteCode }
+    else {
+        $code = ([string]$Prefs.SiteCode).Trim().ToUpperInvariant()
+        $key = $(if ($code) { $code } else { 'default' })
+    }
+    $parts = Split-CMSqlServerName -Name $SqlServer
+    $instance = ([string]$SqlInstance).Trim()
+    if (-not $instance) { $instance = $parts.Instance }
+    $port = $SqlPort
+    if ($port -le 0) { $port = $parts.Port }
+    $server = Join-CMSqlServerName -Server $parts.Server -Instance $instance -Port $port
+    $providerName = ([string]$Provider).Trim()
+    if (-not $server -and $providerName -and ($instance -or $port -gt 0)) { $providerName = '{0}|{1}|{2}' -f $providerName, $instance, $port }
+    return [pscustomobject]@{ Key = $key; SiteCode = $code; SqlServer = $server; Provider = $providerName }
+}
+
+function Get-AppSiteDatabaseStoredPassword {
+    param($ProtectedValues, [string]$Key)
+    if ($null -eq $ProtectedValues) { return '' }
+    $entry = $ProtectedValues.PSObject.Properties[$Key]
+    if ($entry) { return [string]$entry.Value }
+    return ''
+}
+
+function Get-AppSiteDatabaseSignIn {
+    # The sign-in of the site database, or $null for the signed-in account. Without -Setting the files give the
+    # account; without -SqlServer and -Provider the preferences give the server. The stored password is always the
+    # one in the file, so that a password that another window saved is the one in use.
+    param($Prefs, $Setting, [securestring]$TypedPassword, [string]$SqlServer, [string]$SqlInstance, [int]$SqlPort, [string]$Provider)
+    $saved = Get-AppSiteDatabaseSetting
+    if (-not $Setting) { $Setting = $saved }
+    if (-not $PSBoundParameters.ContainsKey('SqlServer')) {
+        $SqlServer = [string]$Prefs.DiscoverySqlServer
+        $SqlInstance = [string]$Prefs.DiscoverySqlInstance
+        $SqlPort = [int]$Prefs.DiscoverySqlPort
+        $Provider = [string]$Prefs.ProviderMachineName
+    }
+    $target = Get-AppSiteDatabaseTarget -Prefs $Prefs -SqlServer $SqlServer -SqlInstance $SqlInstance -SqlPort $SqlPort -Provider $Provider
+    return Get-SiteDatabaseSignIn -Account $Setting.Account -UserName $Setting.UserName -ProtectedValue (Get-AppSiteDatabaseStoredPassword -ProtectedValues $saved.ProtectedValues -Key $target.Key) `
+        -TypedPassword $TypedPassword -SiteCode $target.SiteCode -SqlServer $target.SqlServer -ProviderMachineName $target.Provider `
+        -SettingsProblem $Setting.Problem -SettingsLocation 'Options, Connections, ConfigMgr'
+}
+
+function Save-AppSiteDatabasePassword {
+    # Puts the password in the preferences for the account and the server that the preferences now hold. The
+    # signed-in account removes the stored password. An empty box keeps it.
+    param([Parameter(Mandatory)]$Prefs, [securestring]$Password)
+    $account = ([string]$Prefs.SiteDatabaseSignIn.Account).Trim()
+    if (-not $account) { return }
+    $kind = Get-SiteDatabaseAccountKind -Value $account
+    if (-not $kind) { return }
+    $target = Get-AppSiteDatabaseTarget -Prefs $Prefs -SqlServer $Prefs.DiscoverySqlServer -SqlInstance $Prefs.DiscoverySqlInstance -SqlPort ([int]$Prefs.DiscoverySqlPort) -Provider $Prefs.ProviderMachineName
+    if (-not $Prefs.PSObject.Properties['SiteDatabasePasswordsProtected'] -or $null -eq $Prefs.SiteDatabasePasswordsProtected) {
+        $Prefs | Add-Member -NotePropertyName 'SiteDatabasePasswordsProtected' -NotePropertyValue ([pscustomobject]@{}) -Force
+    }
+    # PasswordKey names the entry that the next save writes.
+    if ($kind -eq 'SignedInAccount') {
+        $Prefs.SiteDatabasePasswordsProtected.PSObject.Properties.Remove($target.Key)
+        $Prefs.SiteDatabaseSignIn | Add-Member -NotePropertyName 'PasswordKey' -NotePropertyValue $target.Key -Force
+        return
+    }
+    if (-not $Password -or $Password.Length -eq 0 -or (-not $target.SqlServer -and -not $target.Provider)) { return }
+    $binding = Get-SiteDatabasePasswordBinding -SiteCode $target.SiteCode -Account $kind -UserName $Prefs.SiteDatabaseSignIn.UserName -SqlServer $target.SqlServer -ProviderMachineName $target.Provider
+    $Prefs.SiteDatabasePasswordsProtected | Add-Member -NotePropertyName $target.Key -NotePropertyValue (Protect-SiteDatabasePassword -Password $Password -Binding $binding) -Force
+    $Prefs.SiteDatabaseSignIn | Add-Member -NotePropertyName 'PasswordKey' -NotePropertyValue $target.Key -Force
+}
+
 function Invoke-DiscoveryScan {
     # Never throws: a denied login or an unreachable server comes back as
     # Error text so the caller keeps running.
@@ -1689,6 +1944,8 @@ function Invoke-DiscoveryScan {
         [string[]]$HiddenScript = @(),
         [string[]]$DismissedScript = @(),
         [hashtable]$OperationState,
+        # The site database account from Get-SiteDatabaseSignIn; $null is the signed-in account.
+        [object]$SignIn,
         [switch]$All
     )
 
@@ -1723,6 +1980,7 @@ function Invoke-DiscoveryScan {
         }
         else {
 
+        if ($SignIn -and $SignIn.Refusal) { $result.Error = [string]$SignIn.Refusal; return $result }
         $targetArgs = @{}
         if (-not [string]::IsNullOrWhiteSpace($SiteCode)) { $targetArgs.SiteCode = $SiteCode.Trim() }
         if (-not [string]::IsNullOrWhiteSpace($ServerOverride))   { $targetArgs.ServerOverride   = $ServerOverride.Trim() }
@@ -1746,6 +2004,7 @@ function Invoke-DiscoveryScan {
 
         $snapshotArgs = @{ Server = $result.Server; Database = $result.Database }
         if ($OperationState) { $snapshotArgs.OperationState = $OperationState }
+        if ($SignIn) { $snapshotArgs.SignIn = $SignIn }
         $snapshot = Get-CMInventorySnapshot @snapshotArgs
         }
         if ($All) {
@@ -7916,11 +8175,14 @@ function New-OptionsFieldEditor {
             $defaultValue = [string]$Field.Default
             $editor.Element = $cmb
             $editor.Focus = $cmb
-            $editor.Get = { $sel = $cmb.SelectedItem; if ($sel) { [string]$sel.Tag } else { $defaultValue } }.GetNewClosure()
+            $keepUnknown = [bool]$Field.KeepUnknown
+            $editor.Get = { $sel = $cmb.SelectedItem; if ($sel) { [string]$sel.Tag } elseif ($keepUnknown) { '' } else { $defaultValue } }.GetNewClosure()
             $editor.Set = {
                 param($v)
                 $picked = $null
                 foreach ($ci in $cmb.Items) { if ([string]$ci.Tag -ceq [string]$v) { $picked = $ci; break } }
+                # A value that this version does not know is not shown as another value.
+                if (-not $picked -and $keepUnknown -and [string]$v) { $cmb.SelectedItem = $null; return }
                 if (-not $picked) { foreach ($ci in $cmb.Items) { if ([string]$ci.Tag -ceq $defaultValue) { $picked = $ci; break } } }
                 if (-not $picked -and $cmb.Items.Count -gt 0) { $picked = $cmb.Items[0] }
                 $cmb.SelectedItem = $picked
@@ -8205,6 +8467,51 @@ function Connect-OptionsFieldLink {
         }
     }
 
+    # The user name and the password are for another account only.
+    if ($e.Contains('cm.sqlAccount') -and $e.Contains('cm.sqlUser') -and $e.Contains('cm.sqlPassword')) {
+        $accountBox = $e['cm.sqlAccount'].Focus
+        $userBox = $e['cm.sqlUser'].Focus
+        $passwordBox = $e['cm.sqlPassword'].Focus
+        $accountChanged = {
+            $other = [bool]($accountBox.SelectedItem -and [string]$accountBox.SelectedItem.Tag -ne 'SignedInAccount')
+            $userBox.IsEnabled = $other
+            $passwordBox.IsEnabled = $other
+        }.GetNewClosure()
+        $accountBox.Add_SelectionChanged($accountChanged)
+        & $accountChanged
+
+        # The notice of a saved password shows only while the boxes name what that password is bound to.
+        $passwordEditor = $e['cm.sqlPassword']
+        $boundEditors = @(foreach ($id in 'cm.sqlAccount', 'cm.sqlUser', 'cm.siteCode', 'cm.provider', 'cm.sqlServer', 'cm.sqlInstance', 'cm.sqlPort') { if ($e.Contains($id)) { $e[$id] } })
+        $readBound = { (@(foreach ($editor in $boundEditors) { ([string](& $editor.Get)).Trim().ToUpperInvariant() }) -join '|') }.GetNewClosure()
+        $loadedBound = & $readBound
+        $noticeChanged = {
+            if ($passwordEditor.Hint.Tag -ne $true) { return }
+            $passwordEditor.Hint.Visibility = $(if ((& $readBound) -ceq $loadedBound) { [System.Windows.Visibility]::Visible } else { [System.Windows.Visibility]::Collapsed })
+        }.GetNewClosure()
+        foreach ($editor in $boundEditors) {
+            if ($editor.Focus -is [System.Windows.Controls.Primitives.TextBoxBase]) { $editor.Focus.Add_TextChanged($noticeChanged); continue }
+            $editor.Focus.Add_SelectionChanged($noticeChanged)
+            # An editable box changes its text without a change of the selection.
+            $editor.Focus.AddHandler([System.Windows.Controls.Primitives.TextBoxBase]::TextChangedEvent, [System.Windows.Controls.TextChangedEventHandler]$noticeChanged)
+        }
+
+        $Group.ExtraValidate.Add({
+                param($ctx)
+                $account = [string](& $e['cm.sqlAccount'].Get)
+                if ($account -ne 'WindowsAccount' -and $account -ne 'SqlLogin') { return $null }
+                $problem = Get-SiteDatabaseUserNameProblem -Account $account -UserName ([string](& $e['cm.sqlUser'].Get))
+                if ($problem) { return @{ FieldId = 'cm.sqlUser'; Message = $problem } }
+                $typed = & $e['cm.sqlPassword'].Get
+                if ($typed.Length -eq 0) { return $null }
+                if ($account -eq 'SqlLogin' -and $typed.Length -gt 128) { return @{ FieldId = 'cm.sqlPassword'; Message = 'A SQL Server password has at most 128 characters.' } }
+                if (-not (Get-OptionsLiveText -Context $ctx -FieldId 'cm.sqlServer') -and -not (Get-OptionsLiveText -Context $ctx -FieldId 'cm.provider')) {
+                    return @{ FieldId = 'cm.sqlServer'; Message = 'Enter the SQL server or the SMS Provider. The password is stored for that name.' }
+                }
+                return $null
+            }.GetNewClosure()) | Out-Null
+    }
+
     # The target line shows the name that Discover connects to.
     if ($e.Contains('cm.sqlTarget')) {
         $targetText = $e['cm.sqlTarget'].Text
@@ -8377,6 +8684,8 @@ function New-OptionsFieldGroup {
             if ($null -eq $editor.Get) { continue }
             $raw = & $editor.Get
             if ($f.FromText) { $raw = & $f.FromText $raw }
+            # Nothing selected keeps a value that this version does not know, and an unchanged default writes nothing.
+            if ($f.KeepUnknown -and (-not [string]$raw -or ([string]$raw -ceq [string]$f.Default -and -not [string](Get-OptionsPrefValue -Context $Context -Path ([string]$f.Pref))))) { continue }
             Set-OptionsPrefValue -Context $Context -Path ([string]$f.Pref) -Value (ConvertTo-OptionsPrefValue -Field $f -Raw $raw)
         }
         foreach ($extra in $group.ExtraCommit) { & $extra $Context }
@@ -8497,6 +8806,7 @@ function Get-OptionsNonUiPreference {
     # has one entry. The inventory test fails for a key that is in neither this list nor a field.
     return [ordered]@{
         'FirstRunCompleted'         = 'The Setup wizard writes it. The box Do not show this again and Save set it.'
+        'SiteDatabasePasswordsProtected' = 'The Password box of Options, Connections, ConfigMgr writes it. It holds the passwords encrypted for the Windows user.'
         'SiteDataMigratedFrom'      = 'The tool writes the site code for which it copied the single-site files into the site folder.'
         'DiscoveryEnabled'          = 'The Discover unmanaged software window writes it when an application is enabled.'
         'CommandOverrides.Apps'     = 'The command override dialog of the main window edits it for each application.'
@@ -8548,6 +8858,9 @@ function Get-OptionsSectionDefinition {
                 @{ Id = 'cm.sqlInstance'; Title = 'SQL instance'; Kind = 'Text'; Pref = 'DiscoverySqlInstance'; MaxLength = 128; Tip = 'The named instance of the SQL Server; empty uses the default instance.'; Keywords = 'discovery sql discover' }
                 @{ Id = 'cm.sqlPort'; Title = 'SQL port'; Kind = 'Number'; Pref = 'DiscoverySqlPort'; Min = 1; Max = 65535; ZeroIsEmpty = $true; Default = 0; Tip = 'The TCP port of the instance; empty uses port 1433 or SQL Server Browser.'; Keywords = 'discovery sql discover tcp' }
                 @{ Id = 'cm.sqlDatabase'; Title = 'Database name'; Kind = 'Text'; Pref = 'DiscoverySqlDatabase'; MaxLength = 128; Tip = 'The site database name; empty uses CM_ and the site code.'; Keywords = 'discovery sql discover cm_' }
+                @{ Id = 'cm.sqlAccount'; Title = 'Site database account'; Kind = 'Combo'; Pref = 'SiteDatabaseSignIn.Account'; Default = 'SignedInAccount'; KeepUnknown = $true; Items = @(@{ Label = 'Signed-in Windows account'; Value = 'SignedInAccount' }, @{ Label = 'Another Windows account'; Value = 'WindowsAccount' }, @{ Label = 'SQL Server login'; Value = 'SqlLogin' }); Tip = 'The account of the site database connection; it needs db_datareader on the database.'; Keywords = 'discovery sql discover credential user password login' }
+                @{ Id = 'cm.sqlUser'; Title = 'User name'; Kind = 'Text'; Pref = 'SiteDatabaseSignIn.UserName'; MaxLength = 256; Tip = 'DOMAIN\user or user@domain for a Windows account, or the name of the SQL Server login.'; Keywords = 'discovery sql credential account login' }
+                @{ Id = 'cm.sqlPassword'; Title = 'Password'; Kind = 'Secret'; Tip = 'Stored with DPAPI for the current Windows user and one SQL Server; empty keeps the saved password.'; Keywords = 'discovery sql credential account login dpapi' }
                 @{ Id = 'cm.sqlTarget'; Title = 'Discover reads'; Kind = 'Status'; Tip = 'The SQL Server name and database that Discover unmanaged software connects to.'; Keywords = 'discovery sql target' }
                 @{ Id = 'cm.shareGroup'; Kind = 'Group'; Title = 'Content source' }
                 @{ Id = 'cm.fileShare'; Title = 'Content share UNC'; Kind = 'Text'; Pref = 'FileShareRoot'; MaxLength = 200; Tip = 'The UNC path of the share that holds the application content sources.'; Keywords = 'file share root unc' }
@@ -9108,6 +9421,29 @@ function Invoke-OptionsSiteFileImport {
 
 function Initialize-OptionsConfigMgrSection {
     param([Parameter(Mandatory)][hashtable]$Context, [Parameter(Mandatory)][hashtable]$Page)
+    if ($Page.Editors.Contains('cm.sqlPassword')) {
+        $passwordEditor = $Page.Editors['cm.sqlPassword']
+        $accountEditor = $Page.Editors['cm.sqlAccount']
+        # The hint shows only when the stored password fits the account and the server.
+        $stored = Get-AppSiteDatabaseSignIn -Prefs $Context.Prefs -Setting ([pscustomobject]@{ Account = [string]$Context.Prefs.SiteDatabaseSignIn.Account; UserName = [string]$Context.Prefs.SiteDatabaseSignIn.UserName; Problem = '' })
+        $fits = [bool]($stored -and -not $stored.Refusal)
+        & $passwordEditor.Set $(if ($fits) { 'saved' } else { '' })
+        $loadedAccount = [string](& $accountEditor.Get)
+        $loadedUser = ([string](& $Page.Editors['cm.sqlUser'].Get)).Trim()
+        $userEditor = $Page.Editors['cm.sqlUser']
+        # Connect-OptionsFieldLink hides the notice while the boxes name something else.
+        $passwordEditor.Hint.Tag = $fits
+        $Page.Group.ExtraCommit.Add({
+                param($ctx)
+                $account = [string](& $accountEditor.Get)
+                if ($account -and ($account -cne $loadedAccount -or ([string](& $userEditor.Get)).Trim() -cne $loadedUser -or (& $passwordEditor.Get).Length -gt 0)) {
+                    # The field commit writes no default value, and a user name with no account is refused.
+                    $ctx.Prefs.SiteDatabaseSignIn.Account = $account
+                    $ctx.Prefs.SiteDatabaseSignIn | Add-Member -NotePropertyName 'Changed' -NotePropertyValue $true -Force
+                }
+                Save-AppSiteDatabasePassword -Prefs $ctx.Prefs -Password (& $passwordEditor.Get)
+            }.GetNewClosure()) | Out-Null
+    }
     $status = Get-OptionsToolStatusText -Prefs $Context.Prefs -Tool Console
     & $Page.Editors['cm.console'].Set $status.Text
     $Page.Editors['cm.console'].Text.ToolTip = $status.Tip
@@ -9394,10 +9730,11 @@ function Initialize-OptionsWsusSection {
 
 function Test-OptionsConfigMgrConnection {
     # Tests the selected discovery source with the values shown on the page. Never throws.
-    param([string]$SiteCode, [string]$Provider, [string]$SqlServer, [string]$SqlInstance, [int]$SqlPort, [string]$Database, [string]$DiscoverySource = 'SqlDatabase')
+    param([string]$SiteCode, [string]$Provider, [string]$SqlServer, [string]$SqlInstance, [int]$SqlPort, [string]$Database, [string]$DiscoverySource = 'SqlDatabase', $SignIn)
     $check = [string][char]0x2713
     $cross = [string][char]0x2717
     $connection = $null
+    $target = $null
     try {
         if ($SiteCode -notmatch '^[A-Za-z0-9]{3}$') { return ($cross + ' Enter the three-character site code first.') }
         $providerName = Resolve-DiscoveryProviderName -Preference $Provider -SiteCode $SiteCode -RequireSiteDrive:($DiscoverySource -ieq 'AdminService')
@@ -9406,6 +9743,7 @@ function Test-OptionsConfigMgrConnection {
             $null = Get-DiscoveryAdminServiceInventorySnapshot -ProviderMachineName $providerName -SiteCode $SiteCode -TimeoutSeconds 30 -TestOnly
             return ('{0} Site {1}: administration service on {2} answered over HTTPS with the signed-in Windows account.' -f $check, $SiteCode.ToUpperInvariant(), $providerName)
         }
+        if ($SignIn -and $SignIn.Refusal) { return ($cross + ' ' + $SignIn.Refusal) }
         $arguments = @{ SiteCode = $SiteCode; ServerOverride = $SqlServer; DatabaseOverride = $Database; InstanceOverride = $SqlInstance; PortOverride = $SqlPort }
         if ($providerName) { $arguments.ProviderMachineName = $providerName }
         $target = Resolve-CMDatabaseTarget @arguments
@@ -9416,8 +9754,8 @@ function Test-OptionsConfigMgrConnection {
         $builder['ApplicationIntent'] = 'ReadOnly'
         $builder['Application Name'] = 'AppPackager Options'
         $builder['Connect Timeout'] = 10
-        $connection = New-Object System.Data.SqlClient.SqlConnection($builder.ConnectionString)
-        $connection.Open()
+        $connection = New-SiteDatabaseConnection -ConnectionString $builder.ConnectionString -SignIn $SignIn
+        $login = Open-SiteDatabaseConnection -Connection $connection -SignIn $SignIn
         $command = $connection.CreateCommand()
         $command.CommandText = 'SELECT COUNT(*) FROM dbo.v_Site WHERE SiteCode = @code'
         $command.CommandTimeout = 10
@@ -9426,9 +9764,16 @@ function Test-OptionsConfigMgrConnection {
         $found = [int]$command.ExecuteScalar()
         if ($found -lt 1) { return ('{0} The database {1} on {2} opened, and it has no site {3}.' -f $cross, $target.Database, $target.Server, $SiteCode.ToUpperInvariant()) }
         $via = $(if ($providerName) { 'SMS Provider ' + $providerName + ', ' } else { '' })
-        return ('{0} Site {1}: {2}database {3} on {4} opened.' -f $check, $SiteCode.ToUpperInvariant(), $via, $target.Database, $target.Server)
+        $seen = $(if ($login) { ' SQL Server saw the account ' + $login + '.' } else { '' })
+        return ('{0} Site {1}: {2}database {3} on {4} opened.{5}' -f $check, $SiteCode.ToUpperInvariant(), $via, $target.Database, $target.Server, $seen)
     }
-    catch { return ($cross + ' ' + (Get-UserErrorText -ErrorRecord $_ -Fallback 'The connection failed. See the log file.')) }
+    catch {
+        if ($SignIn -and $target) {
+            $message = Get-SiteDatabaseErrorMessage -ErrorRecord $_ -SignIn $SignIn -Server $target.Server -Database $target.Database
+            if ($message) { return ($cross + ' ' + $message) }
+        }
+        return ($cross + ' ' + (Get-UserErrorText -ErrorRecord $_ -Fallback 'The connection failed. See the log file.'))
+    }
     finally { if ($connection) { $connection.Dispose() } }
 }
 
@@ -9445,6 +9790,27 @@ function Test-OptionsIntuneConnection {
         return ($cross + ' The tenant issued no token.')
     }
     catch { return ($cross + ' ' + (Get-UserErrorText -ErrorRecord $_ -Fallback 'The token request failed. See the log file.')) }
+}
+
+function Get-OptionsSiteDatabaseSignIn {
+    # The sign-in of the site database test with the values of the window: the fields when the ConfigMgr page is
+    # built, else the stored account. $null for the signed-in account.
+    param([Parameter(Mandatory)][hashtable]$Context, [AllowEmptyString()][string]$Provider)
+    if ((Get-OptionsLiveText -Context $Context -FieldId 'cm.discoverySource') -eq 'AdminService') { return $null }
+    $typed = $null
+    $accountEditor = Get-OptionsLiveEditor -Context $Context -FieldId 'cm.sqlAccount'
+    if ($accountEditor) {
+        $account = [string](& $accountEditor.Get)
+        if (-not $account) { $account = [string]$Context.Prefs.SiteDatabaseSignIn.Account }
+        $setting = [pscustomobject]@{ Account = $account; UserName = (Get-OptionsLiveText -Context $Context -FieldId 'cm.sqlUser'); Problem = '' }
+        $passwordEditor = Get-OptionsLiveEditor -Context $Context -FieldId 'cm.sqlPassword'
+        if ($passwordEditor) { $typed = & $passwordEditor.Get }
+    }
+    else { $setting = Get-AppSiteDatabaseSetting }
+    $port = 0
+    [void][int]::TryParse((Get-OptionsLiveText -Context $Context -FieldId 'cm.sqlPort'), [ref]$port)
+    return Get-AppSiteDatabaseSignIn -Prefs $Context.Prefs -Setting $setting -TypedPassword $typed -SqlServer (Get-OptionsLiveText -Context $Context -FieldId 'cm.sqlServer') `
+        -SqlInstance (Get-OptionsLiveText -Context $Context -FieldId 'cm.sqlInstance') -SqlPort $port -Provider $Provider
 }
 
 function Initialize-OptionsTestSection {
@@ -9475,7 +9841,8 @@ function Initialize-OptionsTestSection {
                 [void][int]::TryParse((Get-OptionsLiveText -Context $ctx -FieldId 'cm.sqlPort'), [ref]$port)
                 Test-OptionsConfigMgrConnection -SiteCode (Get-OptionsLiveText -Context $ctx -FieldId 'cm.siteCode') -Provider (Get-OptionsLiveText -Context $ctx -FieldId 'cm.provider') `
                     -SqlServer (Get-OptionsLiveText -Context $ctx -FieldId 'cm.sqlServer') -SqlInstance (Get-OptionsLiveText -Context $ctx -FieldId 'cm.sqlInstance') -SqlPort $port `
-                    -Database (Get-OptionsLiveText -Context $ctx -FieldId 'cm.sqlDatabase') -DiscoverySource (Get-OptionsLiveText -Context $ctx -FieldId 'cm.discoverySource')
+                    -Database (Get-OptionsLiveText -Context $ctx -FieldId 'cm.sqlDatabase') -DiscoverySource (Get-OptionsLiveText -Context $ctx -FieldId 'cm.discoverySource') `
+                    -SignIn (Get-OptionsSiteDatabaseSignIn -Context $ctx -Provider (Get-OptionsLiveText -Context $ctx -FieldId 'cm.provider'))
             })
         }.GetNewClosure())
 
@@ -10689,7 +11056,7 @@ function Initialize-OptionsM365Section {
                 $record.FileName = $state.Name
                 $record.SizeBytes = [long]$state.Size
                 $state.HasStored = $true
-                $state.Pending = $null
+                # The pending file stays: after a failed save the next OK records its name and size again.
             }
             elseif ($state.Removed) {
                 if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue }
@@ -10988,8 +11355,9 @@ function New-OptionsDialog {
             $siteBefore = Get-SiteIdentityKey -SiteCode $ctx.Prefs.SiteCode -ProviderMachineName $ctx.Prefs.ProviderMachineName
             $siteNameBefore = Get-AppSiteName
             # The grid of all applications commits last: its One Click keys are changes on top of what the One Click page wrote.
-            foreach ($id in @($ctx.Sections.Keys | Sort-Object { $_ -eq 'allapps' })) { $page = $ctx.Sections[$id]; if ($page -and $page.Commit) { & $page.Commit } }
-            Save-Preferences -Prefs $ctx.Prefs
+            Save-AppPreferenceEdit -Prefs $ctx.Prefs -Edit {
+                foreach ($id in @($ctx.Sections.Keys | Sort-Object { $_ -eq 'allapps' })) { $page = $ctx.Sections[$id]; if ($page -and $page.Commit) { & $page.Commit } }
+            }
             $siteChanged = ((Get-SiteIdentityKey -SiteCode $ctx.Prefs.SiteCode -ProviderMachineName $ctx.Prefs.ProviderMachineName) -cne $siteBefore) -or ((Get-AppSiteName) -cne $siteNameBefore)
             if ($ctx.Touched['cwa']) { Save-CwaSwitches -Switches $ctx.Aux.cwa }
             if ($ctx.Touched['tv']) { Save-TvHostConfig -Config $ctx.Aux.tv }
@@ -14061,6 +14429,10 @@ function Start-DiscoveryScan {
         DismissedScript     = [string[]]@($script:Prefs.DiscoveryDismissed)
     }
     if ($All) { $scanArgs.All = $true }
+    if ([string]$script:Prefs.DiscoverySource -ine 'AdminService') {
+        $signIn = Get-AppSiteDatabaseSignIn -Prefs $script:Prefs
+        if ($signIn) { $scanArgs.SignIn = $signIn }
+    }
 
     Set-ActionButtonsEnabled -Enabled $false
     $busyTitle = $(if ($All) { 'Discovering all supported software' } else { 'Discovering unmanaged software' })

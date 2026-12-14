@@ -161,7 +161,8 @@ Describe 'The old Options window and the new one write the same keys' {
             'AdobeReaderInstallOptions.AcceptEula', 'AdobeReaderInstallOptions.DisableDesktopShortcut', 'AdobeReaderInstallOptions.DisableChromeExtension', 'AdobeReaderInstallOptions.DisableBrowserIntegration', 'AdobeReaderInstallOptions.UpdateMode',
             'BeyondCompareOptions.DisableRemoteProfiles', 'BeyondCompareOptions.DisableSavedPasswords',
             'ScriptSigning.HashAlgorithm', 'Intune.Cloud', 'Intune.MinimumWindowsRelease', 'AppFlow.DefaultCadenceDays', 'CheckForUpdatesAtStartup', 'SkipConfigReview', 'Intune.AcceptedRequirementDrops', 'ContentDistribution.TestCollectionIsUser', 'ContentDistribution.VerifyShareContent', 'AppendArchitectureToTitle',
-            'Supersedence.Mode', 'Supersedence.ConfigMgrVersionRule', 'Supersedence.IntuneVersionRule', 'Supersedence.TitleOverrides', 'Supersedence.InstalledValues', 'Supersedence.AcceptedExactBlocks', 'DistributionOverrides.Apps'
+            'Supersedence.Mode', 'Supersedence.ConfigMgrVersionRule', 'Supersedence.IntuneVersionRule', 'Supersedence.TitleOverrides', 'Supersedence.InstalledValues', 'Supersedence.AcceptedExactBlocks', 'DistributionOverrides.Apps',
+            'SiteDatabaseSignIn.Account', 'SiteDatabaseSignIn.UserName', 'SiteDatabasePasswordsProtected'
         )
         $unexpected = @($new | Where-Object { $expected -notcontains $_ })
         $unexpected | Should -BeNullOrEmpty -Because ('new keys that the test does not list: ' + ($unexpected -join ', '))

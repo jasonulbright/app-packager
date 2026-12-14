@@ -6,6 +6,8 @@
 
 Set-StrictMode -Version 2.0
 
+Import-Module (Join-Path $PSScriptRoot 'SiteDatabaseSignIn.psm1') -DisableNameChecking
+
 $script:DiscoveryInventoryQuery = @'
 SET NOCOUNT ON;
 
@@ -293,16 +295,18 @@ function Invoke-DiscoverySqlQuery {
     <#
     .SYNOPSIS
         Runs one command and returns every result set as a DataSet. This is
-        the only function that opens a SQL connection.
+        the only function of the scan that opens a SQL connection. SignIn is
+        the site database account when it is not the signed-in account.
     #>
     param(
         [Parameter(Mandatory)][string]$ConnectionString,
         [Parameter(Mandatory)][string]$CommandText,
         [System.Collections.IDictionary]$Parameters = @{},
         [int]$TimeoutSeconds = 30,
-        [hashtable]$OperationState
+        [hashtable]$OperationState,
+        $SignIn
     )
-    $connection = New-Object System.Data.SqlClient.SqlConnection $ConnectionString
+    $connection = New-SiteDatabaseConnection -ConnectionString $ConnectionString -SignIn $SignIn
     $command = $null
     $adapter = $null
     try {
@@ -311,10 +315,12 @@ function Invoke-DiscoverySqlQuery {
             $OperationState.Command = $command
             $token = $OperationState.Cancellation.Token
             $token.ThrowIfCancellationRequested()
-            $connection.OpenAsync($token).GetAwaiter().GetResult()
+            # Another account opens on this thread: the impersonation does not follow an asynchronous open.
+            if ($SignIn) { [void](Open-SiteDatabaseConnection -Connection $connection -SignIn $SignIn) }
+            else { $connection.OpenAsync($token).GetAwaiter().GetResult() }
             $token.ThrowIfCancellationRequested()
         }
-        else { $connection.Open() }
+        else { [void](Open-SiteDatabaseConnection -Connection $connection -SignIn $SignIn) }
         $adapter = New-Object System.Data.SqlClient.SqlDataAdapter $command
         $dataSet = New-Object System.Data.DataSet
         [void]$adapter.Fill($dataSet)
@@ -421,17 +427,25 @@ function Get-CMInventorySnapshot {
         [Parameter(Mandatory)][string]$Server,
         [Parameter(Mandatory)][string]$Database,
         [ValidateRange(1, 600)][int]$TimeoutSeconds = 30,
-        [hashtable]$OperationState
+        [hashtable]$OperationState,
+        # The site database account from Get-SiteDatabaseSignIn; $null is the signed-in account.
+        $SignIn
     )
 
+    if ($SignIn -and $SignIn.Refusal) {
+        $refused = New-Object System.InvalidOperationException -ArgumentList ([string]$SignIn.Refusal)
+        $refused.Data['UserMessage'] = '1'
+        throw $refused
+    }
     $connectionString = New-DiscoveryConnectionString -Server $Server -Database $Database -TimeoutSeconds $TimeoutSeconds
     $parameters = [ordered]@{ Arch32 = 'x86'; Arch64 = 'x64'; AppObjectType = 31 }
 
     try {
-        $dataSet = Invoke-DiscoverySqlQuery -ConnectionString $connectionString -CommandText $script:DiscoveryInventoryQuery -Parameters $parameters -TimeoutSeconds $TimeoutSeconds -OperationState $OperationState
+        $dataSet = Invoke-DiscoverySqlQuery -ConnectionString $connectionString -CommandText $script:DiscoveryInventoryQuery -Parameters $parameters -TimeoutSeconds $TimeoutSeconds -OperationState $OperationState -SignIn $SignIn
     }
     catch {
-        $message = ConvertTo-DiscoverySqlMessage -Exception $_.Exception -Server $Server -Database $Database -TimeoutSeconds $TimeoutSeconds
+        $message = Get-SiteDatabaseErrorMessage -Exception $_.Exception -SignIn $SignIn -Server $Server -Database $Database
+        if (-not $message) { $message = ConvertTo-DiscoverySqlMessage -Exception $_.Exception -Server $Server -Database $Database -TimeoutSeconds $TimeoutSeconds }
         # UserMessage marks the text as written for the user. The window shows it, and shows a fixed sentence for any other error.
         $failure = New-Object System.InvalidOperationException -ArgumentList $message, $_.Exception
         $failure.Data['UserMessage'] = '1'

@@ -208,6 +208,8 @@
         'Resolve-AppStartupSite'
         'Initialize-AppSiteData'
         'Merge-AppSiteIntoPreferenceData'
+        'Get-AppSiteDatabaseFileState'
+        'Test-AppSiteDatabasePasswordStored', 'Get-AppSiteDatabaseSideFile', 'ConvertTo-AppSiteCopy'
         'ConvertTo-CheckConfigMgrResultRow'
         'Export-CheckConfigMgrResult'
         'Write-CheckConfigMgrResultDefault'

@@ -28,6 +28,10 @@
 # Shared core
 # ---------------------------------------------------------------------------
 
+# The site database account of the app. A copy of this module alone, for a packager run, has no use for it.
+$signInModule = Join-Path $PSScriptRoot 'SiteDatabaseSignIn.psm1'
+if (Test-Path -LiteralPath $signInModule) { Import-Module -Name $signInModule -Global -DisableNameChecking }
+
 # SuiteCommon (vendored at ..\Lib\SuiteCommon) supplies logging, settings,
 # and the CM connection core. Guarded, not -Force: a -Force reimport of
 # this module (background runspace init) must not reset SuiteCommon's
@@ -8265,7 +8269,7 @@ function Get-LatestCorrettoRelease {
 
 $script:AppSiteScopedKeys = @(
     'SiteCode', 'ProviderMachineName', 'DiscoverySource', 'FileShareRoot', 'ContentDistribution', 'Wsus', 'DistributionOverrides',
-    'DiscoverySqlServer', 'DiscoverySqlInstance', 'DiscoverySqlPort', 'DiscoverySqlDatabase'
+    'DiscoverySqlServer', 'DiscoverySqlInstance', 'DiscoverySqlPort', 'DiscoverySqlDatabase', 'SiteDatabaseSignIn'
 )
 $script:AppSiteStateKeys = @('LastCmVersion', 'LastCmChecked', 'LastCmSite')
 # A name that holds one of these words is a secret, in any case. The shared library (SuiteCommon) and App Packager Desktop carry
@@ -8446,7 +8450,9 @@ function Write-AppSiteJson {
     $text = (ConvertTo-Json -InputObject $Object -Depth 12).Replace("`r`n", "`n") + "`n"
     $tmp = '{0}.{1}.tmp' -f $Path, [guid]::NewGuid().ToString('N')
     [IO.File]::WriteAllBytes($tmp, (New-Object System.Text.UTF8Encoding($false)).GetBytes($text))
-    Move-Item -LiteralPath $tmp -Destination $Path -Force
+    # A replacement that fails is an error: the caller must not report the file as written.
+    try { Move-Item -LiteralPath $tmp -Destination $Path -Force -ErrorAction Stop }
+    finally { if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue } }
 }
 
 function ConvertTo-AppSiteOrdered {
@@ -8531,6 +8537,96 @@ function ConvertTo-AppSiteDistributionOverride {
     return $merged
 }
 
+function Get-AppSiteDatabaseSideFile {
+    # The files that a replace, an import or a repair of a settings file leaves beside it.
+    param([Parameter(Mandatory)][string]$Path)
+    $folder = Split-Path -Path $Path -Parent
+    if (-not (Test-Path -LiteralPath $folder -PathType Container)) { return @() }
+    $name = Split-Path -Path $Path -Leaf
+    return @(Get-ChildItem -LiteralPath $folder -File -ErrorAction SilentlyContinue | Where-Object {
+            $_.Name.StartsWith($name + '.', [StringComparison]::OrdinalIgnoreCase) -and $_.Name -match '\.(tmp|bak)$|\.unreadable-|\.before-import-'
+        })
+}
+
+function Get-AppSiteDatabaseFileState {
+    <#
+    .SYNOPSIS
+        The site database account that the settings.json of a site holds now.
+    .DESCRIPTION
+        Problem says why the account is not known: the file cannot be read, its account value has a wrong form, it is
+        missing while a copy of it names another account, or no account is named while a password is stored for the
+        site. A caller then never uses the signed-in account. Setting is the stored SiteDatabaseSignIn object, or
+        $null. Document is the file as this one read saw it. Locked says that the file could not be opened. KeepValue
+        says that a save leaves the account of the file as it is.
+    #>
+    param([Parameter(Mandatory)][string]$SiteName, [bool]$PasswordStored)
+    $folder = Get-SuiteSiteFolder -SiteCode $SiteName
+    $path = Join-Path $folder 'settings.json'
+    $state = [pscustomobject]@{ Problem = ''; Setting = $null; Document = $null; Locked = $false; KeepValue = $false }
+    $exists = $false
+    for ($try = 0; $try -lt 5; $try++) {
+        $exists = Test-Path -LiteralPath $path -PathType Leaf
+        if ($exists) {
+            $text = $null
+            try { $text = [IO.File]::ReadAllText($path); $state.Locked = $false }
+            catch { $state.Locked = $true }
+            if (-not [string]::IsNullOrWhiteSpace($text)) {
+                try { $state.Document = ConvertFrom-AppSiteJsonText -Text (Resolve-AppSiteSpelling -Text $text) }
+                catch { $state.Document = $null }
+            }
+            if ($state.Document -is [System.Management.Automation.PSCustomObject]) { break }
+        }
+        elseif (@(Get-AppSiteDatabaseSideFile -Path $path).Count -eq 0) { break }
+        # A writer that replaces the file holds it for a moment.
+        Start-Sleep -Milliseconds 100
+    }
+    if ($exists) {
+        if ($state.Document -isnot [System.Management.Automation.PSCustomObject]) {
+            $state.Document = $null
+            $state.Problem = 'the settings file of the site is damaged or locked'
+            return $state
+        }
+        if ($state.Document.PSObject.Properties['SiteDatabaseSignIn']) { $state.Setting = $state.Document.SiteDatabaseSignIn }
+    }
+    else {
+        foreach ($file in @(Get-AppSiteDatabaseSideFile -Path $path)) {
+            $copy = Read-AppSiteJson -Path $file.FullName
+            if ($null -eq $copy -or -not $copy.PSObject.Properties['SiteDatabaseSignIn']) { continue }
+            if (Test-SiteDatabaseCopySetting -Setting $copy.SiteDatabaseSignIn) {
+                $state.Problem = 'the settings file of the site is missing, and a copy of it names another site database account'
+                return $state
+            }
+        }
+    }
+    $state.Problem = Get-SiteDatabaseSettingProblem -Setting $state.Setting -ProtectedValueStored $PasswordStored
+    if ($state.Problem) { $state.Setting = $null; $state.KeepValue = $true }
+    return $state
+}
+
+function Test-AppSiteDatabaseAccountLost {
+    # True when settings.json of a site is missing and a copy of it names another site database account. A writer
+    # that then makes the file must not let it read as the signed-in account.
+    param([Parameter(Mandatory)][string]$SiteName)
+    $path = Join-Path (Get-SuiteSiteFolder -SiteCode $SiteName) 'settings.json'
+    if (Test-Path -LiteralPath $path -PathType Leaf) { return $false }
+    return [bool](Get-AppSiteDatabaseFileState -SiteName $SiteName).Problem
+}
+
+function Add-AppSiteUnreadableAccount {
+    # Names the account of a new settings object as not known, unless the object names one.
+    param([Parameter(Mandatory)]$Settings)
+    if ($Settings.PSObject.Properties['SiteDatabaseSignIn']) { return }
+    $Settings | Add-Member -NotePropertyName 'SiteDatabaseSignIn' -NotePropertyValue ([pscustomobject]@{ Account = (Get-SiteDatabaseUnreadableKind); UserName = '' })
+}
+
+function Test-AppSiteDatabasePasswordStored {
+    # True when the preferences hold a protected site database password for the site.
+    param($Prefs, [string]$SiteName)
+    if ($null -eq $Prefs -or -not $Prefs.PSObject.Properties['SiteDatabasePasswordsProtected'] -or $null -eq $Prefs.SiteDatabasePasswordsProtected) { return $false }
+    $entry = $Prefs.SiteDatabasePasswordsProtected.PSObject.Properties[$SiteName]
+    return [bool]($entry -and [string]$entry.Value)
+}
+
 function Get-AppSiteSettings {
     <#
     .SYNOPSIS
@@ -8552,20 +8648,53 @@ function Save-AppSiteSettings {
     $site = Get-AppSiteName
     if (-not $site) { return $false }
     $path = Join-Path (Get-SuiteSiteFolder -SiteCode $site) 'settings.json'
-    $settings = ConvertTo-AppSiteOrdered -Object (Read-AppSiteJson -Path $path)
-    foreach ($key in $script:AppSiteScopedKeys) {
-        if (-not $Prefs.PSObject.Properties[$key]) { continue }
-        $value = ConvertTo-AppSiteCopy -Value $Prefs.$key
-        if ($key -ne 'DistributionOverrides') { Remove-AppSiteFileSecret -Node $value }
-        if ($key -eq 'DistributionOverrides') {
-            $value = ConvertTo-AppSiteDistributionOverride -Value $value -Stored $settings[$key]
-            if ($null -eq $value) { $settings.Remove($key); continue }
+    $lock = Enter-SuiteFileLock -Path $path
+    if (-not $lock) { throw "Another program holds settings.json of site $site, so the settings of the site were not saved. Try again." }
+    try {
+        $database = Get-AppSiteDatabaseFileState -SiteName $site -PasswordStored (Test-AppSiteDatabasePasswordStored -Prefs $Prefs -SiteName $site)
+        # A write over a file that another program holds would lose what it holds.
+        if ($database.Locked) { throw "Another program holds settings.json of site $site, so the settings of the site were not saved. Try again." }
+        # The account is decided from the same read that the merge uses.
+        $settings = ConvertTo-AppSiteOrdered -Object $database.Document
+        foreach ($key in $script:AppSiteScopedKeys) {
+            if ($key -eq 'SiteDatabaseSignIn') {
+                # The App Packager .NET app writes the same file. Only a change that the user made here replaces what
+                # the file holds, so that an old value in memory cannot put the signed-in account back.
+                $mine = $null
+                if ($Prefs.PSObject.Properties[$key]) { $mine = $Prefs.$key }
+                $account = ''
+                $changed = $false
+                if ($mine -and $mine.PSObject.Properties['Account']) { $account = [string]$mine.Account }
+                if ($mine -and $mine.PSObject.Properties['Changed']) { $changed = [bool]$mine.Changed }
+                if (-not $changed) {
+                    # A file that cannot say which account the site had never becomes the signed-in account.
+                    if ($database.Problem) {
+                        # A file that names no account stays as it is: it is refused on the next read, and the .NET app keeps its own meaning.
+                        if (-not $database.KeepValue) { $settings[$key] = [pscustomobject]@{ Account = (Get-SiteDatabaseUnreadableKind); UserName = '' } }
+                        continue
+                    }
+                    if ($settings.Contains($key) -or -not $account -or -not (Get-SiteDatabaseAccountKind -Value $account)) { continue }
+                }
+                elseif (-not $account) { continue }
+                $settings[$key] = [pscustomobject]@{ Account = $account; UserName = $(if ($mine.PSObject.Properties['UserName']) { [string]$mine.UserName } else { '' }) }
+                continue
+            }
+            if (-not $Prefs.PSObject.Properties[$key]) { continue }
+            $value = ConvertTo-AppSiteCopy -Value $Prefs.$key
+            if ($key -ne 'DistributionOverrides') { Remove-AppSiteFileSecret -Node $value }
+            if ($key -eq 'DistributionOverrides') {
+                $value = ConvertTo-AppSiteDistributionOverride -Value $value -Stored $settings[$key]
+                if ($null -eq $value) { $settings.Remove($key); continue }
+            }
+            $settings[$key] = $value
         }
-        $settings[$key] = $value
+        $parsed = ConvertFrom-SuiteSiteFolderName -Name $site
+        $settings['SiteCode'] = $parsed.SiteCode
+        Write-AppSiteJson -Path $path -Object ([pscustomobject]$settings)
     }
-    $parsed = ConvertFrom-SuiteSiteFolderName -Name $site
-    $settings['SiteCode'] = $parsed.SiteCode
-    Write-AppSiteJson -Path $path -Object ([pscustomobject]$settings)
+    finally { Exit-SuiteFileLock -Lock $lock }
+    # The change is on disk. A write that failed keeps the mark for the next save.
+    if ($Prefs.PSObject.Properties['SiteDatabaseSignIn'] -and $Prefs.SiteDatabaseSignIn) { $Prefs.SiteDatabaseSignIn.PSObject.Properties.Remove('Changed') }
     return $true
 }
 
@@ -8686,11 +8815,26 @@ function Initialize-AppSiteData {
             if (-not $SuiteRoot) { $SuiteRoot = Split-Path -Path $AppRoot -Parent }
             $splat = @{ SuiteRoot = $SuiteRoot; AppPackagerRoot = $AppRoot; SiteCode = $LegacySiteCode }
             if ($LocalRoot) { $splat.LocalRoot = $LocalRoot }
+            $legacySite = $LegacySiteCode.ToUpperInvariant()
+            $accountLost = Test-AppSiteDatabaseAccountLost -SiteName $legacySite
             $report = Invoke-SuiteSiteMigration @splat
             $result.Report = $report
             $result.Text = Format-SuiteSiteMigrationReport -Report $report
             if ($report.Outcome -eq 'Failed') { $result.Ok = $false; return $result }
-            if ($LegacyPrefs) { Add-AppSiteMissingSettings -SiteName $LegacySiteCode.ToUpperInvariant() -Source $LegacyPrefs }
+            if ($LegacyPrefs) { Add-AppSiteMissingSettings -SiteName $legacySite -Source $LegacyPrefs -AccountLost:$accountLost }
+            $legacyFile = Join-Path (Get-SuiteSiteFolder -SiteCode $legacySite) 'settings.json'
+            if ($accountLost -and (Test-Path -LiteralPath $legacyFile -PathType Leaf)) {
+                $lock = Enter-SuiteFileLock -Path $legacyFile
+                if (-not $lock) { throw "Another program holds settings.json of site $legacySite. Try again." }
+                try {
+                    $written = Read-AppSiteJson -Path $legacyFile
+                    if ($written -and -not $written.PSObject.Properties['SiteDatabaseSignIn']) {
+                        Add-AppSiteUnreadableAccount -Settings $written
+                        Write-AppSiteJson -Path $legacyFile -Object $written
+                    }
+                }
+                finally { Exit-SuiteFileLock -Lock $lock }
+            }
         }
         $provider = ''
         $settings = Get-AppSiteSettings -SiteName $SiteName
@@ -8708,27 +8852,35 @@ function Add-AppSiteMissingSettings {
     <#
     .SYNOPSIS
         Adds the site keys that the migration left out of settings.json, from the single-site preferences. Never replaces a key.
+        With -AccountLost the preferences do not supply the site database account.
     #>
-    param([Parameter(Mandatory)][string]$SiteName, [Parameter(Mandatory)]$Source)
+    param([Parameter(Mandatory)][string]$SiteName, [Parameter(Mandatory)]$Source, [switch]$AccountLost)
     $path = Join-Path (Get-SuiteSiteFolder -SiteCode $SiteName) 'settings.json'
-    $settings = ConvertTo-AppSiteOrdered -Object (Read-AppSiteJson -Path $path)
-    $added = 0
-    foreach ($key in $script:AppSiteScopedKeys) {
-        if ($settings.Contains($key) -or -not $Source.PSObject.Properties[$key]) { continue }
-        $value = ConvertTo-AppSiteCopy -Value $Source.$key
-        if ($key -ne 'DistributionOverrides') { Remove-AppSiteFileSecret -Node $value }
-        if ($key -eq 'DistributionOverrides') {
-            $value = ConvertTo-AppSiteDistributionOverride -Value $value -Stored $value
-            if ($null -eq $value) { continue }
+    $lock = Enter-SuiteFileLock -Path $path
+    if (-not $lock) { throw "Another program holds settings.json of site $SiteName. Try again." }
+    try {
+        $settings = ConvertTo-AppSiteOrdered -Object (Read-AppSiteJson -Path $path)
+        $added = 0
+        foreach ($key in $script:AppSiteScopedKeys) {
+            if ($settings.Contains($key) -or -not $Source.PSObject.Properties[$key]) { continue }
+            if ($key -eq 'SiteDatabaseSignIn' -and (-not $Source.$key -or -not $Source.$key.PSObject.Properties['Account'] -or -not [string]$Source.$key.Account)) { continue }
+            if ($key -eq 'SiteDatabaseSignIn' -and $AccountLost) { continue }
+            $value = ConvertTo-AppSiteCopy -Value $Source.$key
+            if ($key -ne 'DistributionOverrides') { Remove-AppSiteFileSecret -Node $value }
+            if ($key -eq 'DistributionOverrides') {
+                $value = ConvertTo-AppSiteDistributionOverride -Value $value -Stored $value
+                if ($null -eq $value) { continue }
+            }
+            $settings[$key] = $value
+            $added++
         }
-        $settings[$key] = $value
-        $added++
+        if (-not $settings.Contains('ProviderMachineName') -and $Source.PSObject.Properties['MECM'] -and $Source.MECM -and $Source.MECM.ServerFQDN) {
+            $settings['ProviderMachineName'] = [string]$Source.MECM.ServerFQDN
+            $added++
+        }
+        if ($added -gt 0) { Write-AppSiteJson -Path $path -Object ([pscustomobject]$settings) }
     }
-    if (-not $settings.Contains('ProviderMachineName') -and $Source.PSObject.Properties['MECM'] -and $Source.MECM -and $Source.MECM.ServerFQDN) {
-        $settings['ProviderMachineName'] = [string]$Source.MECM.ServerFQDN
-        $added++
-    }
-    if ($added -gt 0) { Write-AppSiteJson -Path $path -Object ([pscustomobject]$settings) }
+    finally { Exit-SuiteFileLock -Lock $lock }
 }
 
 function Merge-AppSiteIntoPreferenceData {
@@ -8747,6 +8899,9 @@ function Merge-AppSiteIntoPreferenceData {
     foreach ($key in $script:AppSiteScopedKeys) {
         if ($Data.PSObject.Properties[$key]) { $Data.PSObject.Properties.Remove($key) }
         if ($settings -and $settings.PSObject.Properties[$key]) { $Data | Add-Member -NotePropertyName $key -NotePropertyValue $settings.$key }
+    }
+    if ((Get-AppSiteDatabaseFileState -SiteName $site -PasswordStored (Test-AppSiteDatabasePasswordStored -Prefs $Data -SiteName $site)).Problem) {
+        $Data | Add-Member -NotePropertyName 'SiteDatabaseSignIn' -NotePropertyValue ([pscustomobject]@{ Account = (Get-SiteDatabaseUnreadableKind); UserName = '' }) -Force
     }
     if ($Data.PSObject.Properties['MECM']) { $Data.PSObject.Properties.Remove('MECM') }
     if (-not $Data.PSObject.Properties['ProviderMachineName']) {
@@ -8999,7 +9154,7 @@ function Export-AppSiteFile {
         if ($item.Id -ceq 'apd.discovery-source' -and -not ($ids -contains $item.Id)) { continue }
         [ordered]@{ id = $item.Id; keys = @($item.Keys); environmentValue = [bool]$item.Environment; present = [bool]($ids -contains $item.Id) }
     }
-    $scope = [ordered]@{ items = @($scopeItems); neverExported = @('apd.site-code', 'apd.github-token', 'apd.intune-secret', 'apd.feed-credentials', 'apd.nvd-key', 'apd.check-cm-result', 'apd.inventory', 'apd.site-operations', 'apd.deployments') }
+    $scope = [ordered]@{ items = @($scopeItems); neverExported = @('apd.site-code', 'apd.sql-sign-in', 'apd.sql-password', 'apd.github-token', 'apd.intune-secret', 'apd.feed-credentials', 'apd.nvd-key', 'apd.check-cm-result', 'apd.inventory', 'apd.site-operations', 'apd.deployments') }
     $settingsBytes = Get-AppSiteFileJsonBytes -Object $settings
     $scopeBytes = Get-AppSiteFileJsonBytes -Object $scope
     $manifest = [ordered]@{
@@ -9284,6 +9439,7 @@ function Invoke-AppSiteFileImport {
         }
         $updated = ConvertTo-AppSiteCopy -Value $target
         if ($null -eq $updated) { $updated = New-Object psobject }
+        if (Test-AppSiteDatabaseAccountLost -SiteName $parsed.FolderName) { Add-AppSiteUnreadableAccount -Settings $updated }
         foreach ($w in $writes) { Set-AppSiteFileValue -Object $updated -Path $w.Key -Value (ConvertTo-AppSiteCopy -Value $w.Value) }
         if (@($writes | Where-Object { $_.Replace }).Count -gt 0 -and (Test-Path -LiteralPath $targetPath -PathType Leaf)) {
             $stamp = $UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'", [Globalization.CultureInfo]::InvariantCulture)
@@ -9297,11 +9453,16 @@ function Invoke-AppSiteFileImport {
             $old = @(Get-ChildItem -LiteralPath $folder -Filter ('settings.json' + $script:AppSiteFileBackupInfix + '*') | Sort-Object Name -Descending | Select-Object -Skip $script:AppSiteFileMaxBackups)
             foreach ($f in $old) { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue }
         }
-        # The replace goes ahead only while the target file is still the file that was read: another save in between is not overwritten.
-        $current = ''
-        if (Test-Path -LiteralPath $targetPath -PathType Leaf) { $current = (Get-FileHash -LiteralPath $targetPath -Algorithm SHA256).Hash.ToLowerInvariant() }
-        if ($current -ne $targetHash) { throw 'The target settings changed while the import ran.' }
-        Write-AppSiteJson -Path $targetPath -Object $updated
+        $lock = Enter-SuiteFileLock -Path $targetPath
+        if (-not $lock) { throw 'Another program holds the target settings. Try again.' }
+        try {
+            # The replace goes ahead only while the target file is still the file that was read: another save in between is not overwritten.
+            $current = ''
+            if (Test-Path -LiteralPath $targetPath -PathType Leaf) { $current = (Get-FileHash -LiteralPath $targetPath -Algorithm SHA256).Hash.ToLowerInvariant() }
+            if ($current -ne $targetHash) { throw 'The target settings changed while the import ran.' }
+            Write-AppSiteJson -Path $targetPath -Object $updated
+        }
+        finally { Exit-SuiteFileLock -Lock $lock }
         $check = Read-AppSiteJson -Path $targetPath
         foreach ($w in $writes) {
             if ((ConvertTo-AppSiteFileCanonical -Value (Get-AppSiteFileValue -Object $check -Path $w.Key)) -cne (ConvertTo-AppSiteFileCanonical -Value $w.Value)) {
@@ -9384,7 +9545,7 @@ function Save-AppSiteState {
 #   ...
 # }
 
-Export-ModuleMember -Function Get-AppSiteScopedKey, Get-AppSiteName, Get-AppSiteFolder, Get-AppSiteSettings, Save-AppSiteSettings, Update-AppSiteIdentity, Set-AppActiveSite, Get-AppSiteList, Resolve-AppStartupSite, Initialize-AppSiteData, Merge-AppSiteIntoPreferenceData
+Export-ModuleMember -Function Get-AppSiteScopedKey, Get-AppSiteName, Get-AppSiteFolder, Get-AppSiteSettings, Save-AppSiteSettings, Update-AppSiteIdentity, Set-AppActiveSite, Get-AppSiteList, Resolve-AppStartupSite, Initialize-AppSiteData, Merge-AppSiteIntoPreferenceData, Get-AppSiteDatabaseFileState, Test-AppSiteDatabasePasswordStored, Get-AppSiteDatabaseSideFile, ConvertTo-AppSiteCopy
 
 function Merge-AppSiteStateIntoHistory {
     # In a site, the ConfigMgr state of a packager comes from the site state file only. A value that the
