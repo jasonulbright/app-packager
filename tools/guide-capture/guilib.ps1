@@ -126,9 +126,18 @@ function Register-RunProcess($Process, [string]$Key) {
     $script:AppProcs[$Key] = $Process
     ('{0}|{1}' -f $Process.Id, $Process.StartTime.Ticks) | Add-Content -LiteralPath $script:RunLedger
 }
+# The captured app does not show two kinds of tooltip: the tooltip of the log box, and the tooltips of the buttons in a dialog, which the
+# edge of the dialog image cuts off. All other tooltips show. The app is dot-sourced, so that its functions and variables are in the same
+# scope as when it is started by itself.
+$script:NoTips = Join-Path $PSScriptRoot 'notips.ps1'
+@(
+    'Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase'
+    '[System.Windows.EventManager]::RegisterClassHandler([System.Windows.FrameworkElement], [System.Windows.FrameworkElement]::ToolTipOpeningEvent, [System.Windows.Controls.ToolTipEventHandler] { if ([string]$args[0].ToolTip -eq ''The messages that the app writes while it works.'' -or ($args[0] -is [System.Windows.Controls.Button] -and [System.Windows.Window]::GetWindow($args[0]).Owner)) { $args[1].Handled = $true } })'
+    '. $args[0]'
+) | Set-Content -LiteralPath $script:NoTips -Encoding ASCII
 function Start-App([string]$Script, [string]$Title) {
     [void][NativeUi]::SetCursorPos(1900, 1060)
-    $script:proc = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', ('"' + (Join-Path $appDir $Script) + '"')) -PassThru
+    $script:proc = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', ('"' + $script:NoTips + '"'), ('"' + (Join-Path $appDir $Script) + '"')) -PassThru
     Register-RunProcess $script:proc $Script
     $first = Find-Top $Title 90; Start-Sleep -Seconds 3
     # A modal first-run window can hide the main window from UI Automation for a moment. Look again; keep the first hit when it stays hidden.

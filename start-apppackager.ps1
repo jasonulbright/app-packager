@@ -36,7 +36,7 @@
     ScriptName : start-apppackager.ps1
     Purpose    : Main window of AppPackager
     Owner      : CM Engineering
-    Version    : 2026.12.12.0185
+    Version    : 2026.12.14.0186
     Updated    : 2026-09-09
 #>
 
