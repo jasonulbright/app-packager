@@ -1181,15 +1181,19 @@ function Write-PreferenceFile {
         Set-Content -LiteralPath $path -Value $json -Encoding UTF8 -ErrorAction Stop
         # The site folder is the store of the site-scoped keys. The file above keeps a copy of the active site for
         # other readers. The account is in one file and its password in the other: both are written, or neither.
-        try { [void](Save-AppSiteSettings -Prefs $Prefs) }
-        catch {
-            $failure = $_
-            try {
-                if ($null -eq $before) { Remove-Item -LiteralPath $path -Force -ErrorAction Stop }
-                else { [System.IO.File]::WriteAllBytes($path, $before) }
+        $written = $false
+        try {
+            [void](Save-AppSiteSettings -Prefs $Prefs)
+            $written = $true
+        }
+        finally {
+            if (-not $written) {
+                try {
+                    if ($null -eq $before) { Remove-Item -LiteralPath $path -Force -ErrorAction Stop }
+                    else { [System.IO.File]::WriteAllBytes($path, $before) }
+                }
+                catch { Write-Warning ('The preferences file could not be put back: {0}' -f $_.Exception.Message) }
             }
-            catch { Write-Warning ('The preferences file could not be put back: {0}' -f $_.Exception.Message) }
-            throw $failure
         }
     }
     finally { if ($lock) { Exit-SuiteFileLock -Lock $lock } }
@@ -1266,15 +1270,15 @@ function Save-AppPreferenceEdit {
     param([Parameter(Mandatory)][pscustomobject]$Prefs, [Parameter(Mandatory)][scriptblock]$Edit)
     $before = ConvertTo-AppSiteCopy -Value $Prefs
     $site = Get-AppSiteName
+    $saved = $false
     try {
         & $Edit
         Save-Preferences -Prefs $Prefs
+        $saved = $true
     }
-    catch {
-        $failure = $_
+    finally {
         # After a switch to another site the old values belong to the site that was left.
-        if ((Get-AppSiteName) -ceq $site) { foreach ($property in $before.PSObject.Properties) { $Prefs.($property.Name) = $property.Value } }
-        throw $failure
+        if (-not $saved -and (Get-AppSiteName) -ceq $site) { foreach ($property in $before.PSObject.Properties) { $Prefs.($property.Name) = $property.Value } }
     }
 }
 
