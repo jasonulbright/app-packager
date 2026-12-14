@@ -8821,7 +8821,7 @@ function Initialize-AppSiteData {
             $result.Report = $report
             $result.Text = Format-SuiteSiteMigrationReport -Report $report
             if ($report.Outcome -eq 'Failed') { $result.Ok = $false; return $result }
-            if ($LegacyPrefs) { Add-AppSiteMissingSettings -SiteName $legacySite -Source $LegacyPrefs }
+            if ($LegacyPrefs) { Add-AppSiteMissingSettings -SiteName $legacySite -Source $LegacyPrefs -AccountLost:$accountLost }
             $legacyFile = Join-Path (Get-SuiteSiteFolder -SiteCode $legacySite) 'settings.json'
             if ($accountLost -and (Test-Path -LiteralPath $legacyFile -PathType Leaf)) {
                 $lock = Enter-SuiteFileLock -Path $legacyFile
@@ -8852,8 +8852,9 @@ function Add-AppSiteMissingSettings {
     <#
     .SYNOPSIS
         Adds the site keys that the migration left out of settings.json, from the single-site preferences. Never replaces a key.
+        With -AccountLost the preferences do not supply the site database account.
     #>
-    param([Parameter(Mandatory)][string]$SiteName, [Parameter(Mandatory)]$Source)
+    param([Parameter(Mandatory)][string]$SiteName, [Parameter(Mandatory)]$Source, [switch]$AccountLost)
     $path = Join-Path (Get-SuiteSiteFolder -SiteCode $SiteName) 'settings.json'
     $lock = Enter-SuiteFileLock -Path $path
     if (-not $lock) { throw "Another program holds settings.json of site $SiteName. Try again." }
@@ -8863,6 +8864,7 @@ function Add-AppSiteMissingSettings {
         foreach ($key in $script:AppSiteScopedKeys) {
             if ($settings.Contains($key) -or -not $Source.PSObject.Properties[$key]) { continue }
             if ($key -eq 'SiteDatabaseSignIn' -and (-not $Source.$key -or -not $Source.$key.PSObject.Properties['Account'] -or -not [string]$Source.$key.Account)) { continue }
+            if ($key -eq 'SiteDatabaseSignIn' -and $AccountLost) { continue }
             $value = ConvertTo-AppSiteCopy -Value $Source.$key
             if ($key -ne 'DistributionOverrides') { Remove-AppSiteFileSecret -Node $value }
             if ($key -eq 'DistributionOverrides') {

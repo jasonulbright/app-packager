@@ -11056,7 +11056,7 @@ function Initialize-OptionsM365Section {
                 $record.FileName = $state.Name
                 $record.SizeBytes = [long]$state.Size
                 $state.HasStored = $true
-                $state.Pending = $null
+                # The pending file stays: after a failed save the next OK records its name and size again.
             }
             elseif ($state.Removed) {
                 if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue }

@@ -747,7 +747,7 @@ Describe 'A copy that stands for a missing settings file' {
     It 'does not lose the refusal when a start adds the missing keys to a new settings file' {
         Remove-Item -LiteralPath $script:SiteSettings
         Set-Content -LiteralPath ($script:SiteSettings + '.bak') -Value '{ "SiteDatabaseSignIn": { "Account": "SqlLogin", "UserName": "reader" } }'
-        $legacy = [pscustomobject]@{ FileShareRoot = '\\server\share' }
+        $legacy = [pscustomobject]@{ FileShareRoot = '\\server\share'; SiteDatabaseSignIn = [pscustomobject]@{ Account = 'SignedInAccount'; UserName = '' } }
 
         (Initialize-AppSiteData -SiteName 'AB1' -AppRoot (Split-Path -Path $script:PrefsFile -Parent) -MigrateLegacy -LegacySiteCode 'AB1' -LegacyPrefs $legacy -LocalRoot (Join-Path $script:Root 'local')).Ok | Should -BeTrue
 
@@ -797,6 +797,27 @@ Describe 'A save that takes both files' {
         finally { $open.Dispose() }
 
         [System.IO.File]::ReadAllText($script:PrefsFile) | Should -BeExactly $before
+    }
+
+    It 'keeps a pending Office configuration after a failed save, so that the next save records its name and size' {
+        $start = Get-Command -Name (Join-Path $script:RepoRoot 'start-apppackager.ps1')
+        $section = $start.ScriptBlock.Ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Initialize-OptionsM365Section' }, $false)
+        $add = $section.Find({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Extent.Text -like '$Page.Group.ExtraCommit.Add(*' }, $true)
+        $body = $add.Find({ param($n) $n -is [System.Management.Automation.Language.ScriptBlockExpressionAst] }, $true).ScriptBlock.Extent.Text
+        $commit = [scriptblock]::Create($body.Substring(1, $body.Length - 2))
+        $stored = Join-Path $script:Root 'out\m365.xml'
+        function Get-M365CustomConfigPath { $stored }
+        $state = @{ Name = 'mine.xml'; Size = 3L; Pending = @{ Bytes = [byte[]](60, 97, 62); Text = '<a>' }; Removed = $false; HasStored = $false }
+        $prefs = Read-Preferences
+        Save-Preferences -Prefs $prefs
+        $open = [System.IO.File]::Open($script:SiteSettings, 'Open', 'Read', 'Read')
+        try { { Save-AppPreferenceEdit -Prefs $prefs -Edit { & $commit ([pscustomobject]@{ Prefs = $prefs }) } } | Should -Throw }
+        finally { $open.Dispose() }
+
+        Save-AppPreferenceEdit -Prefs $prefs -Edit { & $commit ([pscustomobject]@{ Prefs = $prefs }) }
+
+        $prefs.M365CustomConfig.FileName | Should -BeExactly 'mine.xml'
+        $prefs.M365CustomConfig.SizeBytes | Should -Be 3
     }
 
     It 'puts the live preferences back when the save of an edit fails, so that a later save does not write the edit' {
