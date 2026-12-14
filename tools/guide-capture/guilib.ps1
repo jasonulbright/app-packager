@@ -129,9 +129,17 @@ function Register-RunProcess($Process, [string]$Key) {
     $script:AppProcs[$Key] = $Process
     ('{0}|{1}' -f $Process.Id, $Process.StartTime.Ticks) | Add-Content -LiteralPath $script:RunLedger
 }
+# The captured app runs with its tooltips off: a tooltip that keyboard focus or a parked pointer opens would cover part of an image.
+$script:NoTips = Join-Path $PSScriptRoot 'notips.ps1'
+@(
+    'param([string]$App)'
+    'Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase'
+    '[System.Windows.EventManager]::RegisterClassHandler([System.Windows.FrameworkElement], [System.Windows.FrameworkElement]::ToolTipOpeningEvent, [System.Windows.Controls.ToolTipEventHandler] { if ($args[0].IsEnabled) { $args[1].Handled = $true } })'
+    '& $App'
+) | Set-Content -LiteralPath $script:NoTips -Encoding ASCII
 function Start-App([string]$Script, [string]$Title) {
     [void][NativeUi]::SetCursorPos(1900, 1060)
-    $script:proc = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', ('"' + (Join-Path $appDir $Script) + '"')) -PassThru
+    $script:proc = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', ('"' + $script:NoTips + '"'), ('"' + (Join-Path $appDir $Script) + '"')) -PassThru
     Register-RunProcess $script:proc $Script
     $first = Find-Top $Title 90; Start-Sleep -Seconds 3
     # A modal first-run window can hide the main window from UI Automation for a moment. Look again; keep the first hit when it stays hidden.
