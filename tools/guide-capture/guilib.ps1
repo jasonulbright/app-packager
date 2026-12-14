@@ -7,6 +7,7 @@ public class NativeUi {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, uint d, UIntPtr e);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
   [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int ht, bool r);
 }
 '@
@@ -91,12 +92,14 @@ function Move-MouseAway($Win) {
             $b = $Win.FindFirst('Descendants', (New-Object System.Windows.Automation.AndCondition((New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, $n)), (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)))))
             if ($b) { try { $b.SetFocus() } catch { $null = $_ }; Start-Sleep -Seconds 2; break }
         }
+        # The focus button can have a tooltip too. The Ctrl key closes a tooltip that the keyboard focus opened.
+        [NativeUi]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); [NativeUi]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 500
         [void][NativeUi]::SetCursorPos(1500, 1065); Start-Sleep -Milliseconds 300
     }
     if ($root.FindFirst('Descendants', $tipCond)) { Log 'TOOLTIP still shown after the mouse moved away; the next shot holds it' }
 }
 function Shot($Win, [string]$Name, [switch]$Hover) {
-    if (-not $Hover) { Move-MouseAway $Win; if ($Win.Current.ClassName -eq 'MetroWindow') { try { (Get-El $Win 'txtLog' -Quiet).SetFocus() } catch { $null = $_ } } }
+    if (-not $Hover) { Move-MouseAway $Win; if ($Win.Current.ClassName -eq 'MetroWindow') { try { (Get-El $Win 'txtLog' -Quiet).SetFocus() } catch { $null = $_ }; Start-Sleep -Milliseconds 400; [NativeUi]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero); [NativeUi]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero) } }
     Start-Sleep -Milliseconds 1300
     $r = $Win.Current.BoundingRectangle
     $x = [int][Math]::Max(0, $r.X); $y = [int][Math]::Max(0, $r.Y)
