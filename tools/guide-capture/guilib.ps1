@@ -126,12 +126,13 @@ function Register-RunProcess($Process, [string]$Key) {
     $script:AppProcs[$Key] = $Process
     ('{0}|{1}' -f $Process.Id, $Process.StartTime.Ticks) | Add-Content -LiteralPath $script:RunLedger
 }
-# The captured app runs with the tooltips of enabled controls off: a tooltip that keyboard focus or a parked pointer opens would cover part
-# of an image. The app is dot-sourced, so that its functions and variables are in the same scope as when it is started by itself.
+# The pointer or the keyboard focus can rest on the log box, and its tooltip then covers part of an image. The captured app does not show
+# that one tooltip. All other tooltips show. The app is dot-sourced, so that its functions and variables are in the same scope as when it
+# is started by itself.
 $script:NoTips = Join-Path $PSScriptRoot 'notips.ps1'
 @(
     'Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase'
-    '[System.Windows.EventManager]::RegisterClassHandler([System.Windows.FrameworkElement], [System.Windows.FrameworkElement]::ToolTipOpeningEvent, [System.Windows.Controls.ToolTipEventHandler] { if ($args[0].IsEnabled) { $args[1].Handled = $true } })'
+    '[System.Windows.EventManager]::RegisterClassHandler([System.Windows.FrameworkElement], [System.Windows.FrameworkElement]::ToolTipOpeningEvent, [System.Windows.Controls.ToolTipEventHandler] { if ([string]$args[0].ToolTip -eq ''The messages that the app writes while it works.'') { $args[1].Handled = $true } })'
     '. $args[0]'
 ) | Set-Content -LiteralPath $script:NoTips -Encoding ASCII
 function Start-App([string]$Script, [string]$Title) {
