@@ -8591,9 +8591,8 @@ function Get-AppSiteDatabaseFileState {
     else {
         foreach ($file in @(Get-AppSiteDatabaseSideFile -Path $path)) {
             $copy = Read-AppSiteJson -Path $file.FullName
-            if ($null -eq $copy -or -not $copy.PSObject.Properties['SiteDatabaseSignIn'] -or $null -eq $copy.SiteDatabaseSignIn) { continue }
-            $account = $copy.SiteDatabaseSignIn.PSObject.Properties['Account']
-            if ($account -and (Get-SiteDatabaseAccountKind -Value $account.Value) -cne 'SignedInAccount') {
+            if ($null -eq $copy -or -not $copy.PSObject.Properties['SiteDatabaseSignIn']) { continue }
+            if (Test-SiteDatabaseCopySetting -Setting $copy.SiteDatabaseSignIn) {
                 $state.Problem = 'the settings file of the site is missing, and a copy of it names another site database account'
                 return $state
             }
@@ -8602,6 +8601,22 @@ function Get-AppSiteDatabaseFileState {
     $state.Problem = Get-SiteDatabaseSettingProblem -Setting $state.Setting -ProtectedValueStored $PasswordStored
     if ($state.Problem) { $state.Setting = $null; $state.KeepValue = $true }
     return $state
+}
+
+function Test-AppSiteDatabaseAccountLost {
+    # True when settings.json of a site is missing and a copy of it names another site database account. A writer
+    # that then makes the file must not let it read as the signed-in account.
+    param([Parameter(Mandatory)][string]$SiteName)
+    $path = Join-Path (Get-SuiteSiteFolder -SiteCode $SiteName) 'settings.json'
+    if (Test-Path -LiteralPath $path -PathType Leaf) { return $false }
+    return [bool](Get-AppSiteDatabaseFileState -SiteName $SiteName).Problem
+}
+
+function Add-AppSiteUnreadableAccount {
+    # Names the account of a new settings object as not known, unless the object names one.
+    param([Parameter(Mandatory)]$Settings)
+    if ($Settings.PSObject.Properties['SiteDatabaseSignIn']) { return }
+    $Settings | Add-Member -NotePropertyName 'SiteDatabaseSignIn' -NotePropertyValue ([pscustomobject]@{ Account = (Get-SiteDatabaseUnreadableKind); UserName = '' })
 }
 
 function Test-AppSiteDatabasePasswordStored {
@@ -8800,11 +8815,26 @@ function Initialize-AppSiteData {
             if (-not $SuiteRoot) { $SuiteRoot = Split-Path -Path $AppRoot -Parent }
             $splat = @{ SuiteRoot = $SuiteRoot; AppPackagerRoot = $AppRoot; SiteCode = $LegacySiteCode }
             if ($LocalRoot) { $splat.LocalRoot = $LocalRoot }
+            $legacySite = $LegacySiteCode.ToUpperInvariant()
+            $accountLost = Test-AppSiteDatabaseAccountLost -SiteName $legacySite
             $report = Invoke-SuiteSiteMigration @splat
             $result.Report = $report
             $result.Text = Format-SuiteSiteMigrationReport -Report $report
             if ($report.Outcome -eq 'Failed') { $result.Ok = $false; return $result }
-            if ($LegacyPrefs) { Add-AppSiteMissingSettings -SiteName $LegacySiteCode.ToUpperInvariant() -Source $LegacyPrefs }
+            if ($LegacyPrefs) { Add-AppSiteMissingSettings -SiteName $legacySite -Source $LegacyPrefs }
+            $legacyFile = Join-Path (Get-SuiteSiteFolder -SiteCode $legacySite) 'settings.json'
+            if ($accountLost -and (Test-Path -LiteralPath $legacyFile -PathType Leaf)) {
+                $lock = Enter-SuiteFileLock -Path $legacyFile
+                if (-not $lock) { throw "Another program holds settings.json of site $legacySite. Try again." }
+                try {
+                    $written = Read-AppSiteJson -Path $legacyFile
+                    if ($written -and -not $written.PSObject.Properties['SiteDatabaseSignIn']) {
+                        Add-AppSiteUnreadableAccount -Settings $written
+                        Write-AppSiteJson -Path $legacyFile -Object $written
+                    }
+                }
+                finally { Exit-SuiteFileLock -Lock $lock }
+            }
         }
         $provider = ''
         $settings = Get-AppSiteSettings -SiteName $SiteName
@@ -9407,6 +9437,7 @@ function Invoke-AppSiteFileImport {
         }
         $updated = ConvertTo-AppSiteCopy -Value $target
         if ($null -eq $updated) { $updated = New-Object psobject }
+        if (Test-AppSiteDatabaseAccountLost -SiteName $parsed.FolderName) { Add-AppSiteUnreadableAccount -Settings $updated }
         foreach ($w in $writes) { Set-AppSiteFileValue -Object $updated -Path $w.Key -Value (ConvertTo-AppSiteCopy -Value $w.Value) }
         if (@($writes | Where-Object { $_.Replace }).Count -gt 0 -and (Test-Path -LiteralPath $targetPath -PathType Leaf)) {
             $stamp = $UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'", [Globalization.CultureInfo]::InvariantCulture)
@@ -9512,7 +9543,7 @@ function Save-AppSiteState {
 #   ...
 # }
 
-Export-ModuleMember -Function Get-AppSiteScopedKey, Get-AppSiteName, Get-AppSiteFolder, Get-AppSiteSettings, Save-AppSiteSettings, Update-AppSiteIdentity, Set-AppActiveSite, Get-AppSiteList, Resolve-AppStartupSite, Initialize-AppSiteData, Merge-AppSiteIntoPreferenceData, Get-AppSiteDatabaseFileState, Test-AppSiteDatabasePasswordStored
+Export-ModuleMember -Function Get-AppSiteScopedKey, Get-AppSiteName, Get-AppSiteFolder, Get-AppSiteSettings, Save-AppSiteSettings, Update-AppSiteIdentity, Set-AppActiveSite, Get-AppSiteList, Resolve-AppStartupSite, Initialize-AppSiteData, Merge-AppSiteIntoPreferenceData, Get-AppSiteDatabaseFileState, Test-AppSiteDatabasePasswordStored, Get-AppSiteDatabaseSideFile, ConvertTo-AppSiteCopy
 
 function Merge-AppSiteStateIntoHistory {
     # In a site, the ConfigMgr state of a packager comes from the site state file only. A value that the

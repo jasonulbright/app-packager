@@ -39,7 +39,7 @@ BeforeAll {
     foreach ($name in 'Read-Preferences', 'Write-PreferenceFile', 'Save-Preferences', 'Enable-AppSite', 'Get-LegacySiteSource', 'Set-ActiveSiteHint', 'Resolve-FirstRunCompleted',
         'Get-DeploymentTargetNames', 'Get-KnownDeploymentTarget', 'Set-DeploymentTypeContentEnvironment', 'Get-PackagerPreferenceMirror',
         'Get-AppSiteDatabaseSetting', 'Get-AppSiteDatabaseTarget', 'Get-AppSiteDatabaseStoredPassword', 'Get-AppSiteDatabaseSignIn', 'Save-AppSiteDatabasePassword',
-        'Sync-AppSiteDatabasePreference') {
+        'Sync-AppSiteDatabasePreference', 'Save-AppPreferenceEdit') {
         $fn = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }.GetNewClosure(), $false)
         if (-not $fn) { throw "start-apppackager.ps1 no longer defines $name." }
         . ([scriptblock]::Create($fn.Extent.Text))
@@ -697,5 +697,126 @@ Describe 'A save beside another writer' {
         Save-Preferences -Prefs $prefs
 
         ([System.IO.File]::ReadAllText($script:PrefsFile) | ConvertFrom-Json).SiteDatabasePasswordsProtected.AB1 | Should -BeExactly 'second'
+    }
+}
+
+Describe 'A copy that stands for a missing settings file' {
+    BeforeEach {
+        $script:Root = New-Fixture
+        Save-TestAccount -Account 'SignedInAccount' -UserName ''
+    }
+    AfterEach { Remove-Fixture -Root $script:Root }
+
+    It 'refuses the signed-in account for a copy of the site file with <Name>' -ForEach @(
+        @{ Name = 'a user name and no account'; Value = '{ "UserName": "EXAMPLE\\reader" }' }
+        @{ Name = 'a text as the value'; Value = '"SqlLogin"' }
+        @{ Name = 'a number as the account'; Value = '{ "Account": 1 }' }
+    ) {
+        Remove-Item -LiteralPath $script:SiteSettings
+        Set-Content -LiteralPath ($script:SiteSettings + '.bak') -Value ('{ "SiteDatabaseSignIn": ' + $Value + ' }')
+
+        (Get-AppSiteDatabaseSignIn -Prefs (Read-Preferences)).Refusal | Should -Not -BeNullOrEmpty
+    }
+
+    It 'refuses the signed-in account for a copy of the preferences file that names another account (no site folder)' {
+        $env:APP_PACKAGER_SITE = $null
+        Remove-Item -LiteralPath (Split-Path -Path $script:SiteSettings -Parent) -Recurse -Force
+        Remove-Item -LiteralPath $script:PrefsFile
+        Set-Content -LiteralPath ($script:PrefsFile + '.bak') -Value '{ "SiteDatabaseSignIn": { "Account": "SqlLogin", "UserName": "reader" } }'
+
+        (Get-AppSiteDatabaseSetting).Problem | Should -BeLike '*a copy of it names another site database account*'
+    }
+
+    It 'keeps the signed-in account for a copy that names no account' {
+        Remove-Item -LiteralPath $script:SiteSettings
+        Set-Content -LiteralPath ($script:SiteSettings + '.bak') -Value '{ "SiteDatabaseSignIn": { "Account": "SignedInAccount", "UserName": "" } }'
+
+        (Get-AppSiteDatabaseSetting).Problem | Should -BeNullOrEmpty
+    }
+
+    It 'does not lose the refusal when an import creates the settings file' {
+        Remove-Item -LiteralPath $script:SiteSettings
+        Set-Content -LiteralPath ($script:SiteSettings + '.bak') -Value '{ "SiteDatabaseSignIn": { "Account": "SqlLogin", "UserName": "reader" } }'
+        $content = [pscustomobject]@{ SiteCode = 'AB1'; Label = ''; Settings = [pscustomobject]@{ FileShareRoot = '\\server\share' } }
+
+        (Invoke-AppSiteFileImport -Content $content -TargetSite 'AB1' -ItemId 'apd.share-root').Outcome | Should -Be 'Done'
+
+        (Get-AppSiteDatabaseSignIn -Prefs (Read-Preferences)).Refusal | Should -Not -BeNullOrEmpty
+    }
+
+    It 'does not lose the refusal when a start adds the missing keys to a new settings file' {
+        Remove-Item -LiteralPath $script:SiteSettings
+        Set-Content -LiteralPath ($script:SiteSettings + '.bak') -Value '{ "SiteDatabaseSignIn": { "Account": "SqlLogin", "UserName": "reader" } }'
+        $legacy = [pscustomobject]@{ FileShareRoot = '\\server\share' }
+
+        (Initialize-AppSiteData -SiteName 'AB1' -AppRoot (Split-Path -Path $script:PrefsFile -Parent) -MigrateLegacy -LegacySiteCode 'AB1' -LegacyPrefs $legacy -LocalRoot (Join-Path $script:Root 'local')).Ok | Should -BeTrue
+
+        (Get-AppSiteDatabaseSignIn -Prefs (Read-Preferences)).Refusal | Should -Not -BeNullOrEmpty
+    }
+}
+
+Describe 'A save that takes both files' {
+    BeforeEach {
+        $script:Root = New-Fixture
+        Save-TestAccount -Account 'SignedInAccount' -UserName ''
+    }
+    AfterEach { Remove-Fixture -Root $script:Root }
+
+    It 'holds the lock of the preferences file until the settings file of the site is written' {
+        $state = [hashtable]::Synchronized(@{ Free = $null })
+        $held = New-Object System.Threading.ManualResetEventSlim
+        $shell = [powershell]::Create()
+        [void]$shell.AddScript({
+                param($Library, $SitePath, $PrefsPath, $State, $Held)
+                Import-Module $Library -DisableNameChecking
+                $site = Enter-SuiteFileLock -Path $SitePath
+                $Held.Set()
+                Start-Sleep -Milliseconds 2000
+                $prefs = Enter-SuiteFileLock -Path $PrefsPath -TimeoutMs 100
+                $State.Free = [bool]$prefs
+                Exit-SuiteFileLock -Lock $prefs
+                Exit-SuiteFileLock -Lock $site
+            }).AddArgument((Join-Path $script:RepoRoot 'Lib\SuiteCommon\SuiteCommon.psd1')).AddArgument($script:SiteSettings).AddArgument($script:PrefsFile).AddArgument($state).AddArgument($held)
+        $prefs = Read-Preferences
+        $run = $shell.BeginInvoke()
+        try {
+            if (-not $held.Wait(30000)) { throw 'The holder did not take the lock.' }
+            Save-Preferences -Prefs $prefs
+        }
+        finally { [void]$shell.EndInvoke($run); $shell.Dispose() }
+
+        $state.Free | Should -BeFalse
+    }
+
+    It 'leaves the preferences file as it was when the settings file of the site cannot be written' {
+        $prefs = Read-Preferences
+        $prefs.CompanyName = 'changed'
+        $before = [System.IO.File]::ReadAllText($script:PrefsFile)
+        $open = [System.IO.File]::Open($script:SiteSettings, 'Open', 'Read', 'Read')
+        try { { Save-Preferences -Prefs $prefs } | Should -Throw }
+        finally { $open.Dispose() }
+
+        [System.IO.File]::ReadAllText($script:PrefsFile) | Should -BeExactly $before
+    }
+
+    It 'puts the live preferences back when the save of an edit fails, so that a later save does not write the edit' {
+        $prefs = Read-Preferences
+        $prefs.DiscoverySqlServer = 'sql01.example.com'
+        Save-Preferences -Prefs $prefs
+        $open = [System.IO.File]::Open($script:SiteSettings, 'Open', 'Read', 'Read')
+        try {
+            {
+                Save-AppPreferenceEdit -Prefs $prefs -Edit {
+                    $prefs.DiscoverySqlServer = 'sql02.example.com'
+                    $prefs.SiteDatabaseSignIn.Account = 'SqlLogin'
+                    $prefs.SiteDatabaseSignIn | Add-Member -NotePropertyName Changed -NotePropertyValue $true -Force
+                }
+            } | Should -Throw
+        }
+        finally { $open.Dispose() }
+
+        $prefs.DiscoverySqlServer | Should -BeExactly 'sql01.example.com'
+        Save-Preferences -Prefs $prefs
+        (Get-Content -LiteralPath $script:SiteSettings -Raw | ConvertFrom-Json).SiteDatabaseSignIn.Account | Should -BeExactly 'SignedInAccount'
     }
 }

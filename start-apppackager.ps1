@@ -1066,6 +1066,17 @@ function Get-AppSiteDatabaseSetting {
     }
     $setting = $null
     $site = Get-AppSiteName
+    # In the single-site layout this file names the account, so a copy of a missing one counts.
+    if (-not $exists -and -not $site) {
+        foreach ($file in @(Get-AppSiteDatabaseSideFile -Path $path)) {
+            try { $copy = Get-Content -LiteralPath $file.FullName -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop }
+            catch { continue }
+            if ($copy -and $copy.PSObject.Properties['SiteDatabaseSignIn'] -and (Test-SiteDatabaseCopySetting -Setting $copy.SiteDatabaseSignIn)) {
+                $state.Problem = 'the preferences file is missing, and a copy of it names another site database account'
+                return $state
+            }
+        }
+    }
     if ($site) {
         $file = Get-AppSiteDatabaseFileState -SiteName $site -PasswordStored (Test-AppSiteDatabasePasswordStored -Prefs $data -SiteName $site)
         if ($file.Problem) { $state.Problem = $file.Problem; return $state }
@@ -1164,8 +1175,22 @@ function Write-PreferenceFile {
             $stored.SiteDatabaseSignIn = $stored.SiteDatabaseSignIn | Select-Object -Property * -ExcludeProperty Changed, PasswordKey
         }
         $json = $stored | ConvertTo-Json -Depth 5
+        $before = $null
+        if (Test-Path -LiteralPath $path) { $before = [System.IO.File]::ReadAllBytes($path) }
         # A failed write is an error, so that Options does not report the settings as saved.
         Set-Content -LiteralPath $path -Value $json -Encoding UTF8 -ErrorAction Stop
+        # The site folder is the store of the site-scoped keys. The file above keeps a copy of the active site for
+        # other readers. The account is in one file and its password in the other: both are written, or neither.
+        try { [void](Save-AppSiteSettings -Prefs $Prefs) }
+        catch {
+            $failure = $_
+            try {
+                if ($null -eq $before) { Remove-Item -LiteralPath $path -Force -ErrorAction Stop }
+                else { [System.IO.File]::WriteAllBytes($path, $before) }
+            }
+            catch { Write-Warning ('The preferences file could not be put back: {0}' -f $_.Exception.Message) }
+            throw $failure
+        }
     }
     finally { if ($lock) { Exit-SuiteFileLock -Lock $lock } }
     Set-DeploymentTypeContentEnvironment -Prefs $Prefs
@@ -1188,8 +1213,6 @@ function Write-PreferenceFile {
         Write-Warning ("Failed to save packager preferences ({0}): {1}" -f $pkgPrefsPath, $_.Exception.Message)
     }
 
-    # The site folder is the store of the site-scoped keys. The file above keeps a copy of the active site for other readers.
-    [void](Save-AppSiteSettings -Prefs $Prefs)
     # The change is on disk: a later save of this window takes the files again.
     if ($Prefs.PSObject.Properties['SiteDatabaseSignIn'] -and $Prefs.SiteDatabaseSignIn) {
         foreach ($mark in 'Changed', 'PasswordKey') { $Prefs.SiteDatabaseSignIn.PSObject.Properties.Remove($mark) }
@@ -1235,6 +1258,24 @@ function Save-Preferences {
     }
     else { Write-Log ('Site data folder not used: {0}' -f $enabled.Text) -Level WARN }
     Write-PreferenceFile -Prefs $Prefs
+}
+
+function Save-AppPreferenceEdit {
+    # Runs an edit of the preferences and saves it. A save that fails puts the old values back, so that Cancel does
+    # not leave them for a later save.
+    param([Parameter(Mandatory)][pscustomobject]$Prefs, [Parameter(Mandatory)][scriptblock]$Edit)
+    $before = ConvertTo-AppSiteCopy -Value $Prefs
+    $site = Get-AppSiteName
+    try {
+        & $Edit
+        Save-Preferences -Prefs $Prefs
+    }
+    catch {
+        $failure = $_
+        # After a switch to another site the old values belong to the site that was left.
+        if ((Get-AppSiteName) -ceq $site) { foreach ($property in $before.PSObject.Properties) { $Prefs.($property.Name) = $property.Value } }
+        throw $failure
+    }
 }
 
 function Get-LegacySiteSource {
@@ -11310,8 +11351,9 @@ function New-OptionsDialog {
             $siteBefore = Get-SiteIdentityKey -SiteCode $ctx.Prefs.SiteCode -ProviderMachineName $ctx.Prefs.ProviderMachineName
             $siteNameBefore = Get-AppSiteName
             # The grid of all applications commits last: its One Click keys are changes on top of what the One Click page wrote.
-            foreach ($id in @($ctx.Sections.Keys | Sort-Object { $_ -eq 'allapps' })) { $page = $ctx.Sections[$id]; if ($page -and $page.Commit) { & $page.Commit } }
-            Save-Preferences -Prefs $ctx.Prefs
+            Save-AppPreferenceEdit -Prefs $ctx.Prefs -Edit {
+                foreach ($id in @($ctx.Sections.Keys | Sort-Object { $_ -eq 'allapps' })) { $page = $ctx.Sections[$id]; if ($page -and $page.Commit) { & $page.Commit } }
+            }
             $siteChanged = ((Get-SiteIdentityKey -SiteCode $ctx.Prefs.SiteCode -ProviderMachineName $ctx.Prefs.ProviderMachineName) -cne $siteBefore) -or ((Get-AppSiteName) -cne $siteNameBefore)
             if ($ctx.Touched['cwa']) { Save-CwaSwitches -Switches $ctx.Aux.cwa }
             if ($ctx.Touched['tv']) { Save-TvHostConfig -Config $ctx.Aux.tv }

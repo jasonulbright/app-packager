@@ -142,6 +142,21 @@ function Get-SiteDatabaseSettingProblem {
     return ''
 }
 
+function Test-SiteDatabaseCopySetting {
+    <#
+    .SYNOPSIS
+        Whether a copy of a settings file does not say that the site uses the signed-in account.
+    .DESCRIPTION
+        For a settings file that is missing. Setting is the object of the copy, as Get-SiteDatabaseSettingProblem
+        takes it. A value that the file itself would refuse counts, and so does another account.
+    #>
+    [OutputType([bool])]
+    param($Setting)
+    if (Get-SiteDatabaseSettingProblem -Setting $Setting -ProtectedValueStored $false) { return $true }
+    if ($null -eq $Setting -or -not $Setting.PSObject.Properties['Account']) { return $false }
+    return (Get-SiteDatabaseAccountKind -Value $Setting.Account) -cne 'SignedInAccount'
+}
+
 function New-SiteDatabaseSignInObject {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification='Returns a new object. It changes no state.')]
     param([string]$Account, [string]$UserName, [securestring]$Password, [string]$Refusal, [string]$Key)
@@ -483,7 +498,7 @@ function Invoke-SiteDatabaseQuery {
     }
 }
 
-Export-ModuleMember -Function Get-SiteDatabaseSettingProblem, Get-SiteDatabaseUnreadableKind, Get-SiteDatabaseAccountKind, Get-SiteDatabaseUserNameProblem,
+Export-ModuleMember -Function Get-SiteDatabaseSettingProblem, Test-SiteDatabaseCopySetting, Get-SiteDatabaseUnreadableKind, Get-SiteDatabaseAccountKind, Get-SiteDatabaseUserNameProblem,
     Get-SiteDatabaseAccountDescription, Get-SiteDatabasePasswordBinding, Protect-SiteDatabasePassword, Unprotect-SiteDatabasePassword,
     Get-SiteDatabaseSignIn, New-SiteDatabaseConnection, Open-SiteDatabaseConnection, Get-SiteDatabaseErrorInfo,
     Test-SiteDatabaseSignInFailure, Get-SiteDatabaseErrorMessage, Invoke-SiteDatabaseQuery
