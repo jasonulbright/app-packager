@@ -235,7 +235,7 @@ function Get-WinGetRelease {
     # Short limits: Check Latest stops a packager after 30 seconds, and a firewall that
     # drops packets must leave time for github.com.
     $problem = ''
-    $json = (Invoke-QueryCurl -L --fail --silent --show-error --connect-timeout 8 --max-time 12 @(Get-GitHubApiCurlArgs) $GitHubApiUrl) -join ''
+    $json = (Invoke-QueryCurl -L --fail --silent --show-error --connect-timeout 6 --max-time 10 @(Get-GitHubApiCurlArgs) $GitHubApiUrl) -join ''
     if ($LASTEXITCODE -ne 0) {
         $problem = "curl exit code $LASTEXITCODE"
     }
@@ -251,11 +251,11 @@ function Get-WinGetRelease {
         Write-Log "api.github.com gave no release list ($problem). Reading the release from github.com." -Level WARN -Quiet:$Quiet
         $failed = 'The App Installer release could not be read: api.github.com and github.com gave no usable answer. Allow github.com and release-assets.githubusercontent.com. The Microsoft Store is not used.'
 
-        $latest = (Invoke-QueryCurl --fail --silent --show-error --connect-timeout 8 --max-time 8 -o NUL -w '%{redirect_url}' "$GitHubReleasesUrl/latest") -join ''
+        $latest = (Invoke-QueryCurl --fail --silent --show-error --connect-timeout 6 --max-time 6 -o NUL -w '%{redirect_url}' "$GitHubReleasesUrl/latest") -join ''
         if ($LASTEXITCODE -ne 0 -or $latest -notmatch '^https://github\.com/microsoft/winget-cli/releases/tag/(?<tag>v\d+(?:\.\d+){2,3})$') { throw $failed }
         $tag = $Matches['tag']
 
-        $html = (Invoke-QueryCurl -L --fail --silent --show-error --connect-timeout 8 --max-time 12 "$GitHubReleasesUrl/expanded_assets/$tag") -join "`n"
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error --connect-timeout 6 --max-time 8 "$GitHubReleasesUrl/expanded_assets/$tag") -join "`n"
         if ($LASTEXITCODE -ne 0) { throw $failed }
         try { $release = Select-WinGetRelease -Json (ConvertFrom-WinGetReleasePage -Html $html -Tag $tag) }
         catch { throw $failed }
