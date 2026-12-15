@@ -2,7 +2,13 @@
 
 ## [Unreleased]
 
-- App Installer (WinGet) stages when api.github.com is blocked or rate limited.
+## [2026.12.15.0187] - 2026-12-15
+
+## App Installer stages without api.github.com
+
+### Fixed
+
+- Stage App Installer (WinGet) when api.github.com is blocked or rate limited.
 
 ## [2026.12.14.0186] - 2026-12-14
 
