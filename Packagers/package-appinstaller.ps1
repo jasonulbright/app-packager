@@ -17,7 +17,8 @@ ArpName: none
 .DESCRIPTION
     Downloads the newest stable release of the Windows Package Manager from
     the winget-cli GitHub releases: the App Installer msixbundle, the
-    dependency archive and the license file. Each file is checked against the
+    dependency archive and the license file. When api.github.com does not
+    answer, the release is read from github.com. The Microsoft Store is not used. Each file is checked against the
     SHA-256 digest that GitHub publishes for the asset, and the bundle must
     carry a valid Microsoft signature.
 
@@ -117,6 +118,7 @@ if ($StageOnly -and $PackageOnly) {
 
 # --- Configuration ---
 $GitHubApiUrl = "https://api.github.com/repos/microsoft/winget-cli/releases?per_page=30"
+$GitHubReleasesUrl = "https://github.com/microsoft/winget-cli/releases"
 
 $VendorFolder = "Microsoft"
 $AppFolder    = "App Installer (WinGet)"
@@ -187,15 +189,78 @@ function Select-WinGetRelease {
 }
 
 
+function ConvertFrom-WinGetReleasePage {
+    <#
+    .SYNOPSIS
+        Turns the asset list page of one release into the text that the releases API gives.
+
+    .DESCRIPTION
+        github.com serves the list of one release at releases/expanded_assets/<tag>.
+        Each entry holds the download link and the SHA-256 digest. An entry without
+        a digest, and a link of another release, do not count.
+    #>
+    param(
+        [Parameter(Mandatory)][AllowEmptyString()][string]$Html,
+        [Parameter(Mandatory)][string]$Tag
+    )
+
+    $link = 'href="(?<path>/microsoft/winget-cli/releases/download/' + [regex]::Escape($Tag) + '/(?<name>[^"/]+))"'
+    $assets = @(foreach ($entry in ($Html -split '<li[\s>]')) {
+        if ($entry -notmatch $link) { continue }
+        $path = $Matches['path']
+        $name = [uri]::UnescapeDataString($Matches['name'])
+        if ($entry -notmatch 'sha256:(?<h>[0-9a-fA-F]{64})') { continue }
+        @{ name = $name; browser_download_url = "https://github.com$path"; digest = "sha256:$($Matches['h'])" }
+    })
+
+    return (ConvertTo-Json -InputObject @(@{ tag_name = $Tag; draft = $false; prerelease = $false; assets = $assets }) -Depth 4)
+}
+
+
 function Get-WinGetRelease {
+    <#
+    .SYNOPSIS
+        Returns the newest stable release, from api.github.com or else from github.com.
+
+    .DESCRIPTION
+        api.github.com can be blocked, and without a token it answers only 60
+        requests per hour from one address. The same release and the same digests
+        are then read from github.com: releases/latest redirects to the newest
+        stable tag, and the asset list page of that tag holds the rest.
+    #>
     param([switch]$Quiet)
 
     Write-Log "GitHub releases API          : $GitHubApiUrl" -Quiet:$Quiet
 
-    $json = (Invoke-QueryCurl -L --fail --silent --show-error @(Get-GitHubApiCurlArgs) $GitHubApiUrl) -join ''
-    if ($LASTEXITCODE -ne 0) { throw "Failed to query the winget-cli releases API." }
+    # Short limits: Check Latest stops a packager after 30 seconds, and a firewall that
+    # drops packets must leave time for github.com.
+    $problem = ''
+    $json = (Invoke-QueryCurl -L --fail --silent --show-error --connect-timeout 8 --max-time 12 @(Get-GitHubApiCurlArgs) $GitHubApiUrl) -join ''
+    if ($LASTEXITCODE -ne 0) {
+        $problem = "curl exit code $LASTEXITCODE"
+    }
+    elseif ($json.TrimStart().StartsWith('[')) {
+        # A release list that lacks a file is the answer of GitHub; its error stands.
+        $release = Select-WinGetRelease -Json $json
+    }
+    else {
+        $problem = 'the answer is not a release list'
+    }
 
-    $release = Select-WinGetRelease -Json $json
+    if ($problem) {
+        Write-Log "api.github.com gave no release list ($problem). Reading the release from github.com." -Level WARN -Quiet:$Quiet
+        $failed = 'The App Installer release could not be read: api.github.com and github.com gave no usable answer. Allow github.com and release-assets.githubusercontent.com. The Microsoft Store is not used.'
+
+        $latest = (Invoke-QueryCurl --fail --silent --show-error --connect-timeout 8 --max-time 8 -o NUL -w '%{redirect_url}' "$GitHubReleasesUrl/latest") -join ''
+        if ($LASTEXITCODE -ne 0 -or $latest -notmatch '^https://github\.com/microsoft/winget-cli/releases/tag/(?<tag>v\d+(?:\.\d+){2,3})$') { throw $failed }
+        $tag = $Matches['tag']
+
+        $html = (Invoke-QueryCurl -L --fail --silent --show-error --connect-timeout 8 --max-time 12 "$GitHubReleasesUrl/expanded_assets/$tag") -join "`n"
+        if ($LASTEXITCODE -ne 0) { throw $failed }
+        try { $release = Select-WinGetRelease -Json (ConvertFrom-WinGetReleasePage -Html $html -Tag $tag) }
+        catch { throw $failed }
+    }
+
     Write-Log "Latest stable release        : $($release.Tag)" -Quiet:$Quiet
     return $release
 }

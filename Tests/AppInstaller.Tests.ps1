@@ -5,7 +5,7 @@ BeforeAll {
     $t = $null; $e = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:PackagerPath, [ref]$t, [ref]$e)
     if ($e) { throw ($e.Message -join '; ') }
-    foreach ($name in 'Select-WinGetRelease', 'Expand-Dependencies', 'New-AppInstallerInstallScript', 'New-AppInstallerUninstallScript', 'New-AppInstallerDetectionScript') {
+    foreach ($name in 'Select-WinGetRelease', 'ConvertFrom-WinGetReleasePage', 'Get-WinGetRelease', 'Expand-Dependencies', 'New-AppInstallerInstallScript', 'New-AppInstallerUninstallScript', 'New-AppInstallerDetectionScript') {
         $fn = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $false)
         if (-not $fn) { throw "function $name not found" }
         . ([scriptblock]::Create($fn.Extent.Text))
@@ -150,5 +150,63 @@ Describe 'App Installer packager contract' {
 
     It 'detects by script' {
         $script:Text | Should -Match 'Type\s*=\s*"Script"'
+    }
+}
+
+Describe 'App Installer release without api.github.com' {
+    BeforeAll {
+        $script:GitHubApiUrl = 'https://api.github.com/repos/microsoft/winget-cli/releases?per_page=30'
+        $script:GitHubReleasesUrl = 'https://github.com/microsoft/winget-cli/releases'
+        $script:Names = @('Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle', 'DesktopAppInstaller_Dependencies.zip', 'DesktopAppInstaller_Dependencies.json', 'e53e159d00e04f729cc2180cffd1c02e_License1.xml')
+        function New-ReleasePage {
+            param([string]$Tag, [string[]]$NoDigest = @())
+            $items = foreach ($n in $script:Names) {
+                $digest = if ($NoDigest -contains $n) { '' } else { '<span>sha256:' + ('ab' * 32) + '</span>' }
+                "<li class=`"Box-row`">`n<a href=`"/microsoft/winget-cli/releases/download/$Tag/$n`">$n</a>`n$digest`n</li>"
+            }
+            "<ul>`n" + ($items -join "`n") + "`n</ul>"
+        }
+    }
+    BeforeEach {
+        $script:Api = @{ Exit = 22; Body = '' }
+        $script:Redirect = 'https://github.com/microsoft/winget-cli/releases/tag/v1.30.320'
+        $script:Page = New-ReleasePage -Tag 'v1.30.320'
+        Mock Write-Log { }
+        Mock Get-GitHubApiCurlArgs { @() }
+        Mock Invoke-QueryCurl {
+            $url = [string]$args[-1]
+            if ($url -like 'https://api.github.com/*') { $global:LASTEXITCODE = $script:Api.Exit; return $script:Api.Body }
+            if ($url -like '*/releases/latest') { $global:LASTEXITCODE = 0; return $script:Redirect }
+            $global:LASTEXITCODE = 0
+            return $script:Page
+        }
+    }
+
+    It 'reads the release, the links and the digests from github.com' {
+        $r = Get-WinGetRelease
+        $r.Version | Should -Be '1.30.320'
+        $r.License.Name | Should -Be 'e53e159d00e04f729cc2180cffd1c02e_License1.xml'
+        $r.Bundle.DownloadUrl | Should -Be 'https://github.com/microsoft/winget-cli/releases/download/v1.30.320/Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle'
+        $r.DepsZip.Sha256 | Should -Be ('AB' * 32)
+    }
+
+    It 'reads github.com when the API answer is not a release list' {
+        $script:Api = @{ Exit = 0; Body = '<html>Access denied</html>' }
+        (Get-WinGetRelease).Version | Should -Be '1.30.320'
+    }
+
+    It 'keeps the error of a release list that lacks a file' {
+        $script:Api = @{ Exit = 0; Body = (ConvertTo-ReleaseJson @((New-Release -Tag 'v1.30.320' -Skip 'DesktopAppInstaller_Dependencies.zip'))) }
+        { Get-WinGetRelease } | Should -Throw '*No stable winget-cli release*'
+    }
+
+    It 'does not take a digest from the next asset' {
+        $script:Page = New-ReleasePage -Tag 'v1.30.320' -NoDigest 'DesktopAppInstaller_Dependencies.zip'
+        { Get-WinGetRelease } | Should -Throw '*could not be read*'
+    }
+
+    It 'throws the fixed text when github.com gives no release tag' {
+        $script:Redirect = ''
+        { Get-WinGetRelease } | Should -Throw '*api.github.com and github.com gave no usable answer*'
     }
 }
