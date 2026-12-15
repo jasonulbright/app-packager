@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- App Installer (WinGet) stages when api.github.com is blocked or rate limited.
+
 ## [2026.12.14.0186] - 2026-12-14
 
 ## A separate account for the site database
