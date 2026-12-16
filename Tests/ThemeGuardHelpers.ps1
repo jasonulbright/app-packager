@@ -399,6 +399,8 @@ function Test-TitleCase {
         $w = $words[$i].Trim(',', ':', '(', ')')
         if (-not $w) { continue }
         $edge = ($i -eq 0 -or $i -eq $words.Count - 1)
+        # A separator, a file name (configuration.xml) and a product name with its own spelling (uberAgent) stay as they are.
+        if ($w -cnotmatch '[A-Za-z]' -or $w -cmatch '^[a-z]+[A-Z]' -or $w -cmatch '^\w+\.\w+$') { continue }
         if (-not $edge -and ($small -contains $w)) { continue }
         if ($w -cnotmatch '^[A-Z0-9#<\[\(]') { return $false }
     }
