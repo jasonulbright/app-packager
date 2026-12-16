@@ -27,7 +27,7 @@ Use it to find out which packagers are worth turning on for your site.
 - For **Site database (SQL)**: the right `db_datareader` on `CM_<site code>` for the [site database account](#site-database-account).
 - For **Administration service (HTTPS)**: the administration service must be enabled on the SMS Provider, its HTTPS certificate must be trusted by Windows, and the signed-in account needs a ConfigMgr role that can read the inventory. Results follow that role's scopes.
 - The hardware inventory classes Add/Remove Programs and Add/Remove Programs (64) in the client settings. Without them the result says `no inventory data`.
-- A site code in Options, Connections, ConfigMgr. The administration service also uses the **Site server / SMS Provider** value.
+- A site code in Options, Connections, ConfigMgr. The administration service also uses the **Site Server / SMS Provider** value.
 
 ## Steps
 
@@ -54,13 +54,13 @@ Use it to find out which packagers are worth turning on for your site.
 
 ## Site database account
 
-The **Site database account** setting in Options, Connections, ConfigMgr selects the account of the site database connection. Only **Site database (SQL)** uses it. Discover and Discover All Supported Software use it. So does the ConfigMgr check of Test Connection in Options.
+The **Site Database Account** setting in Options, Connections, ConfigMgr selects the account of the site database connection. Only **Site database (SQL)** uses it. Discover and Discover All Supported Software use it. So does the ConfigMgr check of Test Connection in Options.
 
 | Choice | Account of the SQL connection | What you enter |
 |---|---|---|
 | **Signed-in Windows account** (default) | The account that runs the app. | Nothing. |
-| **Another Windows account** | A domain account that you name. | **User name** as `DOMAIN\user` or `user@domain`, and **Password**. |
-| **SQL Server login** | A login of SQL Server. | **User name** and **Password**. |
+| **Another Windows account** | A domain account that you name. | **User Name** as `DOMAIN\user` or `user@domain`, and **Password**. |
+| **SQL Server login** | A login of SQL Server. | **User Name** and **Password**. |
 
 The account needs `db_datareader` on the site database.
 
@@ -69,7 +69,7 @@ The account needs `db_datareader` on the site database.
 **Another Windows account.**
 
 - Only the SQL connection uses the account. Other actions use the signed-in account.
-- When the signed-in account has no ConfigMgr rights, fill the boxes **SQL server** and **Database name**.
+- When the signed-in account has no ConfigMgr rights, fill the boxes **SQL Server** and **Database Name**.
 - Windows does not check the password before the connection. A wrong password counts toward the account lockout of the domain.
 - The app asks SQL Server which account it authorizes. When SQL Server saw the signed-in account, the app reads nothing and says so.
 - The app compiles a small piece of code with `Add-Type` for the Windows sign-in. Application control must allow that.
@@ -83,7 +83,7 @@ The account needs `db_datareader` on the site database.
 
 - Windows encrypts the password with DPAPI for the current Windows user. The preferences file holds only the encrypted value.
 - The password is never in plain text in a file, in the log, in a script, on a command line, or in a site file.
-- A stored password is for one site, one account, one user name and one SQL Server. The server is the **SQL server** value, or the SMS Provider while that box is empty. After a change of one of them, enter the password again.
+- A stored password is for one site, one account, one user name and one SQL Server. The server is the **SQL Server** value, or the SMS Provider while that box is empty. After a change of one of them, enter the password again.
 - Leave **Password** empty to keep the saved password. Select **Signed-in Windows account** and save to delete it.
 - The App Packager .NET app reads the same account and user name of a site. It stores its own password.
 
@@ -94,7 +94,7 @@ The account needs `db_datareader` on the site database.
 - A password is stored for the site, and the settings name no account. This occurs, for example, after you select **Signed-in Windows account** in the App Packager .NET app.
 - No password is stored for the account and the SQL Server.
 
-Correct the file, or select the **Site database account** again and save. Select **Signed-in Windows account** to delete the stored password.
+Correct the file, or select the **Site Database Account** again and save. Select **Signed-in Windows account** to delete the stored password.
 
 ## Limits
 

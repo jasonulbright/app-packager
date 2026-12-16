@@ -46,7 +46,7 @@ At the first start, a Setup window opens over the main window.
 
 ![Setup with the ConfigMgr values](images/setup-configmgr-filled.png)
 
-3. Select **Save**. Select **Skip** to leave the settings empty. Select **Don't show this again** to stop the window at the next start. All settings are also on the [Options dialog](core/options.md).
+3. Select **Save**. Select **Skip** to leave the settings empty. Select **Don't Show This Again** to stop the window at the next start. All settings are also on the [Options dialog](core/options.md).
 
 ### Look at the main window
 
@@ -58,7 +58,7 @@ See [Main window](core/main-window.md) for each control.
 
 ### Download the icon pack
 
-The install does not carry the application icons. The grid shows a gray placeholder in the first column until you download the icon pack. Open **Options**, select **Tools**, and select **Download** on the **Icon pack** line. The tool reads the latest release of `jasonulbright/app-packager-icons`, checks the SHA-256 of the pack and unpacks it into `Packagers\Icons`. The grid then shows the icon of each application at once. Run **Download** again after a new release of the pack: it replaces the icons and the window stays open. On a computer with no access to `api.github.com`, use **Install from file** with the `icon-pack.zip` of the release.
+The install does not carry the application icons. The grid shows a gray placeholder in the first column until you download the icon pack. Open **Options**, select **Tools**, and select **Download** on the **Icon Pack** line. The tool reads the latest release of `jasonulbright/app-packager-icons`, checks the SHA-256 of the pack and unpacks it into `Packagers\Icons`. The grid then shows the icon of each application at once. Run **Download** again after a new release of the pack: it replaces the icons and the window stays open. On a computer with no access to `api.github.com`, use **Install from File** with the `icon-pack.zip` of the release.
 
 ![The main window with the application icons](images/check-latest-done.png)
 
@@ -80,7 +80,7 @@ The install does not carry the application icons. The grid shows a gray placehol
 
 | Message or symptom | Cause | Fix |
 |---|---|---|
-| The Setup window does not show. | The preferences file exists, or **Don't show this again** was set. | Open **Options** and set the values there. |
+| The Setup window does not show. | The preferences file exists, or **Don't Show This Again** was set. | Open **Options** and set the values there. |
 | **Publish to ConfigMgr** is disabled. | The console is not found, or the site code is empty. | See [Troubleshooting](troubleshooting.md). |
 
 ## Links

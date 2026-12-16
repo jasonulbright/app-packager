@@ -40,7 +40,7 @@ Every key of `AppPackager.preferences.json`, `Packagers\citrix-workspace-switche
 
 | Key | Why Options has no field |
 |---|---|
-| `FirstRunCompleted` | The Setup window writes it. The box **Don't show this again** and **Save** set it. |
+| `FirstRunCompleted` | The Setup window writes it. The box **Don't Show This Again** and **Save** set it. |
 | `SiteDatabasePasswordsProtected` | The **Password** box of Options, Connections, ConfigMgr writes it. It holds the passwords of the site database accounts, encrypted with DPAPI for the Windows user, by site. |
 | `SiteDataMigratedFrom` | The tool writes the site code for which it copied the single-site files into the site folder. See [Sites and site data](site-data.md). |
 | `DiscoveryEnabled` | The Discover unmanaged software window writes it when you enable an application. |
@@ -48,7 +48,7 @@ Every key of `AppPackager.preferences.json`, `Packagers\citrix-workspace-switche
 | `WorkbenchDataRoot` | File only. It sets the data folder of the Workbench. The variable `APP_PACKAGER_WORKBENCH_ROOT` overrides it. |
 | `Supersedence.InstalledValues` | The command line writes it with `-RecordInstalledValue`. The key is `<application identifier>|<version>`. The Exact guard compares the value with the expected value of a version clause. |
 | `Supersedence.AcceptedExactBlocks` | The command line writes it with `-AcceptExactBlock`. Each entry is `<application identifier>|<version>`. The clause is then written as `Minimum`, and `Replace and uninstall` is blocked for that title. |
-| `Installation.EnableSSON` (Citrix Workspace App) | It follows **Single sign-on** in Options, Applications, Citrix Workspace App, Installation. |
+| `Installation.EnableSSON` (Citrix Workspace App) | It follows **Single Sign-on** in Options, Applications, Citrix Workspace App, Installation. |
 | `DetectedTools` | The tool detects the console, 7-Zip and the Content Prep Tool at start. The Tools section shows them read-only. |
 
 The keys `Intune.Cloud` (`Commercial`, `USGov` or `USGovDoD`; default `Commercial`), `DiscoverySource` (`SqlDatabase` by default, or `AdminService`), `DiscoverySqlInstance`, `DiscoverySqlPort`, `SiteDatabaseSignIn`, `M365Options`, `M365CustomConfig`, `BeyondCompareOptions` and the new keys of `SSMSInstallOptions` and `AdobeReaderInstallOptions` are optional. A file without them loads with their defaults, and every other key keeps its name and its meaning. A name `server\instance,port` in `DiscoverySqlServer` still works, and Options shows it split.

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Change App Packager buttons, headers, field labels and check boxes to Title Case.
+
 ## [2026.12.15.0187] - 2026-12-15
 
 ## App Installer stages without api.github.com
