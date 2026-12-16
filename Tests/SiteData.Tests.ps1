@@ -439,7 +439,7 @@ Describe 'The site code field of Options' {
     It 'is one editable list in the ConfigMgr section' {
         $script:Field.Kind | Should -Be 'ComboText'
         $script:Field.Id | Should -Be 'cm.siteCode'
-        $script:Field.Title | Should -Be 'Site code'
+        $script:Field.Title | Should -Be 'Site Code'
         $script:Field.Pref | Should -Be 'SiteCode'
         $script:Field.Tip | Should -Not -BeNullOrEmpty
     }

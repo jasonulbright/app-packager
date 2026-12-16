@@ -205,7 +205,7 @@
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
 
-                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Display name" Style="{StaticResource WbLabel}"/>
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Display Name" Style="{StaticResource WbLabel}"/>
                         <TextBox   Grid.Row="0" Grid.Column="1" x:Name="txtDisplayName" ToolTip="The application name that ConfigMgr and Intune show." Style="{StaticResource WbField}"/>
                         <TextBlock Grid.Row="0" Grid.Column="2" x:Name="lblDisplayNameSrc" Style="{StaticResource WbSource}"/>
                         <Button    Grid.Row="0" Grid.Column="3" x:Name="btnDisplayNameReset" ToolTip="Use the name of the packager." Content="Reset" Style="{StaticResource InlineButtonStyle}"/>
@@ -221,20 +221,20 @@
                         <TextBlock Grid.Row="2" Grid.Column="2" x:Name="lblDescriptionSrc" Style="{StaticResource WbSource}" VerticalAlignment="Top" Margin="8,4,0,6"/>
                         <Button    Grid.Row="2" Grid.Column="3" x:Name="btnDescriptionReset" ToolTip="Use the description of the packager." Content="Reset" Style="{StaticResource InlineButtonStyle}" VerticalAlignment="Top" Margin="0,0,8,6"/>
 
-                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Application title" Style="{StaticResource WbLabel}"/>
+                        <TextBlock Grid.Row="3" Grid.Column="0" Text="Application Title" Style="{StaticResource WbLabel}"/>
                         <ComboBox  Grid.Row="3" Grid.Column="1" x:Name="cboTitleMode" Style="{StaticResource WbCombo}"
                                    ToolTip="Select a versioned or a perpetual application title."/>
                         <TextBlock Grid.Row="3" Grid.Column="2" x:Name="lblTitleModeSrc" Style="{StaticResource WbSource}"/>
                         <Button    Grid.Row="3" Grid.Column="3" x:Name="btnTitleModeReset" ToolTip="Use the title mode of the packager." Content="Reset" Style="{StaticResource InlineButtonStyle}"/>
 
-                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Profile name" Style="{StaticResource WbLabel}"/>
+                        <TextBlock Grid.Row="4" Grid.Column="0" Text="Profile Name" Style="{StaticResource WbLabel}"/>
                         <TextBox   Grid.Row="4" Grid.Column="1" x:Name="txtProfileName" ToolTip="The name of this application profile." Style="{StaticResource WbField}"/>
 
-                        <TextBlock Grid.Row="5" Grid.Column="0" Text="Stable identity" Style="{StaticResource WbLabel}" FontWeight="Normal"/>
+                        <TextBlock Grid.Row="5" Grid.Column="0" Text="Stable Identity" Style="{StaticResource WbLabel}" FontWeight="Normal"/>
                         <TextBlock Grid.Row="5" Grid.Column="1" x:Name="txtIdentity" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,6"
                                    Foreground="{DynamicResource MahApps.Brushes.Gray1}"/>
 
-                        <TextBlock Grid.Row="6" Grid.Column="0" Text="Source provenance" Style="{StaticResource WbLabel}" FontWeight="Normal"/>
+                        <TextBlock Grid.Row="6" Grid.Column="0" Text="Source Provenance" Style="{StaticResource WbLabel}" FontWeight="Normal"/>
                         <TextBlock Grid.Row="6" Grid.Column="1" x:Name="txtProvenance" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,6"
                                    Foreground="{DynamicResource MahApps.Brushes.Gray1}"/>
 
@@ -304,16 +304,16 @@
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
-                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Effective command" Style="{StaticResource WbLabel}"/>
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="Effective Command" Style="{StaticResource WbLabel}"/>
                         <TextBox   Grid.Row="0" Grid.Column="1" Grid.ColumnSpan="5" x:Name="txtEffectiveCommand" Style="{StaticResource WbField}"
                                    IsReadOnly="True" FontFamily="Cascadia Code, Consolas, Courier New"
                                    ToolTip="The entry command that the build writes for this target."/>
-                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Return codes" Style="{StaticResource WbLabel}"/>
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="Return Codes" Style="{StaticResource WbLabel}"/>
                         <TextBox   Grid.Row="1" Grid.Column="1" x:Name="txtReturnCodes" ToolTip="Return codes and their results, separated by commas; empty inherits." Style="{StaticResource WbField}"
                                    Controls:TextBoxHelper.Watermark="inherit (for example 0,3010=SoftReboot,1641=HardReboot)"/>
                         <TextBlock Grid.Row="1" Grid.Column="2" Text="Reboot" Style="{StaticResource WbLabel}" Margin="14,0,10,6"/>
                         <ComboBox  Grid.Row="1" Grid.Column="3" x:Name="cboRebootPolicy" ToolTip="Choose how the deployment handles a reboot." Style="{StaticResource WbCombo}"/>
-                        <TextBlock Grid.Row="1" Grid.Column="4" Text="Working dir" Style="{StaticResource WbLabel}" Margin="14,0,10,6"/>
+                        <TextBlock Grid.Row="1" Grid.Column="4" Text="Working Dir" Style="{StaticResource WbLabel}" Margin="14,0,10,6"/>
                         <TextBox   Grid.Row="1" Grid.Column="5" x:Name="txtWorkingDirectory" ToolTip="The folder where the command starts; empty inherits." Style="{StaticResource WbField}"
                                    Controls:TextBoxHelper.Watermark="inherit"/>
                     </Grid>
@@ -359,7 +359,7 @@
                             <TextBox   Grid.Row="1" x:Name="txtHookBefore" ToolTip="Commands that run before the generated step." Style="{StaticResource WbCode}" Margin="0,0,0,8"/>
                             <TextBlock Grid.Row="2" Text="After" FontSize="11" Margin="0,0,0,3"/>
                             <TextBox   Grid.Row="3" x:Name="txtHookAfter" ToolTip="Commands that run after the generated step." Style="{StaticResource WbCode}" Margin="0,0,0,6"/>
-                            <CheckBox  Grid.Row="4" x:Name="chkAfterOnFailure" ToolTip="Run the after hook even when the generated step fails." FontSize="11" Content="After hook runs even when the generated step fails"
+                            <CheckBox  Grid.Row="4" x:Name="chkAfterOnFailure" ToolTip="Run the after hook even when the generated step fails." FontSize="11" Content="After Hook Runs Even When the Generated Step Fails"
                                        Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
                         </Grid>
                     </Grid>
@@ -367,7 +367,7 @@
                     <TextBlock Grid.Row="3" x:Name="txtScriptNote" Style="{StaticResource WbNote}" Margin="0,8,0,4"/>
 
                     <DockPanel Grid.Row="4">
-                        <TextBlock DockPanel.Dock="Top" Text="Parse diagnostics" FontSize="11" Margin="0,0,0,3"/>
+                        <TextBlock DockPanel.Dock="Top" Text="Parse Diagnostics" FontSize="11" Margin="0,0,0,3"/>
                         <ListBox x:Name="lstScriptDiagnostics" ToolTip="The syntax problems that the parser found in the script." ItemContainerStyle="{StaticResource ThemedListBoxItemStyle}" FontSize="11" BorderThickness="1"
                                  BorderBrush="{DynamicResource MahApps.Brushes.Gray8}"/>
                     </DockPanel>
@@ -422,33 +422,33 @@
                                     <RowDefinition Height="*"/>
                                 </Grid.RowDefinitions>
 
-                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Registry hive" Style="{StaticResource WbLabel}"/>
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="Registry Hive" Style="{StaticResource WbLabel}"/>
                                 <ComboBox  Grid.Row="0" Grid.Column="1" x:Name="cboDetHive" ToolTip="Choose the registry hive of the key." Style="{StaticResource WbCombo}"/>
-                                <TextBlock Grid.Row="0" Grid.Column="2" Text="Registry view" Style="{StaticResource WbLabel}" Margin="12,0,10,6"/>
+                                <TextBlock Grid.Row="0" Grid.Column="2" Text="Registry View" Style="{StaticResource WbLabel}" Margin="12,0,10,6"/>
                                 <ComboBox  Grid.Row="0" Grid.Column="3" x:Name="cboDetView" ToolTip="Choose the registry view of the key." Style="{StaticResource WbCombo}"/>
 
                                 <TextBlock Grid.Row="1" Grid.Column="0" Text="Key" Style="{StaticResource WbLabel}"/>
                                 <TextBox   Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3" x:Name="txtDetKey" ToolTip="The path of the registry key." Style="{StaticResource WbField}" FontFamily="Cascadia Code, Consolas, Courier New"/>
 
-                                <TextBlock Grid.Row="2" Grid.Column="0" Text="Value name" Style="{StaticResource WbLabel}"/>
+                                <TextBlock Grid.Row="2" Grid.Column="0" Text="Value Name" Style="{StaticResource WbLabel}"/>
                                 <TextBox   Grid.Row="2" Grid.Column="1" x:Name="txtDetValueName" ToolTip="The name of the registry value." Style="{StaticResource WbField}" FontFamily="Cascadia Code, Consolas, Courier New"/>
                                 <TextBlock Grid.Row="2" Grid.Column="2" Text="Operator" Style="{StaticResource WbLabel}" Margin="12,0,10,6"/>
                                 <ComboBox  Grid.Row="2" Grid.Column="3" x:Name="cboDetOperator" ToolTip="Choose how the value is compared with the expected value." Style="{StaticResource WbCombo}"/>
 
-                                <TextBlock Grid.Row="3" Grid.Column="0" Text="Expected value" Style="{StaticResource WbLabel}"/>
+                                <TextBlock Grid.Row="3" Grid.Column="0" Text="Expected Value" Style="{StaticResource WbLabel}"/>
                                 <TextBox   Grid.Row="3" Grid.Column="1" x:Name="txtDetExpected" ToolTip="The value that the detection expects." Style="{StaticResource WbField}" FontFamily="Cascadia Code, Consolas, Courier New"/>
-                                <TextBlock Grid.Row="3" Grid.Column="2" Text="Version binding" Style="{StaticResource WbLabel}" Margin="12,0,10,6"/>
+                                <TextBlock Grid.Row="3" Grid.Column="2" Text="Version Binding" Style="{StaticResource WbLabel}" Margin="12,0,10,6"/>
                                 <ComboBox  Grid.Row="3" Grid.Column="3" x:Name="cboDetVersionBinding" Style="{StaticResource WbCombo}"
                                            ToolTip="Follow the staged version, or pin the expected value."/>
 
-                                <TextBlock Grid.Row="4" Grid.Column="0" Text="File path" Style="{StaticResource WbLabel}"/>
+                                <TextBlock Grid.Row="4" Grid.Column="0" Text="File Path" Style="{StaticResource WbLabel}"/>
                                 <TextBox   Grid.Row="4" Grid.Column="1" x:Name="txtDetFilePath" ToolTip="The folder of the file to detect." Style="{StaticResource WbField}" FontFamily="Cascadia Code, Consolas, Courier New"/>
-                                <TextBlock Grid.Row="4" Grid.Column="2" Text="File name" Style="{StaticResource WbLabel}" Margin="12,0,10,6"/>
+                                <TextBlock Grid.Row="4" Grid.Column="2" Text="File Name" Style="{StaticResource WbLabel}" Margin="12,0,10,6"/>
                                 <TextBox   Grid.Row="4" Grid.Column="3" x:Name="txtDetFileName" ToolTip="The name of the file to detect." Style="{StaticResource WbField}" FontFamily="Cascadia Code, Consolas, Courier New"/>
 
-                                <TextBlock Grid.Row="5" Grid.Column="0" Text="File property" Style="{StaticResource WbLabel}"/>
+                                <TextBlock Grid.Row="5" Grid.Column="0" Text="File Property" Style="{StaticResource WbLabel}"/>
                                 <ComboBox  Grid.Row="5" Grid.Column="1" x:Name="cboDetFileProperty" ToolTip="Choose the file property to compare." Style="{StaticResource WbCombo}"/>
-                                <TextBlock Grid.Row="5" Grid.Column="2" Text="Clause logic" Style="{StaticResource WbLabel}" Margin="12,0,10,6"/>
+                                <TextBlock Grid.Row="5" Grid.Column="2" Text="Clause Logic" Style="{StaticResource WbLabel}" Margin="12,0,10,6"/>
                                 <ComboBox  Grid.Row="5" Grid.Column="3" x:Name="cboDetLogic" Style="{StaticResource WbCombo}"
                                            ToolTip="Combine the clauses with AND, OR, or two groups."/>
 
@@ -491,11 +491,11 @@
                                 </DockPanel>
                             </Border>
                             <CheckBox Grid.Row="2" x:Name="chkIntuneScriptConversion" FontSize="11" Margin="0,8,0,6"
-                                      Content="Allow Intune to publish this rule as a converted detection script"
+                                      Content="Allow Intune to Publish This Rule as a Converted Detection Script"
                                       Controls:ControlsHelper.ContentCharacterCasing="Normal"
                                       ToolTip="Native clauses without an Intune mapping stay blocked until this is chosen explicitly."/>
                             <DockPanel Grid.Row="3">
-                                <TextBlock DockPanel.Dock="Top" Text="Parse diagnostics" FontSize="11" Margin="0,0,0,3"/>
+                                <TextBlock DockPanel.Dock="Top" Text="Parse Diagnostics" FontSize="11" Margin="0,0,0,3"/>
                                 <ListBox x:Name="lstDetectDiagnostics" ToolTip="The syntax problems that the parser found in the detection script." ItemContainerStyle="{StaticResource ThemedListBoxItemStyle}" FontSize="11" BorderThickness="1"
                                          BorderBrush="{DynamicResource MahApps.Brushes.Gray8}"/>
                             </DockPanel>
@@ -521,7 +521,7 @@
                                Text="Requirements decide eligibility; detection decides installed state. Operations are keyed by rule id so adding an application-wide rule cannot silently gate a variant fallback."/>
 
                     <DockPanel Grid.Row="1" Margin="0,0,0,6">
-                        <TextBlock DockPanel.Dock="Left" Text="Requirement operations" Style="{StaticResource WbHeading}" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                        <TextBlock DockPanel.Dock="Left" Text="Requirement Operations" Style="{StaticResource WbHeading}" Margin="0,0,12,0" VerticalAlignment="Center"/>
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                             <ComboBox x:Name="cboReqTemplate" ItemContainerStyle="{StaticResource ThemedComboBoxItemStyle}" Width="200" FontSize="12" Height="28" Margin="0,0,6,0"
                                       ToolTip="Site conditions, named below; a rule attaches one to this application."/>
@@ -551,16 +551,16 @@
                             <ColumnDefinition Width="180"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="Variant split" Style="{StaticResource WbLabel}"/>
+                        <TextBlock Grid.Column="0" Text="Variant Split" Style="{StaticResource WbLabel}"/>
                         <ComboBox  Grid.Column="1" x:Name="cboVariantSplit" Style="{StaticResource WbCombo}"
                                    ToolTip="Stage one application with several deployment types."/>
-                        <TextBlock Grid.Column="2" Text="Install for" Style="{StaticResource WbLabel}" Margin="16,0,10,6"/>
+                        <TextBlock Grid.Column="2" Text="Install For" Style="{StaticResource WbLabel}" Margin="16,0,10,6"/>
                         <ComboBox  Grid.Column="3" x:Name="cboInstallForMode" Style="{StaticResource WbCombo}"
                                    ToolTip="Install for all users or for the signed-in user."/>
                         <TextBlock Grid.Column="4" x:Name="lblVariantSrc" Style="{StaticResource WbSource}"/>
                     </Grid>
 
-                    <TextBlock Grid.Row="4" Text="Variant overrides" Style="{StaticResource WbHeading}"/>
+                    <TextBlock Grid.Row="4" Text="Variant Overrides" Style="{StaticResource WbHeading}"/>
 
                     <DataGrid RowStyle="{StaticResource GridRowStyle}" CellStyle="{StaticResource GridCellStyle}" ColumnHeaderHeight="30" Grid.Row="5" x:Name="dgVariants" ToolTip="The variants of this application." AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
                               GridLinesVisibility="Horizontal" HeadersVisibility="Column" RowHeaderWidth="0" BorderThickness="1"
@@ -574,7 +574,7 @@
                         </DataGrid.Columns>
                     </DataGrid>
 
-                    <TextBlock Grid.Row="6" Text="Site condition names" Style="{StaticResource WbHeading}" Margin="0,12,0,4"/>
+                    <TextBlock Grid.Row="6" Text="Site Condition Names" Style="{StaticResource WbHeading}" Margin="0,12,0,4"/>
                     <TextBlock Grid.Row="7" Style="{StaticResource WbNote}"
                                Text="Shared by every application. A rule attaches to the site global condition with this name, creating it on first use; change a name to reuse a condition your site already has. Saved when a field loses focus."/>
                     <Grid Grid.Row="8" Margin="0,0,0,6">
@@ -588,16 +588,16 @@
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
-                        <TextBlock Grid.Row="0" Grid.Column="0" Text="CPU architecture condition" Style="{StaticResource WbLabel}"/>
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="CPU Architecture Condition" Style="{StaticResource WbLabel}"/>
                         <TextBox   Grid.Row="0" Grid.Column="1" x:Name="txtSiteArchGc" FontSize="12" Height="28" Margin="0,0,0,6"
                                    ToolTip="The name of the global condition that reads the processor architecture."/>
-                        <TextBlock Grid.Row="1" Grid.Column="0" Text="OS language condition" Style="{StaticResource WbLabel}"/>
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="OS Language Condition" Style="{StaticResource WbLabel}"/>
                         <TextBox   Grid.Row="1" Grid.Column="1" x:Name="txtSiteLangGc" FontSize="12" Height="28" Margin="0,0,0,6"
                                    ToolTip="The name of the Operating System Language site condition."/>
-                        <TextBlock Grid.Row="2" Grid.Column="0" Text="VPN condition" Style="{StaticResource WbLabel}"/>
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="VPN Condition" Style="{StaticResource WbLabel}"/>
                         <TextBox   Grid.Row="2" Grid.Column="1" x:Name="txtSiteVpnGc" FontSize="12" Height="28" Margin="0,0,0,6"
                                    ToolTip="The name of the global condition that checks for an active VPN adapter."/>
-                        <TextBlock Grid.Row="3" Grid.Column="0" Text="VPN adapter patterns" Style="{StaticResource WbLabel}"/>
+                        <TextBlock Grid.Row="3" Grid.Column="0" Text="VPN Adapter Patterns" Style="{StaticResource WbLabel}"/>
                         <TextBox   Grid.Row="3" Grid.Column="1" x:Name="txtSiteVpnPatterns" FontSize="12" Height="28"
                                    ToolTip="Adapter descriptions of a VPN client, separated by commas."/>
                     </Grid>
@@ -629,13 +629,13 @@
                                    Text="Both values describe endpoint deployment behavior, not download or staging time. They inherit independently."/>
 
                         <CheckBox  Grid.Row="1" Grid.Column="0" x:Name="chkEstimatedDefault" ToolTip="Use the estimated install time of the packager." FontSize="12" Margin="0,0,10,8"
-                                   Content="Use default estimated install duration" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
+                                   Content="Use Default Estimated Install Duration" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
                         <TextBox   Grid.Row="1" Grid.Column="1" x:Name="txtEstimatedMinutes" ToolTip="The estimated install time in minutes." Style="{StaticResource WbField}"/>
                         <TextBlock Grid.Row="1" Grid.Column="2" Text="minutes" Style="{StaticResource WbLabel}" FontWeight="Normal" Margin="8,0,10,6"/>
                         <TextBlock Grid.Row="1" Grid.Column="3" x:Name="lblEstimatedEffective" Style="{StaticResource WbSource}"/>
 
                         <CheckBox  Grid.Row="2" Grid.Column="0" x:Name="chkMaximumDefault" ToolTip="Use the maximum run time of the packager." FontSize="12" Margin="0,0,10,8"
-                                   Content="Use default maximum runtime" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
+                                   Content="Use Default Maximum Runtime" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
                         <TextBox   Grid.Row="2" Grid.Column="1" x:Name="txtMaximumMinutes" ToolTip="The maximum run time in minutes." Style="{StaticResource WbField}"/>
                         <TextBlock Grid.Row="2" Grid.Column="2" Text="minutes" Style="{StaticResource WbLabel}" FontWeight="Normal" Margin="8,0,10,6"/>
                         <TextBlock Grid.Row="2" Grid.Column="3" x:Name="lblMaximumEffective" Style="{StaticResource WbSource}"/>
@@ -644,17 +644,17 @@
 
                         <TextBlock Grid.Row="4" Grid.ColumnSpan="4" Text="Execution" Style="{StaticResource WbHeading}"/>
 
-                        <TextBlock Grid.Row="5" Grid.Column="0" Text="Install context" Style="{StaticResource WbLabel}"/>
+                        <TextBlock Grid.Row="5" Grid.Column="0" Text="Install Context" Style="{StaticResource WbLabel}"/>
                         <ComboBox  Grid.Row="5" Grid.Column="1" Grid.ColumnSpan="2" x:Name="cboExecContext" ToolTip="Choose whether the install runs as System or as the user." Style="{StaticResource WbCombo}"/>
                         <TextBlock Grid.Row="5" Grid.Column="3" x:Name="lblExecContextSrc" Style="{StaticResource WbSource}"/>
 
-                        <TextBlock Grid.Row="6" Grid.Column="0" Text="Logon requirement" Style="{StaticResource WbLabel}"/>
+                        <TextBlock Grid.Row="6" Grid.Column="0" Text="Logon Requirement" Style="{StaticResource WbLabel}"/>
                         <ComboBox  Grid.Row="6" Grid.Column="1" Grid.ColumnSpan="2" x:Name="cboExecLogon" ToolTip="Choose whether a user must be signed in." Style="{StaticResource WbCombo}"/>
 
-                        <TextBlock Grid.Row="7" Grid.Column="0" Text="User interaction" Style="{StaticResource WbLabel}"/>
+                        <TextBlock Grid.Row="7" Grid.Column="0" Text="User Interaction" Style="{StaticResource WbLabel}"/>
                         <ComboBox  Grid.Row="7" Grid.Column="1" Grid.ColumnSpan="2" x:Name="cboExecInteraction" ToolTip="Choose whether the user sees the install." Style="{StaticResource WbCombo}"/>
 
-                        <TextBlock Grid.Row="8" Grid.Column="0" Text="Script host" Style="{StaticResource WbLabel}"/>
+                        <TextBlock Grid.Row="8" Grid.Column="0" Text="Script Host" Style="{StaticResource WbLabel}"/>
                         <ComboBox  Grid.Row="8" Grid.Column="1" Grid.ColumnSpan="2" x:Name="cboExecScriptHost" Style="{StaticResource WbCombo}"
                                    ToolTip="The host that runs the detection and requirement scripts."/>
                         <Button    Grid.Row="8" Grid.Column="3" x:Name="btnTimingReset" ToolTip="Remove the custom values of this section and use the packager values." Content="Reset Section" Style="{StaticResource InlineButtonStyle}" HorizontalAlignment="Left" Margin="12,0,8,6"/>
@@ -674,7 +674,7 @@
                                Text="Bundled files travel inside the package content. A file only reaches the endpoint when the install script copies it there; destinations are relative to the content root."/>
 
                     <DockPanel Grid.Row="1" Margin="0,0,0,6">
-                        <TextBlock DockPanel.Dock="Left" Text="Custom source files" Style="{StaticResource WbHeading}" Margin="0,0,12,0" VerticalAlignment="Center"/>
+                        <TextBlock DockPanel.Dock="Left" Text="Custom Source Files" Style="{StaticResource WbHeading}" Margin="0,0,12,0" VerticalAlignment="Center"/>
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                             <Button x:Name="btnSourceAddFile" ToolTip="Add a file to the source files." Content="Add File..." Style="{StaticResource InlineButtonStyle}"/>
                             <Button x:Name="btnSourceAddFolder" ToolTip="Add a folder to the source files." Content="Add Folder..." Style="{StaticResource InlineButtonStyle}"/>
@@ -712,7 +712,7 @@
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
 
-                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Default versus custom" Style="{StaticResource WbHeading}" Margin="0,0,0,6"/>
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="Default Versus Custom" Style="{StaticResource WbHeading}" Margin="0,0,0,6"/>
                     <DataGrid RowStyle="{StaticResource GridRowStyle}" CellStyle="{StaticResource GridCellStyle}" ColumnHeaderHeight="30" Grid.Row="1" Grid.Column="0" x:Name="dgDiff" ToolTip="The fields that differ from the packager." AutoGenerateColumns="False" CanUserAddRows="False"
                               CanUserDeleteRows="False" IsReadOnly="True" GridLinesVisibility="Horizontal" HeadersVisibility="Column"
                               RowHeaderWidth="0" BorderThickness="1" BorderBrush="{DynamicResource MahApps.Brushes.Gray8}" FontSize="11">
@@ -723,7 +723,7 @@
                         </DataGrid.Columns>
                     </DataGrid>
 
-                    <TextBlock Grid.Row="0" Grid.Column="2" Text="Compatibility findings" Style="{StaticResource WbHeading}" Margin="0,0,0,6"/>
+                    <TextBlock Grid.Row="0" Grid.Column="2" Text="Compatibility Findings" Style="{StaticResource WbHeading}" Margin="0,0,0,6"/>
                     <DataGrid RowStyle="{StaticResource GridRowStyle}" CellStyle="{StaticResource GridCellStyle}" ColumnHeaderHeight="30" Grid.Row="1" Grid.Column="2" x:Name="dgFindings" ToolTip="The problems that Validate found." AutoGenerateColumns="False" CanUserAddRows="False"
                               CanUserDeleteRows="False" IsReadOnly="True" GridLinesVisibility="Horizontal" HeadersVisibility="Column"
                               RowHeaderWidth="0" BorderThickness="1" BorderBrush="{DynamicResource MahApps.Brushes.Gray8}" FontSize="11">
@@ -734,11 +734,11 @@
                         </DataGrid.Columns>
                     </DataGrid>
 
-                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Resolved plan" Style="{StaticResource WbHeading}"/>
+                    <TextBlock Grid.Row="2" Grid.Column="0" Text="Resolved Plan" Style="{StaticResource WbHeading}"/>
                     <TextBox   Grid.Row="3" Grid.Column="0" x:Name="txtResolvedPlan" ToolTip="The resolved plan of the build." Style="{StaticResource WbCode}" IsReadOnly="True"
                                BorderBrush="{DynamicResource MahApps.Brushes.Gray8}" BorderThickness="1"/>
 
-                    <TextBlock Grid.Row="2" Grid.Column="2" Text="Prior builds" Style="{StaticResource WbHeading}"/>
+                    <TextBlock Grid.Row="2" Grid.Column="2" Text="Prior Builds" Style="{StaticResource WbHeading}"/>
                     <DataGrid RowStyle="{StaticResource GridRowStyle}" CellStyle="{StaticResource GridCellStyle}" ColumnHeaderHeight="30" Grid.Row="3" Grid.Column="2" x:Name="dgBuilds" ToolTip="The earlier builds of this application." AutoGenerateColumns="False" CanUserAddRows="False"
                               CanUserDeleteRows="False" IsReadOnly="True" GridLinesVisibility="Horizontal" HeadersVisibility="Column"
                               RowHeaderWidth="0" BorderThickness="1" BorderBrush="{DynamicResource MahApps.Brushes.Gray8}" FontSize="11">
@@ -770,13 +770,13 @@
 
             <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal">
                 <Border Style="{StaticResource WbChip}">
-                    <TextBlock x:Name="chipContent" FontSize="11" Text="Content build: Not validated"/>
+                    <TextBlock x:Name="chipContent" FontSize="11" Text="Content Build: Not Validated"/>
                 </Border>
                 <Border Style="{StaticResource WbChip}">
-                    <TextBlock x:Name="chipMecm" FontSize="11" Text="ConfigMgr: Not validated"/>
+                    <TextBlock x:Name="chipMecm" FontSize="11" Text="ConfigMgr: Not Validated"/>
                 </Border>
                 <Border Style="{StaticResource WbChip}">
-                    <TextBlock x:Name="chipIntune" FontSize="11" Text="Intune: Not validated"/>
+                    <TextBlock x:Name="chipIntune" FontSize="11" Text="Intune: Not Validated"/>
                 </Border>
             </StackPanel>
 

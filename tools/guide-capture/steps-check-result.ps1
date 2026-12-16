@@ -85,7 +85,7 @@ Section 'check configmgr and export' {
     Click-At ([int]($gr.X + 260)) ([int]($gr.Y + 52))
     [NativeUi]::mouse_event(8, 0, 0, 0, [UIntPtr]::Zero); [NativeUi]::mouse_event(16, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 900
     Shot $win 'check-configmgr-export-menu' -Hover
-    $entry = Get-El $root 'Export Check ConfigMgr results...' -Quiet
+    $entry = Get-El $root 'Export Check ConfigMgr Results...' -Quiet
     if (-not $entry) { throw 'The row menu has no entry Export Check ConfigMgr results...' }
     Click-El $entry; Start-Sleep -Seconds 2
     $target = Join-Path $GuideRoot 'exported-result.csv'

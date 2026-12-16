@@ -267,7 +267,7 @@
                         <TextBlock FontSize="12" TextWrapping="Wrap" Margin="0,0,0,6">
                             <Hyperlink x:Name="lnkUpdateAvailable"
                                        ToolTip="Open the latest release page on GitHub.">
-                                <Run x:Name="runUpdateText" Text="Update available"/>
+                                <Run x:Name="runUpdateText" Text="Update Available"/>
                             </Hyperlink>
                         </TextBlock>
                         <Button x:Name="btnUpdateNow" Content="Update Now"

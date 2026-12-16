@@ -6629,7 +6629,7 @@ $menuCopyLatestVersion.Header = "Copy Latest Version"
 $menuCopyLatestVersion.ToolTip = "Copies the latest version number to the clipboard."
 
 $menuEditApplication = New-Object System.Windows.Controls.MenuItem
-$menuEditApplication.Header = "Edit application..."
+$menuEditApplication.Header = "Edit Application..."
 $menuEditApplication.ToolTip = "Opens this application in the Workbench."
 
 # The CVE source submenu is rebuilt for the selected row each time the menu opens.
@@ -6642,7 +6642,7 @@ $menuCopyCveIds.Header = "Copy CVE IDs"
 $menuCopyCveIds.ToolTip = "Copies the CVE IDs from the last CVE check to the clipboard."
 
 $menuExportCheckResult = New-Object System.Windows.Controls.MenuItem
-$menuExportCheckResult.Header = "Export Check ConfigMgr results..."
+$menuExportCheckResult.Header = "Export Check ConfigMgr Results..."
 $menuExportCheckResult.ToolTip = "Save the result of the last Check ConfigMgr run as a CSV or JSON file."
 $menuSepExport = New-Object System.Windows.Controls.Separator
 $menuSep0 = New-Object System.Windows.Controls.Separator
@@ -7268,23 +7268,23 @@ function New-AppFlowPanel {
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <Controls:ToggleSwitch Grid.Row="0" Grid.Column="3" x:Name="toggleForce" ToolTip="Run the checks even when the cadence has not passed." IsOn="False"
-                                Header="Force on launch (ignore cadence)"
+                                Header="Force on Launch (ignore cadence)"
                                 OnContent="" OffContent="" MinWidth="0"
                                 VerticalAlignment="Center"/>
-        <TextBlock Grid.Row="1" Grid.Column="0" Text="Default destinations" VerticalAlignment="Center" FontSize="12" Margin="0,8,8,0"/>
+        <TextBlock Grid.Row="1" Grid.Column="0" Text="Default Destinations" VerticalAlignment="Center" FontSize="12" Margin="0,8,8,0"/>
         <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,8,0,0"
                     ToolTip="The default destinations of the tracked apps with no selection of their own.">
             <CheckBox x:Name="chkOneClickMecm" ToolTip="Publish to ConfigMgr by default." Content="ConfigMgr" FontSize="12" Margin="0,0,16,0" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
             <CheckBox x:Name="chkOneClickWsus" ToolTip="Publish to WSUS by default." Content="WSUS" FontSize="12" Margin="0,0,16,0" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
             <CheckBox x:Name="chkOneClickIntune" ToolTip="Publish to Intune by default." Content="Intune" FontSize="12" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
         </StackPanel>
-        <TextBlock Grid.Row="2" Grid.Column="0" Text="Existing ConfigMgr app" FontWeight="Bold" VerticalAlignment="Center" FontSize="12" Margin="0,8,8,0"/>
+        <TextBlock Grid.Row="2" Grid.Column="0" Text="Existing ConfigMgr App" FontWeight="Bold" VerticalAlignment="Center" FontSize="12" Margin="0,8,8,0"/>
         <ComboBox ItemContainerStyle="{DynamicResource ThemedComboBoxItemStyle}" Grid.Row="2" Grid.Column="1" x:Name="cboOneClickOnExisting" Width="190" VerticalAlignment="Center" Margin="0,8,0,0"
                   ToolTip="The action when the ConfigMgr application exists with another version.">
             <ComboBoxItem Content="Skip the application" Tag="Skip"/>
             <ComboBoxItem Content="Overwrite it" Tag="Overwrite"/>
         </ComboBox>
-        <TextBlock Grid.Row="3" Grid.Column="0" Text="Default cadence (days)" FontWeight="Bold" VerticalAlignment="Center" FontSize="12" Margin="0,8,8,0"/>
+        <TextBlock Grid.Row="3" Grid.Column="0" Text="Default Cadence (days)" FontWeight="Bold" VerticalAlignment="Center" FontSize="12" Margin="0,8,8,0"/>
         <TextBox Grid.Row="3" Grid.Column="1" x:Name="txtOneClickCadenceDays" Width="360" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,8,0,0" MaxLength="3"
                  ToolTip="Days a version check stays fresh, from 1 to 365."/>
     </Grid>
@@ -7505,7 +7505,7 @@ function New-ProductFilterPanel {
             <ColumnDefinition Width="Auto"/>
             <ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
-        <TextBlock Grid.Column="0" Text="Not offered by Discover" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"
+        <TextBlock Grid.Column="0" Text="Not Offered by Discover" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"
                    ToolTip="Apps that Discover unmanaged software leaves out after Don't ask again for selected."/>
         <TextBlock Grid.Column="1" x:Name="txtDiscoveryDismissed" FontSize="13" VerticalAlignment="Center" Margin="0,0,12,0"/>
         <Button Grid.Column="2" x:Name="btnClearDiscoveryDismissed" Content="Clear List"
@@ -7740,7 +7740,7 @@ function Show-SupersedenceConfirmDialog {
         </Grid.RowDefinitions>
         <TextBlock x:Name="txtIntro" Grid.Row="0" TextWrapping="Wrap" FontSize="12" Margin="0,4,0,12"/>
         <CheckBox  x:Name="chkRemember" ToolTip="Use this answer for the other applications of this run." Grid.Row="1" FontSize="12" Margin="0,0,0,16"
-                   Content="Remember this answer for the other applications of this run"/>
+                   Content="Remember This Answer for the Other Applications of This Run"/>
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
             <Button x:Name="btnSkip" ToolTip="Package the application without the supersedence relation." Content="Skip" Style="{DynamicResource DialogButton}"/>
             <Button x:Name="btnYes" ToolTip="Apply the supersedence relation to the new application."  Content="Yes"  Style="{DynamicResource DialogAccentButton}" IsDefault="True"/>
@@ -7804,7 +7804,7 @@ function Show-ExistingConflictDialog {
         </Grid.RowDefinitions>
         <TextBlock x:Name="txtIntro" Grid.Row="0" TextWrapping="Wrap" FontSize="12" Margin="0,4,0,12"/>
         <CheckBox  x:Name="chkAll" ToolTip="Use this answer for the other conflicts of this run." Grid.Row="1" FontSize="12" Margin="0,0,0,16"
-                   Content="Do this for all remaining conflicts in this run"/>
+                   Content="Do This for All Remaining Conflicts in This Run"/>
         <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
             <Button x:Name="btnSkip" ToolTip="Leave the existing application unchanged."      Content="Skip"          Style="{DynamicResource DialogButton}"/>
             <Button x:Name="btnOverwrite" ToolTip="Update the content and deployment types of the existing application." Content="Overwrite"     Style="{DynamicResource DialogAccentButton}" IsDefault="True"/>
@@ -7863,9 +7863,9 @@ function New-AboutPanel {
                     <Run x:Name="runAboutRepo" Text="github.com"/>
                 </Hyperlink>
             </TextBlock>
-            <TextBlock Grid.Row="2" Grid.Column="0" Text="Last update check" FontSize="12" Margin="0,0,0,6"/>
+            <TextBlock Grid.Row="2" Grid.Column="0" Text="Last Update Check" FontSize="12" Margin="0,0,0,6"/>
             <TextBlock Grid.Row="2" Grid.Column="1" x:Name="txtAboutLastCheck" FontSize="12" Margin="0,0,0,6"/>
-            <TextBlock Grid.Row="3" Grid.Column="0" Text="Latest release" FontSize="12"/>
+            <TextBlock Grid.Row="3" Grid.Column="0" Text="Latest Release" FontSize="12"/>
             <TextBlock Grid.Row="3" Grid.Column="1" x:Name="txtAboutLatest" FontSize="12"/>
         </Grid>
         <StackPanel Orientation="Horizontal">
@@ -8834,9 +8834,9 @@ function Get-OptionsSectionDefinition {
             Id = 'systems'; Title = 'Systems in Use'; Parent = 'connections'; Kind = 'Fields'
             Description = 'Select the systems that AppPackager publishes to. The sidebar disables the button of a system that is not selected.'
             Fields = @(
-                @{ Id = 'sys.configmgr'; Title = 'ConfigMgr'; Kind = 'Check'; Pref = 'Systems.ConfigMgr'; Label = 'Publish to a ConfigMgr site'; Tip = 'Enables the sidebar buttons that read or change the ConfigMgr site.'; Keywords = 'systems in use' }
-                @{ Id = 'sys.intune'; Title = 'Intune'; Kind = 'Check'; Pref = 'Systems.Intune'; Label = 'Publish Win32 apps through Microsoft Graph'; Tip = 'Enables Publish to Intune; it needs the tenant ID, client ID and client secret.'; Keywords = 'systems in use' }
-                @{ Id = 'sys.wsus'; Title = 'WSUS'; Kind = 'Check'; Pref = 'Systems.Wsus'; Label = 'Publish updates to a WSUS server'; Tip = 'Enables Publish to WSUS and WSUS Updates; it needs the WSUS server name.'; Keywords = 'systems in use' }
+                @{ Id = 'sys.configmgr'; Title = 'ConfigMgr'; Kind = 'Check'; Pref = 'Systems.ConfigMgr'; Label = 'Publish to a ConfigMgr Site'; Tip = 'Enables the sidebar buttons that read or change the ConfigMgr site.'; Keywords = 'systems in use' }
+                @{ Id = 'sys.intune'; Title = 'Intune'; Kind = 'Check'; Pref = 'Systems.Intune'; Label = 'Publish Win32 Apps Through Microsoft Graph'; Tip = 'Enables Publish to Intune; it needs the tenant ID, client ID and client secret.'; Keywords = 'systems in use' }
+                @{ Id = 'sys.wsus'; Title = 'WSUS'; Kind = 'Check'; Pref = 'Systems.Wsus'; Label = 'Publish Updates to a WSUS Server'; Tip = 'Enables Publish to WSUS and WSUS Updates; it needs the WSUS server name.'; Keywords = 'systems in use' }
             )
         })
 
@@ -8845,31 +8845,31 @@ function Get-OptionsSectionDefinition {
             Description = 'The site that AppPackager publishes to and reads from.'
             Post = { param($Context, $Page) Initialize-OptionsConfigMgrSection -Context $Context -Page $Page }
             Fields = @(
-                @{ Id = 'cm.siteCode'; Title = 'Site code'; Kind = 'ComboText'; Pref = 'SiteCode'; Keywords = 'site switch sites list data folder'
+                @{ Id = 'cm.siteCode'; Title = 'Site Code'; Kind = 'ComboText'; Pref = 'SiteCode'; Keywords = 'site switch sites list data folder'
                     Tip = 'The ConfigMgr site code, for example ABC; a saved or new code switches the site on OK.'
                     ItemsFrom = { @(Get-AppSiteList | ForEach-Object { [string]$_.Name }) }
                     ToText = { param($Value) $name = Get-AppSiteName; if ($name -and (ConvertFrom-SuiteSiteFolderName -Name $name).SiteCode -ceq [string]$Value) { $name } else { [string]$Value } }
                     FromText = { param($Text) $parsed = ConvertFrom-SuiteSiteFolderName -Name ([string]$Text); if ($parsed) { $script:SiteRequest = $parsed.FolderName; $parsed.SiteCode } else { [string]$Text } }
                     Validate = { param($Text) if ($Text -and -not (Test-SuiteSiteName -Name $Text)) { 'The site code is three letters or digits, for example ABC. SMS, CON, ENV, AUX, NUL and PRN are not allowed. A second environment with the same code is written ABC~2.' } } }
-                @{ Id = 'cm.provider'; Title = 'Site server / SMS Provider'; Kind = 'Text'; Pref = 'ProviderMachineName'; MaxLength = 200; Tip = 'The computer name of the SMS Provider of the site.'; Keywords = 'smsprovider provider site server' }
-                @{ Id = 'cm.discoverySource'; Title = 'Discover source'; Kind = 'Combo'; Pref = 'DiscoverySource'; Default = 'SqlDatabase'; Items = @(@{ Label = 'Site database (SQL)'; Value = 'SqlDatabase' }, @{ Label = 'Administration service (HTTPS)'; Value = 'AdminService' }); Tip = 'Uses the signed-in Windows account and ConfigMgr role for Admin Service reads.'; Keywords = 'discovery inventory admin service rest https sql' }
-                @{ Id = 'cm.dbGroup'; Kind = 'Group'; Title = 'Site database'; Description = 'Discover unmanaged software reads this database. An empty field takes its value from the site definition.' }
-                @{ Id = 'cm.sqlServer'; Title = 'SQL server'; Kind = 'Text'; Pref = 'DiscoverySqlServer'; MaxLength = 200; Tip = 'The host name of the SQL Server that holds the site database.'; Keywords = 'discovery sql discover' }
-                @{ Id = 'cm.sqlInstance'; Title = 'SQL instance'; Kind = 'Text'; Pref = 'DiscoverySqlInstance'; MaxLength = 128; Tip = 'The named instance of the SQL Server; empty uses the default instance.'; Keywords = 'discovery sql discover' }
-                @{ Id = 'cm.sqlPort'; Title = 'SQL port'; Kind = 'Number'; Pref = 'DiscoverySqlPort'; Min = 1; Max = 65535; ZeroIsEmpty = $true; Default = 0; Tip = 'The TCP port of the instance; empty uses port 1433 or SQL Server Browser.'; Keywords = 'discovery sql discover tcp' }
-                @{ Id = 'cm.sqlDatabase'; Title = 'Database name'; Kind = 'Text'; Pref = 'DiscoverySqlDatabase'; MaxLength = 128; Tip = 'The site database name; empty uses CM_ and the site code.'; Keywords = 'discovery sql discover cm_' }
-                @{ Id = 'cm.sqlAccount'; Title = 'Site database account'; Kind = 'Combo'; Pref = 'SiteDatabaseSignIn.Account'; Default = 'SignedInAccount'; KeepUnknown = $true; Items = @(@{ Label = 'Signed-in Windows account'; Value = 'SignedInAccount' }, @{ Label = 'Another Windows account'; Value = 'WindowsAccount' }, @{ Label = 'SQL Server login'; Value = 'SqlLogin' }); Tip = 'The account of the site database connection; it needs db_datareader on the database.'; Keywords = 'discovery sql discover credential user password login' }
-                @{ Id = 'cm.sqlUser'; Title = 'User name'; Kind = 'Text'; Pref = 'SiteDatabaseSignIn.UserName'; MaxLength = 256; Tip = 'DOMAIN\user or user@domain for a Windows account, or the name of the SQL Server login.'; Keywords = 'discovery sql credential account login' }
+                @{ Id = 'cm.provider'; Title = 'Site Server / SMS Provider'; Kind = 'Text'; Pref = 'ProviderMachineName'; MaxLength = 200; Tip = 'The computer name of the SMS Provider of the site.'; Keywords = 'smsprovider provider site server' }
+                @{ Id = 'cm.discoverySource'; Title = 'Discover Source'; Kind = 'Combo'; Pref = 'DiscoverySource'; Default = 'SqlDatabase'; Items = @(@{ Label = 'Site database (SQL)'; Value = 'SqlDatabase' }, @{ Label = 'Administration service (HTTPS)'; Value = 'AdminService' }); Tip = 'Uses the signed-in Windows account and ConfigMgr role for Admin Service reads.'; Keywords = 'discovery inventory admin service rest https sql' }
+                @{ Id = 'cm.dbGroup'; Kind = 'Group'; Title = 'Site Database'; Description = 'Discover unmanaged software reads this database. An empty field takes its value from the site definition.' }
+                @{ Id = 'cm.sqlServer'; Title = 'SQL Server'; Kind = 'Text'; Pref = 'DiscoverySqlServer'; MaxLength = 200; Tip = 'The host name of the SQL Server that holds the site database.'; Keywords = 'discovery sql discover' }
+                @{ Id = 'cm.sqlInstance'; Title = 'SQL Instance'; Kind = 'Text'; Pref = 'DiscoverySqlInstance'; MaxLength = 128; Tip = 'The named instance of the SQL Server; empty uses the default instance.'; Keywords = 'discovery sql discover' }
+                @{ Id = 'cm.sqlPort'; Title = 'SQL Port'; Kind = 'Number'; Pref = 'DiscoverySqlPort'; Min = 1; Max = 65535; ZeroIsEmpty = $true; Default = 0; Tip = 'The TCP port of the instance; empty uses port 1433 or SQL Server Browser.'; Keywords = 'discovery sql discover tcp' }
+                @{ Id = 'cm.sqlDatabase'; Title = 'Database Name'; Kind = 'Text'; Pref = 'DiscoverySqlDatabase'; MaxLength = 128; Tip = 'The site database name; empty uses CM_ and the site code.'; Keywords = 'discovery sql discover cm_' }
+                @{ Id = 'cm.sqlAccount'; Title = 'Site Database Account'; Kind = 'Combo'; Pref = 'SiteDatabaseSignIn.Account'; Default = 'SignedInAccount'; KeepUnknown = $true; Items = @(@{ Label = 'Signed-in Windows account'; Value = 'SignedInAccount' }, @{ Label = 'Another Windows account'; Value = 'WindowsAccount' }, @{ Label = 'SQL Server login'; Value = 'SqlLogin' }); Tip = 'The account of the site database connection; it needs db_datareader on the database.'; Keywords = 'discovery sql discover credential user password login' }
+                @{ Id = 'cm.sqlUser'; Title = 'User Name'; Kind = 'Text'; Pref = 'SiteDatabaseSignIn.UserName'; MaxLength = 256; Tip = 'DOMAIN\user or user@domain for a Windows account, or the name of the SQL Server login.'; Keywords = 'discovery sql credential account login' }
                 @{ Id = 'cm.sqlPassword'; Title = 'Password'; Kind = 'Secret'; Tip = 'Stored with DPAPI for the current Windows user and one SQL Server; empty keeps the saved password.'; Keywords = 'discovery sql credential account login dpapi' }
-                @{ Id = 'cm.sqlTarget'; Title = 'Discover reads'; Kind = 'Status'; Tip = 'The SQL Server name and database that Discover unmanaged software connects to.'; Keywords = 'discovery sql target' }
-                @{ Id = 'cm.shareGroup'; Kind = 'Group'; Title = 'Content source' }
-                @{ Id = 'cm.fileShare'; Title = 'Content share UNC'; Kind = 'Text'; Pref = 'FileShareRoot'; MaxLength = 200; Tip = 'The UNC path of the share that holds the application content sources.'; Keywords = 'file share root unc' }
-                @{ Id = 'cm.siteFileGroup'; Kind = 'Group'; Title = 'Site file'; Description = 'Move the settings of this site to another computer in one file. The file holds names and options only: never a secret, a token or a credential, and no results or history.' }
-                @{ Id = 'cm.siteFile'; Title = 'Site file'; Kind = 'Actions'; Tip = 'Moves the saved settings of the active site to another computer as one zip file.'; Keywords = 'site file export import move computer machine zip'; Buttons = @(
-                    @{ Id = 'export'; Label = 'Export site file...'; Tip = 'Saves the settings of the active site; no secret is written.' }
-                    @{ Id = 'import'; Label = 'Import site file...'; Tip = 'Merges a site file into a site or creates a new site; it asks before it replaces a value.' }
+                @{ Id = 'cm.sqlTarget'; Title = 'Discover Reads'; Kind = 'Status'; Tip = 'The SQL Server name and database that Discover unmanaged software connects to.'; Keywords = 'discovery sql target' }
+                @{ Id = 'cm.shareGroup'; Kind = 'Group'; Title = 'Content Source' }
+                @{ Id = 'cm.fileShare'; Title = 'Content Share UNC'; Kind = 'Text'; Pref = 'FileShareRoot'; MaxLength = 200; Tip = 'The UNC path of the share that holds the application content sources.'; Keywords = 'file share root unc' }
+                @{ Id = 'cm.siteFileGroup'; Kind = 'Group'; Title = 'Site File'; Description = 'Move the settings of this site to another computer in one file. The file holds names and options only: never a secret, a token or a credential, and no results or history.' }
+                @{ Id = 'cm.siteFile'; Title = 'Site File'; Kind = 'Actions'; Tip = 'Moves the saved settings of the active site to another computer as one zip file.'; Keywords = 'site file export import move computer machine zip'; Buttons = @(
+                    @{ Id = 'export'; Label = 'Export Site File...'; Tip = 'Saves the settings of the active site; no secret is written.' }
+                    @{ Id = 'import'; Label = 'Import Site File...'; Tip = 'Merges a site file into a site or creates a new site; it asks before it replaces a value.' }
                 ) }
-                @{ Id = 'cm.console'; Title = 'Console status'; Kind = 'Status'; Tip = 'Shows whether the ConfigMgr console is installed on this computer.'; Keywords = 'adminui' }
+                @{ Id = 'cm.console'; Title = 'Console Status'; Kind = 'Status'; Tip = 'Shows whether the ConfigMgr console is installed on this computer.'; Keywords = 'adminui' }
             )
         })
 
@@ -8880,18 +8880,18 @@ function Get-OptionsSectionDefinition {
             Fields = @(
                 @{ Id = 'wsus.server'; Title = 'Server'; Kind = 'Text'; Pref = 'Wsus.ServerName'; MaxLength = 255; Watermark = 'wsus01.contoso.com'; Tip = 'The WSUS server name, or the top-level software update point.'; Keywords = 'wsus server' }
                 @{ Id = 'wsus.port'; Title = 'Port'; Kind = 'Number'; Pref = 'Wsus.PortNumber'; Min = 1; Max = 65535; Default = 8530; Tip = 'The WSUS port; 8530 for HTTP and 8531 for HTTPS unless the site uses another port.'; Keywords = 'wsus port 8530 8531' }
-                @{ Id = 'wsus.ssl'; Title = 'Use SSL'; Kind = 'Check'; Pref = 'Wsus.UseSsl'; Label = 'Connect to the WSUS administration API over HTTPS'; Tip = 'Switches the port between 8530 and 8531 until you type a custom port.'; Keywords = 'wsus https tls' }
-                @{ Id = 'wsus.certGroup'; Kind = 'Group'; Title = 'Signing certificate'; Description = 'Devices install a locally published update only when the signing certificate is in their Trusted Publishers store, and in Trusted Root Certification Authorities when it is self-signed. The policy Allow signed updates from an intranet Microsoft update service location must be enabled (AcceptTrustedPublisherCerts = 1 under HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate).' }
+                @{ Id = 'wsus.ssl'; Title = 'Use SSL'; Kind = 'Check'; Pref = 'Wsus.UseSsl'; Label = 'Connect to the WSUS Administration API Over HTTPS'; Tip = 'Switches the port between 8530 and 8531 until you type a custom port.'; Keywords = 'wsus https tls' }
+                @{ Id = 'wsus.certGroup'; Kind = 'Group'; Title = 'Signing Certificate'; Description = 'Devices install a locally published update only when the signing certificate is in their Trusted Publishers store, and in Trusted Root Certification Authorities when it is self-signed. The policy Allow signed updates from an intranet Microsoft update service location must be enabled (AcceptTrustedPublisherCerts = 1 under HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate).' }
                 @{ Id = 'wsus.cert'; Title = 'Certificate'; Kind = 'Status'; Tip = 'The signing certificate of the WSUS server; Test Connection reads it.'; Keywords = 'wsus signing certificate' }
-                @{ Id = 'wsus.certActions'; Title = 'Certificate actions'; Kind = 'Actions'; Tip = 'Create, import or export the signing certificate of the WSUS server.'; Keywords = 'pfx self-signed export'; Buttons = @(
-                        @{ Id = 'create'; Label = 'Create self-signed...'; Tip = 'Has the WSUS server create and use a self-signed signing certificate.' }
+                @{ Id = 'wsus.certActions'; Title = 'Certificate Actions'; Kind = 'Actions'; Tip = 'Create, import or export the signing certificate of the WSUS server.'; Keywords = 'pfx self-signed export'; Buttons = @(
+                        @{ Id = 'create'; Label = 'Create Self-Signed...'; Tip = 'Has the WSUS server create and use a self-signed signing certificate.' }
                         @{ Id = 'import'; Label = 'Import PFX...'; Tip = 'Imports a code-signing certificate from a PFX file.' }
-                        @{ Id = 'export'; Label = 'Export certificate...'; Tip = 'Saves the public signing certificate as a .cer file for Group Policy.' }) }
+                        @{ Id = 'export'; Label = 'Export Certificate...'; Tip = 'Saves the public signing certificate as a .cer file for Group Policy.' }) }
                 @{ Id = 'wsus.pubGroup'; Kind = 'Group'; Title = 'Publishing'; Description = 'Each update installs only where an older version of the application is installed. A computer without the application does not get the update.' }
                 @{ Id = 'wsus.classification'; Title = 'Classification'; Kind = 'Combo'; Pref = 'Wsus.Classification'; Width = 260; Default = 'Updates'; ItemsFrom = { @(Get-WsusClassificationNameList | ForEach-Object { @{ Label = (Get-WsusClassificationLabel -Name $_); Value = $_ } }) }; Tip = 'The WSUS classification of the published updates.' }
-                @{ Id = 'wsus.group'; Title = 'Approve for group'; Kind = 'ComboText'; Pref = 'Wsus.ApprovalGroup'; Tip = 'The computer group that gets the update at once; empty approves later.'; Keywords = 'computer group approval' }
-                @{ Id = 'wsus.groupLoad'; Title = 'Computer groups'; Kind = 'Actions'; Tip = 'Loads the computer groups of the WSUS server into the group list.'; Buttons = @(@{ Id = 'load'; Label = 'Load groups'; Tip = 'Reads the computer groups from the WSUS server.' }) }
-                @{ Id = 'wsus.decline'; Title = 'Decline superseded'; Kind = 'Check'; Pref = 'Wsus.DeclineSuperseded'; Label = 'Decline earlier versions of the same application after publishing'; Tip = 'Declines the earlier versions of the application in WSUS.'; Keywords = 'supersedence' }
+                @{ Id = 'wsus.group'; Title = 'Approve for Group'; Kind = 'ComboText'; Pref = 'Wsus.ApprovalGroup'; Tip = 'The computer group that gets the update at once; empty approves later.'; Keywords = 'computer group approval' }
+                @{ Id = 'wsus.groupLoad'; Title = 'Computer Groups'; Kind = 'Actions'; Tip = 'Loads the computer groups of the WSUS server into the group list.'; Buttons = @(@{ Id = 'load'; Label = 'Load Groups'; Tip = 'Reads the computer groups from the WSUS server.' }) }
+                @{ Id = 'wsus.decline'; Title = 'Decline Superseded'; Kind = 'Check'; Pref = 'Wsus.DeclineSuperseded'; Label = 'Decline Earlier Versions of the Same Application After Publishing'; Tip = 'Declines the earlier versions of the application in WSUS.'; Keywords = 'supersedence' }
             )
         })
 
@@ -8902,12 +8902,12 @@ function Get-OptionsSectionDefinition {
                 @{ Id = 'int.cloud'; Title = 'Cloud'; Kind = 'Combo'; Pref = 'Intune.Cloud'; Default = 'Commercial'; Width = 260; Items = $intuneCloudItems; Tip = 'The Microsoft cloud environment for Entra authentication and Microsoft Graph.'; Keywords = 'cloud government gcch dod sovereign' }
                 @{ Id = 'int.tenant'; Title = 'Tenant ID'; Kind = 'Text'; Pref = 'Intune.TenantId'; Tip = 'The Entra tenant ID, as a GUID or a domain name.'; Keywords = 'entra azure' }
                 @{ Id = 'int.client'; Title = 'Client ID'; Kind = 'Text'; Pref = 'Intune.ClientId'; Tip = 'The client ID of an app registration with DeviceManagementApps.ReadWrite.All.'; Keywords = 'app registration graph' }
-                @{ Id = 'int.secret'; Title = 'Client secret'; Kind = 'Secret'; Pref = 'Intune.ClientSecretProtected'; Tip = 'Stored with DPAPI for the current Windows user; empty keeps the saved secret.'; Keywords = 'dpapi' }
-                @{ Id = 'int.drops'; Title = 'Accepted requirement drops'; Kind = 'Text'; Pref = 'Intune.AcceptedRequirementDrops'; Watermark = 'AppPackager:catalog:package-example/default|vpn-connected'
+                @{ Id = 'int.secret'; Title = 'Client Secret'; Kind = 'Secret'; Pref = 'Intune.ClientSecretProtected'; Tip = 'Stored with DPAPI for the current Windows user; empty keeps the saved secret.'; Keywords = 'dpapi' }
+                @{ Id = 'int.drops'; Title = 'Accepted Requirement Drops'; Kind = 'Text'; Pref = 'Intune.AcceptedRequirementDrops'; Watermark = 'AppPackager:catalog:package-example/default|vpn-connected'
                     ToText = { param($Value) (@($Value) -join '; ') }
                     FromText = { param($Text) , @(([string]$Text -split '[;\r\n]+') | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique) }
                     Tip = 'Requirements with no Intune rule that may be left out; separate entries with semicolons.'; Keywords = 'requirement rule drop accept translate gate' }
-                @{ Id = 'int.minWin'; Title = 'Minimum Windows release'; Kind = 'Combo'; Pref = 'Intune.MinimumWindowsRelease'; Default = 'Windows10_21H2'; Width = 260; Items = $windowsReleaseItems; Tip = 'The oldest Windows release that an Intune app is offered to.'; Keywords = 'minimum supported windows release' }
+                @{ Id = 'int.minWin'; Title = 'Minimum Windows Release'; Kind = 'Combo'; Pref = 'Intune.MinimumWindowsRelease'; Default = 'Windows10_21H2'; Width = 260; Items = $windowsReleaseItems; Tip = 'The oldest Windows release that an Intune app is offered to.'; Keywords = 'minimum supported windows release' }
             )
         })
 
@@ -8929,11 +8929,11 @@ function Get-OptionsSectionDefinition {
             Id = 'folders'; Title = 'Folders'; Parent = 'packaging'; Kind = 'Fields'
             Post = { param($Context, $Page) Initialize-OptionsFoldersSection -Context $Context -Page $Page }
             Fields = @(
-                @{ Id = 'pkg.downloadRoot'; Title = 'Download root'; Kind = 'Folder'; Pref = 'DownloadRoot'; MaxLength = 200; Tip = 'The local folder where Stage downloads and builds the installer content.'; Keywords = 'stage download folder' }
-                @{ Id = 'pkg.packagers'; Title = 'Packagers folder'; Kind = 'Status'; Tip = 'The folder that holds the package-*.ps1 files of the catalog.'; Keywords = 'catalog'; Buttons = @(@{ Id = 'open'; Label = 'Open'; Tip = 'Opens the packagers folder in Explorer.' }) }
-                @{ Id = 'pkg.layout'; Title = 'Content layout'; Kind = 'Combo'; Pref = 'ContentLayout'; Default = 'Nested'; Items = @(@{ Label = 'Nested - Applications\Vendor\App\Version'; Value = 'Nested' }, @{ Label = 'Flat - Applications\Vendor-App-Version'; Value = 'Flat' }); Tip = 'Nested keeps the versions of an app together; Flat uses one folder for each package.'; Keywords = 'share folder structure' }
-                @{ Id = 'pkg.reviewGroup'; Kind = 'Group'; Title = 'Before staging'; Description = 'Stage shows the install options of an application that has some, for that run. The saved values are the start. A packager with ReviewBeforeStage: Yes in its header always shows them.' }
-                @{ Id = 'pkg.skipReview'; Title = 'Install options review'; Kind = 'Check'; Pref = 'SkipConfigReview'; Label = 'Skip the review before staging and use the saved values'; Tip = 'Only the Stage button shows the review; batch runs and One Click never do.'; Keywords = 'configuration review stage install options prompt dialog' }
+                @{ Id = 'pkg.downloadRoot'; Title = 'Download Root'; Kind = 'Folder'; Pref = 'DownloadRoot'; MaxLength = 200; Tip = 'The local folder where Stage downloads and builds the installer content.'; Keywords = 'stage download folder' }
+                @{ Id = 'pkg.packagers'; Title = 'Packagers Folder'; Kind = 'Status'; Tip = 'The folder that holds the package-*.ps1 files of the catalog.'; Keywords = 'catalog'; Buttons = @(@{ Id = 'open'; Label = 'Open'; Tip = 'Opens the packagers folder in Explorer.' }) }
+                @{ Id = 'pkg.layout'; Title = 'Content Layout'; Kind = 'Combo'; Pref = 'ContentLayout'; Default = 'Nested'; Items = @(@{ Label = 'Nested - Applications\Vendor\App\Version'; Value = 'Nested' }, @{ Label = 'Flat - Applications\Vendor-App-Version'; Value = 'Flat' }); Tip = 'Nested keeps the versions of an app together; Flat uses one folder for each package.'; Keywords = 'share folder structure' }
+                @{ Id = 'pkg.reviewGroup'; Kind = 'Group'; Title = 'Before Staging'; Description = 'Stage shows the install options of an application that has some, for that run. The saved values are the start. A packager with ReviewBeforeStage: Yes in its header always shows them.' }
+                @{ Id = 'pkg.skipReview'; Title = 'Install Options Review'; Kind = 'Check'; Pref = 'SkipConfigReview'; Label = 'Skip the Review Before Staging and Use the Saved Values'; Tip = 'Only the Stage button shows the review; batch runs and One Click never do.'; Keywords = 'configuration review stage install options prompt dialog' }
             )
         })
 
@@ -8941,10 +8941,10 @@ function Get-OptionsSectionDefinition {
             Id = 'dtdefaults'; Title = 'Deployment Type Defaults'; Parent = 'packaging'; Kind = 'Fields'
             Description = 'The values of every deployment type that Publish to ConfigMgr creates.'
             Fields = @(
-                @{ Id = 'pkg.estimated'; Title = 'Estimated runtime'; Kind = 'Number'; Pref = 'EstimatedRuntimeMins'; Min = 1; Max = 9999; Default = 15; MaxLength = 4; Unit = 'minutes'; Tip = 'The estimated installation time of a new deployment type, in minutes.' }
-                @{ Id = 'pkg.maximum'; Title = 'Maximum runtime'; Kind = 'Number'; Pref = 'MaximumRuntimeMins'; Min = 1; Max = 9999; Default = 30; MaxLength = 4; Unit = 'minutes'; Tip = 'The maximum allowed run time of a new deployment type, in minutes.' }
-                @{ Id = 'pkg.fallback'; Title = 'Fallback distribution points'; Kind = 'Combo'; Pref = 'ContentFallback'; Default = 'Allow'; Items = @(@{ Label = 'Allow - use the site default boundary group'; Value = 'Allow' }, @{ Label = 'Deny - current and neighbor groups only'; Value = 'Deny' }); Tip = 'Controls whether clients fall back to the default site boundary group for content.' }
-                @{ Id = 'pkg.neighbor'; Title = 'Neighbor/default DP'; Kind = 'Combo'; Pref = 'SlowNetworkDeploymentMode'; Default = 'Download'; Items = @(@{ Label = 'Download content and install'; Value = 'Download' }, @{ Label = 'Do not download content'; Value = 'DoNothing' }); Tip = 'The content option for a distribution point in a neighbor or default boundary group.' }
+                @{ Id = 'pkg.estimated'; Title = 'Estimated Runtime'; Kind = 'Number'; Pref = 'EstimatedRuntimeMins'; Min = 1; Max = 9999; Default = 15; MaxLength = 4; Unit = 'minutes'; Tip = 'The estimated installation time of a new deployment type, in minutes.' }
+                @{ Id = 'pkg.maximum'; Title = 'Maximum Runtime'; Kind = 'Number'; Pref = 'MaximumRuntimeMins'; Min = 1; Max = 9999; Default = 30; MaxLength = 4; Unit = 'minutes'; Tip = 'The maximum allowed run time of a new deployment type, in minutes.' }
+                @{ Id = 'pkg.fallback'; Title = 'Fallback Distribution Points'; Kind = 'Combo'; Pref = 'ContentFallback'; Default = 'Allow'; Items = @(@{ Label = 'Allow - use the site default boundary group'; Value = 'Allow' }, @{ Label = 'Deny - current and neighbor groups only'; Value = 'Deny' }); Tip = 'Controls whether clients fall back to the default site boundary group for content.' }
+                @{ Id = 'pkg.neighbor'; Title = 'Neighbor/Default DP'; Kind = 'Combo'; Pref = 'SlowNetworkDeploymentMode'; Default = 'Download'; Items = @(@{ Label = 'Download content and install'; Value = 'Download' }, @{ Label = 'Do not download content'; Value = 'DoNothing' }); Tip = 'The content option for a distribution point in a neighbor or default boundary group.' }
             )
         })
 
@@ -8952,9 +8952,9 @@ function Get-OptionsSectionDefinition {
             Id = 'title'; Title = 'Application Title'; Parent = 'packaging'; Kind = 'Fields'
             Description = 'The naming rule of every Package run. Without a selection, a packager uses its own name.'
             Fields = @(
-                @{ Id = 'title.include'; Title = 'Include version'; Kind = 'Check'; Pref = 'IncludeVersionInTitle'; Label = 'Add the version to each application name'; Tip = 'Creates a separate application for each release.' }
-                @{ Id = 'title.arch'; Title = 'Add architecture'; Kind = 'Check'; Pref = 'AppendArchitectureToTitle'; Label = 'Add the architecture to application names'; Tip = 'Clear it to keep names without (x64), (x86) or (ARM64).' }
-                @{ Id = 'title.remove'; Title = 'Remove version'; Kind = 'Check'; Pref = 'RemoveVersionFromTitle'; Label = 'Remove the release version from the vendor product name'; Tip = 'Keeps one application for all releases; it applies while Include version is off.' }
+                @{ Id = 'title.include'; Title = 'Include Version'; Kind = 'Check'; Pref = 'IncludeVersionInTitle'; Label = 'Add the Version to Each Application Name'; Tip = 'Creates a separate application for each release.' }
+                @{ Id = 'title.arch'; Title = 'Add Architecture'; Kind = 'Check'; Pref = 'AppendArchitectureToTitle'; Label = 'Add the Architecture to Application Names'; Tip = 'Clear it to keep names without (x64), (x86) or (ARM64).' }
+                @{ Id = 'title.remove'; Title = 'Remove Version'; Kind = 'Check'; Pref = 'RemoveVersionFromTitle'; Label = 'Remove the Release Version from the Vendor Product Name'; Tip = 'Keeps one application for all releases; it applies while Include version is off.' }
             )
         })
 
@@ -8962,13 +8962,13 @@ function Get-OptionsSectionDefinition {
             Id = 'postpackaging'; Title = 'Post Packaging'; Parent = 'packaging'; Kind = 'Fields'
             Description = 'The steps that follow the copy of the content, and Publish to ConfigMgr. The test deployment needs automatic distribution and a DP group.'
             Fields = @(
-                @{ Id = 'dist.auto'; Title = 'Distribute content'; Kind = 'Check'; Pref = 'ContentDistribution.AutoDistribute'; Label = 'Run Start-CMContentDistribution after Package'; Tip = 'Distributes the content to the DP group when Package finishes.' }
-                @{ Id = 'dist.group'; Title = 'DP group'; Kind = 'Text'; Pref = 'ContentDistribution.DPGroupName'; MaxLength = 200; Tip = 'The exact name of the distribution point group.'; Keywords = 'distribution point group' }
-                @{ Id = 'dist.test'; Title = 'Test deployment'; Kind = 'Check'; Pref = 'ContentDistribution.DeployToTestCollection'; Label = 'Deploy to the test collection after distribution'; Tip = 'Creates an Available deployment for the test collection.' }
-                @{ Id = 'dist.collection'; Title = 'Test collection'; Kind = 'Text'; Pref = 'ContentDistribution.TestCollectionName'; MaxLength = 255; Tip = 'The exact name of the device collection that receives the test deployment.' }
-                @{ Id = 'dist.user'; Title = 'User collection'; Kind = 'Check'; Pref = 'ContentDistribution.TestCollectionIsUser'; Label = 'The test collection is a user collection'; Tip = 'Deploys to a user collection, limited to All Users, instead of a device collection.' }
-                @{ Id = 'dist.create'; Title = 'Create collection'; Kind = 'Check'; Pref = 'ContentDistribution.CreateTestCollectionIfMissing'; Label = 'Create the collection if it does not exist'; Tip = 'Creates the collection with All Systems as the limiting collection.' }
-                @{ Id = 'dist.verify'; Title = 'Verify content'; Kind = 'Check'; Pref = 'ContentDistribution.VerifyShareContent'; Label = 'Verify the content on the file share with SHA-256 after the copy'; Tip = 'Reads each share file once and compares its SHA-256 with the manifest; slower for large packages.'; Keywords = 'hash checksum integrity' }
+                @{ Id = 'dist.auto'; Title = 'Distribute Content'; Kind = 'Check'; Pref = 'ContentDistribution.AutoDistribute'; Label = 'Run Start-CMContentDistribution After Package'; Tip = 'Distributes the content to the DP group when Package finishes.' }
+                @{ Id = 'dist.group'; Title = 'DP Group'; Kind = 'Text'; Pref = 'ContentDistribution.DPGroupName'; MaxLength = 200; Tip = 'The exact name of the distribution point group.'; Keywords = 'distribution point group' }
+                @{ Id = 'dist.test'; Title = 'Test Deployment'; Kind = 'Check'; Pref = 'ContentDistribution.DeployToTestCollection'; Label = 'Deploy to the Test Collection After Distribution'; Tip = 'Creates an Available deployment for the test collection.' }
+                @{ Id = 'dist.collection'; Title = 'Test Collection'; Kind = 'Text'; Pref = 'ContentDistribution.TestCollectionName'; MaxLength = 255; Tip = 'The exact name of the device collection that receives the test deployment.' }
+                @{ Id = 'dist.user'; Title = 'User Collection'; Kind = 'Check'; Pref = 'ContentDistribution.TestCollectionIsUser'; Label = 'The Test Collection Is a User Collection'; Tip = 'Deploys to a user collection, limited to All Users, instead of a device collection.' }
+                @{ Id = 'dist.create'; Title = 'Create Collection'; Kind = 'Check'; Pref = 'ContentDistribution.CreateTestCollectionIfMissing'; Label = 'Create the Collection If It Does Not Exist'; Tip = 'Creates the collection with All Systems as the limiting collection.' }
+                @{ Id = 'dist.verify'; Title = 'Verify Content'; Kind = 'Check'; Pref = 'ContentDistribution.VerifyShareContent'; Label = 'Verify the Content on the File Share with SHA-256 After the Copy'; Tip = 'Reads each share file once and compares its SHA-256 with the manifest; slower for large packages.'; Keywords = 'hash checksum integrity' }
             )
         })
 
@@ -8985,12 +8985,12 @@ function Get-OptionsSectionDefinition {
                 @{ Id = 'adobe.languages'; Title = 'Languages'; Kind = 'Multi'; Pref = 'AdobeReaderInstallOptions.Languages'; Columns = 6
                     Tip = 'The MUI languages to install; English is always included (LANG_LIST).'
                     Normalize = { param($Values) if (@($Values) -contains 'All') { @('All') } else { @($Values) } }
-                    Items = @(@{ Id = 'All'; Label = 'All languages'; Tip = 'Installs every language of the MUI installer (LANG_LIST=ALL).' }) + @('ca_ES', 'cs_CZ', 'da_DK', 'de_DE', 'es_ES', 'eu_ES', 'fi_FI', 'fr_FR', 'hr_HR', 'hu_HU', 'it_IT', 'ja_JP', 'ko_KR', 'nb_NO', 'nl_NL', 'pl_PL', 'pt_BR', 'ro_RO', 'ru_RU', 'sk_SK', 'sl_SI', 'sv_SE', 'tr_TR', 'uk_UA', 'zh_CN', 'zh_TW' | ForEach-Object { @{ Id = $_; Label = $_ } }) }
-                @{ Id = 'adobe.eula'; Title = 'License agreement'; Kind = 'Check'; Pref = 'AdobeReaderInstallOptions.AcceptEula'; Label = 'Accept the Adobe license agreement (EULA_ACCEPT=YES)'; Tip = 'Accepts the license for all users, so the dialog does not show at first start.' }
-                @{ Id = 'adobe.shortcut'; Title = 'Desktop shortcut'; Kind = 'Check'; Pref = 'AdobeReaderInstallOptions.DisableDesktopShortcut'; Label = 'Do not create the desktop shortcut (DISABLEDESKTOPSHORTCUT=1)'; Tip = 'Skips the desktop shortcut at install and after every update.' }
-                @{ Id = 'adobe.chrome'; Title = 'Chrome extension'; Kind = 'Check'; Pref = 'AdobeReaderInstallOptions.DisableChromeExtension'; Label = 'Do not install the Chrome extension (ENABLE_CHROMEEXT=0)'; Tip = 'Blocks the Adobe Chrome extension at install, for sites that set extensions by policy.' }
-                @{ Id = 'adobe.browser'; Title = 'Browser viewer control'; Kind = 'Check'; Pref = 'AdobeReaderInstallOptions.DisableBrowserIntegration'; Label = 'Do not install the browser viewer control (DISABLE_BROWSER_INTEGRATION=YES)'; Tip = 'Skips the PDF viewer ActiveX control for Internet Explorer.' }
-                @{ Id = 'adobe.update'; Title = 'Update mode'; Kind = 'Combo'; Pref = 'AdobeReaderInstallOptions.UpdateMode'; Default = ''; Width = 460; Items = @($notSet, @{ Label = '0 - check and install manually'; Value = '0' }, @{ Label = '2 - download automatically, user chooses when to install'; Value = '2' }, @{ Label = '3 - install updates automatically'; Value = '3' }, @{ Label = '4 - notify, user chooses to download and install'; Value = '4' }); Tip = 'Sets how Reader updates itself (UPDATE_MODE); use 0 when ConfigMgr updates Reader.' }
+                    Items = @(@{ Id = 'All'; Label = 'All Languages'; Tip = 'Installs every language of the MUI installer (LANG_LIST=ALL).' }) + @('ca_ES', 'cs_CZ', 'da_DK', 'de_DE', 'es_ES', 'eu_ES', 'fi_FI', 'fr_FR', 'hr_HR', 'hu_HU', 'it_IT', 'ja_JP', 'ko_KR', 'nb_NO', 'nl_NL', 'pl_PL', 'pt_BR', 'ro_RO', 'ru_RU', 'sk_SK', 'sl_SI', 'sv_SE', 'tr_TR', 'uk_UA', 'zh_CN', 'zh_TW' | ForEach-Object { @{ Id = $_; Label = $_ } }) }
+                @{ Id = 'adobe.eula'; Title = 'License Agreement'; Kind = 'Check'; Pref = 'AdobeReaderInstallOptions.AcceptEula'; Label = 'Accept the Adobe License Agreement (EULA_ACCEPT=YES)'; Tip = 'Accepts the license for all users, so the dialog does not show at first start.' }
+                @{ Id = 'adobe.shortcut'; Title = 'Desktop Shortcut'; Kind = 'Check'; Pref = 'AdobeReaderInstallOptions.DisableDesktopShortcut'; Label = 'Do Not Create the Desktop Shortcut (DISABLEDESKTOPSHORTCUT=1)'; Tip = 'Skips the desktop shortcut at install and after every update.' }
+                @{ Id = 'adobe.chrome'; Title = 'Chrome Extension'; Kind = 'Check'; Pref = 'AdobeReaderInstallOptions.DisableChromeExtension'; Label = 'Do Not Install the Chrome Extension (ENABLE_CHROMEEXT=0)'; Tip = 'Blocks the Adobe Chrome extension at install, for sites that set extensions by policy.' }
+                @{ Id = 'adobe.browser'; Title = 'Browser Viewer Control'; Kind = 'Check'; Pref = 'AdobeReaderInstallOptions.DisableBrowserIntegration'; Label = 'Do Not Install the Browser Viewer Control (DISABLE_BROWSER_INTEGRATION=YES)'; Tip = 'Skips the PDF viewer ActiveX control for Internet Explorer.' }
+                @{ Id = 'adobe.update'; Title = 'Update Mode'; Kind = 'Combo'; Pref = 'AdobeReaderInstallOptions.UpdateMode'; Default = ''; Width = 460; Items = @($notSet, @{ Label = '0 - check and install manually'; Value = '0' }, @{ Label = '2 - download automatically, user chooses when to install'; Value = '2' }, @{ Label = '3 - install updates automatically'; Value = '3' }, @{ Label = '4 - notify, user chooses to download and install'; Value = '4' }); Tip = 'Sets how Reader updates itself (UPDATE_MODE); use 0 when ConfigMgr updates Reader.' }
             )
         })
 
@@ -8999,10 +8999,10 @@ function Get-OptionsSectionDefinition {
             Keywords = 'application grid architecture package source type x64 x86 arm64 install scope system user supersedence version title version rule detection greater equal'
             Description = 'One row for each application that the packagers offer. The Columns button chooses the columns, and the search box filters the rows. A cell that does not apply to an application is closed, and its tooltip says why. The runtime and reboot columns are fields of the Workbench profile of the application; the detection, the requirements and the distribution targets stay in the Application Workbench. Supersedence is off for every application until you turn it on, as a default or for one application. An application with supersedence on keeps the version in its title, so each release is its own application. At Package, the older version (same title and vendor, the highest version below this one) is looked up and you confirm the supersedence first. Version Rule sets the operator of the version clause in the detection of the application that is packaged. Follow the default uses the default in the three fields below. The command line options -VersionRule and -Supersedence outrank these values.'
             Fields = @(
-                @{ Id = 'sup.cmRule'; Title = 'Version rule, ConfigMgr'; Kind = 'Combo'; Pref = 'Supersedence.ConfigMgrVersionRule'; Default = 'Minimum'; Width = 260; Items = $versionRuleItems; Tip = 'Exact writes IsEquals when the installed value equals the expected value.'; Keywords = 'detection operator equals greater' }
-                @{ Id = 'sup.inRule'; Title = 'Version rule, Intune'; Kind = 'Combo'; Pref = 'Supersedence.IntuneVersionRule'; Default = 'Minimum'; Width = 260; Items = $versionRuleItems; Tip = 'Exact writes the operator equal to the version rule of the Intune detection.'; Keywords = 'detection operator equal greater' }
-                @{ Id = 'sup.mode'; Title = 'Supersedence mode, ConfigMgr'; Kind = 'Combo'; Pref = 'Supersedence.Mode'; Default = 'Off'; Width = 260; Items = $supersedenceModeItems; Tip = 'The default for every application that follows the default.'; Keywords = 'replace uninstall older version' }
-                @{ Id = 'sup.apps'; Title = 'By application'; Kind = 'Custom'; FullWidth = $true; Tip = 'The settings of each application, and the bulk actions for them.'; Keywords = 'application bulk checked all none override source type install scope supersedence version title rule'
+                @{ Id = 'sup.cmRule'; Title = 'Version Rule, ConfigMgr'; Kind = 'Combo'; Pref = 'Supersedence.ConfigMgrVersionRule'; Default = 'Minimum'; Width = 260; Items = $versionRuleItems; Tip = 'Exact writes IsEquals when the installed value equals the expected value.'; Keywords = 'detection operator equals greater' }
+                @{ Id = 'sup.inRule'; Title = 'Version Rule, Intune'; Kind = 'Combo'; Pref = 'Supersedence.IntuneVersionRule'; Default = 'Minimum'; Width = 260; Items = $versionRuleItems; Tip = 'Exact writes the operator equal to the version rule of the Intune detection.'; Keywords = 'detection operator equal greater' }
+                @{ Id = 'sup.mode'; Title = 'Supersedence Mode, ConfigMgr'; Kind = 'Combo'; Pref = 'Supersedence.Mode'; Default = 'Off'; Width = 260; Items = $supersedenceModeItems; Tip = 'The default for every application that follows the default.'; Keywords = 'replace uninstall older version' }
+                @{ Id = 'sup.apps'; Title = 'By Application'; Kind = 'Custom'; FullWidth = $true; Tip = 'The settings of each application, and the bulk actions for them.'; Keywords = 'application bulk checked all none override source type install scope supersedence version title rule'
                     Build = { param($Field, $Context) New-OptionsApplicationGrid -Context $Context } }
             )
         })
@@ -9010,9 +9010,9 @@ function Get-OptionsSectionDefinition {
     $sections.Add(@{
             Id = 'bc5'; Title = 'Beyond Compare 5'; Parent = 'applications'; Kind = 'Fields'
             Fields = @(
-                @{ Id = 'bc.key'; Title = 'License key file'; Kind = 'File'; Pref = 'BeyondCompareKeyFile'; Filter = 'License key file (BC5Key.txt)|BC5Key.txt|Text files (*.txt)|*.txt|All files (*.*)|*.*'; Tip = 'The BC5Key.txt file from Scooter Software; Stage and Package require it.'; Keywords = 'bc5key license' }
-                @{ Id = 'bc.remote'; Title = 'Remote profiles'; Kind = 'Check'; Pref = 'BeyondCompareOptions.DisableRemoteProfiles'; Label = 'Turn off FTP, SFTP, WebDAV and cloud profiles (/DisableRemoteProfiles)'; Tip = 'Needs Beyond Compare 5.2 or later.' }
-                @{ Id = 'bc.passwords'; Title = 'Saved passwords'; Kind = 'Check'; Pref = 'BeyondCompareOptions.DisableSavedPasswords'; Label = 'Do not save passwords on disk (/DisableSavedPasswords)'; Tip = 'Needs Beyond Compare 5.2 or later.' }
+                @{ Id = 'bc.key'; Title = 'License Key File'; Kind = 'File'; Pref = 'BeyondCompareKeyFile'; Filter = 'License key file (BC5Key.txt)|BC5Key.txt|Text files (*.txt)|*.txt|All files (*.*)|*.*'; Tip = 'The BC5Key.txt file from Scooter Software; Stage and Package require it.'; Keywords = 'bc5key license' }
+                @{ Id = 'bc.remote'; Title = 'Remote Profiles'; Kind = 'Check'; Pref = 'BeyondCompareOptions.DisableRemoteProfiles'; Label = 'Turn Off FTP, SFTP, WebDAV and Cloud Profiles (/DisableRemoteProfiles)'; Tip = 'Needs Beyond Compare 5.2 or later.' }
+                @{ Id = 'bc.passwords'; Title = 'Saved Passwords'; Kind = 'Check'; Pref = 'BeyondCompareOptions.DisableSavedPasswords'; Label = 'Do Not Save Passwords on Disk (/DisableSavedPasswords)'; Tip = 'Needs Beyond Compare 5.2 or later.' }
             )
         })
 
@@ -9033,44 +9033,44 @@ function Get-OptionsSectionDefinition {
             Description = 'The switches of the Current Release and LTSR packagers, in six groups: store, installation, plug-ins and add-ons, update and telemetry, store policy and components.'
             Post = { param($Context, $Page) Initialize-OptionsCitrixSection -Context $Context -Page $Page }
             Fields = @(
-                @{ Id = 'cwa.preview'; Title = 'Command-line preview'; Kind = 'Actions'; Tip = 'Shows the install command line that the Current Release and LTSR packagers build.'; Keywords = 'cwa citrix arguments'; Buttons = @(@{ Id = 'preview'; Label = 'Preview'; Tip = 'Shows the command line for both streams.' }) }
+                @{ Id = 'cwa.preview'; Title = 'Command-Line Preview'; Kind = 'Actions'; Tip = 'Shows the install command line that the Current Release and LTSR packagers build.'; Keywords = 'cwa citrix arguments'; Buttons = @(@{ Id = 'preview'; Label = 'Preview'; Tip = 'Shows the command line for both streams.' }) }
                 @{ Id = 'cwa.storeGroup'; Kind = 'Group'; Title = 'Store' }
-                @{ Id = 'cwa.storeName'; Title = 'Store name'; Kind = 'Text'; Pref = 'cwa:Store.Name'; Tip = 'The friendly name of the StoreFront store (STORE0).' }
+                @{ Id = 'cwa.storeName'; Title = 'Store Name'; Kind = 'Text'; Pref = 'cwa:Store.Name'; Tip = 'The friendly name of the StoreFront store (STORE0).' }
                 @{ Id = 'cwa.storeUrl'; Title = 'Store URL'; Kind = 'Text'; Pref = 'cwa:Store.Url'; Tip = 'STORE0 URL: StoreFront https://host/Citrix/Store/discovery, Gateway https://host#StoreName.'; Keywords = 'storefront gateway' }
                 @{ Id = 'cwa.installGroup'; Kind = 'Group'; Title = 'Installation' }
-                @{ Id = 'cwa.clean'; Title = 'Clean install'; Kind = 'Check'; Pref = 'cwa:Installation.CleanInstall'; Label = 'Remove leftover configuration before install (/CleanInstall)'; Tip = 'Removes configuration and registry data of an earlier installation before the install.' }
-                @{ Id = 'cwa.sso'; Title = 'Single sign-on'; Kind = 'Check'; Pref = 'cwa:Installation.IncludeSSON'; Label = 'Install the SSO component (/includeSSON, ENABLE_SSON=Yes)'; Tip = 'Installs the SSO component and turns on domain pass-through authentication.' }
-                @{ Id = 'cwa.appprot'; Title = 'App Protection'; Kind = 'Check'; Pref = 'cwa:Installation.AppProtection'; Label = 'Start the App Protection component (startAppProtection)'; Tip = 'Starts the component; the installer already installs it, and it needs an admin install.' }
-                @{ Id = 'cwa.prelaunch'; Title = 'Session pre-launch'; Kind = 'Check'; Pref = 'cwa:Installation.SessionPreLaunch'; Label = 'Pre-launch a session at logon (ENABLEPRELAUNCH)'; Tip = 'Starts a Citrix session at logon so that applications start faster.' }
-                @{ Id = 'cwa.selfservice'; Title = 'Self-service mode'; Kind = 'Check'; Pref = 'cwa:Installation.SelfServiceMode'; Label = 'Show the self-service window (SELFSERVICEMODE)'; Tip = 'Shows the Citrix Workspace self-service window; cleared hides it.' }
-                @{ Id = 'cwa.forceinstall'; Title = 'Force install'; Kind = 'Check'; Pref = 'cwa:Installation.ForceInstall'; Label = 'Clean old Citrix data after a failed install (/forceinstall)'; Tip = 'Cleans old data when an install or upgrade fails; use it for a retry package.' }
-                @{ Id = 'cwa.featuresGroup'; Kind = 'Group'; Title = 'Features and client name' }
-                @{ Id = 'cwa.bidir'; Title = 'Content redirection'; Kind = 'Check'; Pref = 'cwa:Installation.BidirContentRedirection'; Label = 'Allow redirection in both directions (ALLOW_BIDIRCONTENTREDIRECTION=1)'; Tip = 'Allows content redirection between the client and the host in both directions.' }
-                @{ Id = 'cwa.hostedurl'; Title = 'URL redirection'; Kind = 'Check'; Pref = 'cwa:Installation.ClientHostedAppsUrl'; Label = 'Turn on URL redirection (ALLOW_CLIENTHOSTEDAPPSURL=1)'; Tip = 'Turns on URL redirection on the device.' }
+                @{ Id = 'cwa.clean'; Title = 'Clean Install'; Kind = 'Check'; Pref = 'cwa:Installation.CleanInstall'; Label = 'Remove Leftover Configuration Before Install (/CleanInstall)'; Tip = 'Removes configuration and registry data of an earlier installation before the install.' }
+                @{ Id = 'cwa.sso'; Title = 'Single Sign-on'; Kind = 'Check'; Pref = 'cwa:Installation.IncludeSSON'; Label = 'Install the SSO Component (/includeSSON, ENABLE_SSON=Yes)'; Tip = 'Installs the SSO component and turns on domain pass-through authentication.' }
+                @{ Id = 'cwa.appprot'; Title = 'App Protection'; Kind = 'Check'; Pref = 'cwa:Installation.AppProtection'; Label = 'Start the App Protection Component (startAppProtection)'; Tip = 'Starts the component; the installer already installs it, and it needs an admin install.' }
+                @{ Id = 'cwa.prelaunch'; Title = 'Session Pre-Launch'; Kind = 'Check'; Pref = 'cwa:Installation.SessionPreLaunch'; Label = 'Pre-Launch a Session at Logon (ENABLEPRELAUNCH)'; Tip = 'Starts a Citrix session at logon so that applications start faster.' }
+                @{ Id = 'cwa.selfservice'; Title = 'Self-Service Mode'; Kind = 'Check'; Pref = 'cwa:Installation.SelfServiceMode'; Label = 'Show the Self-Service Window (SELFSERVICEMODE)'; Tip = 'Shows the Citrix Workspace self-service window; cleared hides it.' }
+                @{ Id = 'cwa.forceinstall'; Title = 'Force Install'; Kind = 'Check'; Pref = 'cwa:Installation.ForceInstall'; Label = 'Clean Old Citrix Data After a Failed Install (/forceinstall)'; Tip = 'Cleans old data when an install or upgrade fails; use it for a retry package.' }
+                @{ Id = 'cwa.featuresGroup'; Kind = 'Group'; Title = 'Features and Client Name' }
+                @{ Id = 'cwa.bidir'; Title = 'Content Redirection'; Kind = 'Check'; Pref = 'cwa:Installation.BidirContentRedirection'; Label = 'Allow Redirection in Both Directions (ALLOW_BIDIRCONTENTREDIRECTION=1)'; Tip = 'Allows content redirection between the client and the host in both directions.' }
+                @{ Id = 'cwa.hostedurl'; Title = 'URL Redirection'; Kind = 'Check'; Pref = 'cwa:Installation.ClientHostedAppsUrl'; Label = 'Turn on URL Redirection (ALLOW_CLIENTHOSTEDAPPSURL=1)'; Tip = 'Turns on URL redirection on the device.' }
                 @{ Id = 'cwa.laa'; Title = 'Local App Access'; Kind = 'Check'; Pref = 'cwa:Installation.ForceLaa'; Label = 'Install Local App Access (FORCE_LAA=1)'; Tip = 'Installs Local App Access; it needs an admin install.' }
-                @{ Id = 'cwa.legacyicons'; Title = 'File-type icons'; Kind = 'Check'; Pref = 'cwa:Installation.LegacyFtaIcons'; Label = 'Hide file-type icons of subscribed apps (LEGACYFTAICONS=True)'; Tip = 'Hides the file-type icons of subscribed apps.' }
+                @{ Id = 'cwa.legacyicons'; Title = 'File-Type Icons'; Kind = 'Check'; Pref = 'cwa:Installation.LegacyFtaIcons'; Label = 'Hide File-Type Icons of Subscribed Apps (LEGACYFTAICONS=True)'; Tip = 'Hides the file-type icons of subscribed apps.' }
                 @{ Id = 'cwa.disablesetting'; Title = 'Advanced Preferences'; Kind = 'Combo'; Pref = 'cwa:Installation.DisableSetting'; Default = ''; Width = 300; Items = @($notSet, @{ Label = '0 - show Shortcuts and Reconnect'; Value = '0' }, @{ Label = '1 - show Reconnect only'; Value = '1' }, @{ Label = '2 - show Shortcuts only'; Value = '2' }, @{ Label = '3 - hide both'; Value = '3' }); Tip = 'Hides the Shortcuts and Reconnect options in Advanced Preferences (DisableSetting).' }
-                @{ Id = 'cwa.clientname'; Title = 'Client name'; Kind = 'Text'; Pref = 'cwa:Installation.ClientName'; MaxLength = 20; Tip = 'A fixed client device name; empty uses the computer name.'; Keywords = 'client_name dynamic' }
-                @{ Id = 'cwa.pluginsGroup'; Kind = 'Group'; Title = 'Plugins and add-ons' }
-                @{ Id = 'cwa.teams'; Title = 'MS Teams VDI plugin'; Kind = 'Check'; Pref = 'cwa:Plugins.MSTeamsPlugin'; Label = 'Install the plug-in (/InstallMSTeamsPlugin)'; Tip = 'Current Release only; the LTSR packagers ignore this setting.' }
-                @{ Id = 'cwa.zoom'; Title = 'Zoom VDI plugin'; Kind = 'Check'; Pref = 'cwa:Plugins.ZoomPlugin'; Label = 'Install the plug-in (Installzoomplugin, ADDONS=ZoomVDIPlugin)'; Tip = 'Current Release adds Installzoomplugin=N when cleared; LTSR adds ADDONS=ZoomVDIPlugin when set.' }
-                @{ Id = 'cwa.webex'; Title = 'WebEx VDI plugin'; Kind = 'Check'; Pref = 'cwa:Plugins.WebExPlugin'; Label = 'Install the plug-in (ADDONS=WebexVDIPlugin)'; Tip = 'Installs the WebEx VDI plugin engine.' }
-                @{ Id = 'cwa.uber'; Title = 'uberAgent'; Kind = 'Check'; Pref = 'cwa:Plugins.UberAgent'; Label = 'Install or upgrade uberAgent (/InstallUberAgent)'; Tip = 'Installs or upgrades the uberAgent monitoring plug-in.' }
-                @{ Id = 'cwa.uberskip'; Title = 'uberAgent upgrade'; Kind = 'Check'; Pref = 'cwa:Plugins.UberAgentSkipUpgrade'; Label = 'Skip the upgrade when uberAgent is present (/SkipUberAgentUpgrade)'; Tip = 'Installs uberAgent only when it is not on the device yet.' }
-                @{ Id = 'cwa.epa'; Title = 'EPA client'; Kind = 'Check'; Pref = 'cwa:Plugins.EPAClient'; Label = 'Install the EPA client (cleared adds InstallEPAClient=N)'; Tip = 'The Endpoint Analysis client for device posture checks.' }
-                @{ Id = 'cwa.sr'; Title = 'Session Recording agent'; Kind = 'Check'; Pref = 'cwa:Plugins.SessionRecording'; Label = 'Install the agent (/InstallSRAgent)'; Tip = 'Current Release only; the LTSR packagers ignore this setting.' }
-                @{ Id = 'cwa.srskip'; Title = 'Session Recording upgrade'; Kind = 'Check'; Pref = 'cwa:Plugins.SkipSRAgentUpgrade'; Label = 'Keep the agent that is on the device (/SkipSRAgentUpgrade)'; Tip = 'Keeps an installed Session Recording agent; Current Release only.' }
-                @{ Id = 'cwa.updateGroup'; Kind = 'Group'; Title = 'Update and telemetry' }
-                @{ Id = 'cwa.autoupdate'; Title = 'Auto-update'; Kind = 'Combo'; Pref = 'cwa:UpdateAndTelemetry.AutoUpdateCheck'; Default = ''; Width = 200; Items = @($notSet, @{ Label = 'auto'; Value = 'auto' }, @{ Label = 'manual'; Value = 'manual' }, @{ Label = 'disabled'; Value = 'disabled' }); Tip = 'AutoUpdateCheck; (not set) omits the switch and the installer default applies.' }
-                @{ Id = 'cwa.stream'; Title = 'Update stream'; Kind = 'Combo'; Pref = 'cwa:UpdateAndTelemetry.AutoUpdateStream'; Default = ''; Width = 200; Items = @($notSet, @{ Label = 'LTSR'; Value = 'LTSR' }, @{ Label = 'Current'; Value = 'Current' }); Tip = 'AutoUpdateStream; it works only when Auto-update is set.' }
-                @{ Id = 'cwa.rollout'; Title = 'Rollout priority'; Kind = 'Combo'; Pref = 'cwa:UpdateAndTelemetry.AURolloutPriority'; Default = ''; Width = 200; Items = @($notSet, @{ Label = 'Auto'; Value = 'Auto' }, @{ Label = 'Fast'; Value = 'Fast' }, @{ Label = 'Medium'; Value = 'Medium' }, @{ Label = 'Slow'; Value = 'Slow' }); Tip = 'AURolloutPriority; it works only when Auto-update is set.' }
-                @{ Id = 'cwa.ceip'; Title = 'CEIP and telemetry'; Kind = 'Check'; Pref = 'cwa:UpdateAndTelemetry.EnableCEIP'; Label = 'Join the Customer Experience Improvement Program (EnableCEIP)'; Tip = 'Sends Citrix usage data when selected.' }
-                @{ Id = 'cwa.tracing'; Title = 'Always-on tracing'; Kind = 'Check'; Pref = 'cwa:UpdateAndTelemetry.EnableTracing'; Label = 'Turn on always-on diagnostic tracing (EnableTracing)'; Tip = 'Writes diagnostic traces on the device.' }
-                @{ Id = 'cwa.policyGroup'; Kind = 'Group'; Title = 'Store policy' }
-                @{ Id = 'cwa.addstore'; Title = 'Allow add store'; Kind = 'Combo'; Pref = 'cwa:StorePolicy.AllowAddStore'; Default = ''; Width = 280; Items = $cwaPolicyItems; Tip = 'ALLOWADDSTORE; (not set) omits the switch and the installer default S applies.' }
-                @{ Id = 'cwa.savepwd'; Title = 'Allow save password'; Kind = 'Combo'; Pref = 'cwa:StorePolicy.AllowSavePwd'; Default = ''; Width = 280; Items = $cwaPolicyItems; Tip = 'ALLOWSAVEPWD; (not set) omits the switch and the installer default S applies.' }
+                @{ Id = 'cwa.clientname'; Title = 'Client Name'; Kind = 'Text'; Pref = 'cwa:Installation.ClientName'; MaxLength = 20; Tip = 'A fixed client device name; empty uses the computer name.'; Keywords = 'client_name dynamic' }
+                @{ Id = 'cwa.pluginsGroup'; Kind = 'Group'; Title = 'Plugins and Add-Ons' }
+                @{ Id = 'cwa.teams'; Title = 'MS Teams VDI Plugin'; Kind = 'Check'; Pref = 'cwa:Plugins.MSTeamsPlugin'; Label = 'Install the Plug-in (/InstallMSTeamsPlugin)'; Tip = 'Current Release only; the LTSR packagers ignore this setting.' }
+                @{ Id = 'cwa.zoom'; Title = 'Zoom VDI Plugin'; Kind = 'Check'; Pref = 'cwa:Plugins.ZoomPlugin'; Label = 'Install the Plug-in (Installzoomplugin, ADDONS=ZoomVDIPlugin)'; Tip = 'Current Release adds Installzoomplugin=N when cleared; LTSR adds ADDONS=ZoomVDIPlugin when set.' }
+                @{ Id = 'cwa.webex'; Title = 'WebEx VDI Plugin'; Kind = 'Check'; Pref = 'cwa:Plugins.WebExPlugin'; Label = 'Install the Plug-in (ADDONS=WebexVDIPlugin)'; Tip = 'Installs the WebEx VDI plugin engine.' }
+                @{ Id = 'cwa.uber'; Title = 'uberAgent'; Kind = 'Check'; Pref = 'cwa:Plugins.UberAgent'; Label = 'Install or Upgrade uberAgent (/InstallUberAgent)'; Tip = 'Installs or upgrades the uberAgent monitoring plug-in.' }
+                @{ Id = 'cwa.uberskip'; Title = 'uberAgent Upgrade'; Kind = 'Check'; Pref = 'cwa:Plugins.UberAgentSkipUpgrade'; Label = 'Skip the Upgrade When uberAgent Is Present (/SkipUberAgentUpgrade)'; Tip = 'Installs uberAgent only when it is not on the device yet.' }
+                @{ Id = 'cwa.epa'; Title = 'EPA Client'; Kind = 'Check'; Pref = 'cwa:Plugins.EPAClient'; Label = 'Install the EPA Client (cleared adds InstallEPAClient=N)'; Tip = 'The Endpoint Analysis client for device posture checks.' }
+                @{ Id = 'cwa.sr'; Title = 'Session Recording Agent'; Kind = 'Check'; Pref = 'cwa:Plugins.SessionRecording'; Label = 'Install the Agent (/InstallSRAgent)'; Tip = 'Current Release only; the LTSR packagers ignore this setting.' }
+                @{ Id = 'cwa.srskip'; Title = 'Session Recording Upgrade'; Kind = 'Check'; Pref = 'cwa:Plugins.SkipSRAgentUpgrade'; Label = 'Keep the Agent That Is on the Device (/SkipSRAgentUpgrade)'; Tip = 'Keeps an installed Session Recording agent; Current Release only.' }
+                @{ Id = 'cwa.updateGroup'; Kind = 'Group'; Title = 'Update and Telemetry' }
+                @{ Id = 'cwa.autoupdate'; Title = 'Auto-Update'; Kind = 'Combo'; Pref = 'cwa:UpdateAndTelemetry.AutoUpdateCheck'; Default = ''; Width = 200; Items = @($notSet, @{ Label = 'auto'; Value = 'auto' }, @{ Label = 'manual'; Value = 'manual' }, @{ Label = 'disabled'; Value = 'disabled' }); Tip = 'AutoUpdateCheck; (not set) omits the switch and the installer default applies.' }
+                @{ Id = 'cwa.stream'; Title = 'Update Stream'; Kind = 'Combo'; Pref = 'cwa:UpdateAndTelemetry.AutoUpdateStream'; Default = ''; Width = 200; Items = @($notSet, @{ Label = 'LTSR'; Value = 'LTSR' }, @{ Label = 'Current'; Value = 'Current' }); Tip = 'AutoUpdateStream; it works only when Auto-update is set.' }
+                @{ Id = 'cwa.rollout'; Title = 'Rollout Priority'; Kind = 'Combo'; Pref = 'cwa:UpdateAndTelemetry.AURolloutPriority'; Default = ''; Width = 200; Items = @($notSet, @{ Label = 'Auto'; Value = 'Auto' }, @{ Label = 'Fast'; Value = 'Fast' }, @{ Label = 'Medium'; Value = 'Medium' }, @{ Label = 'Slow'; Value = 'Slow' }); Tip = 'AURolloutPriority; it works only when Auto-update is set.' }
+                @{ Id = 'cwa.ceip'; Title = 'CEIP and Telemetry'; Kind = 'Check'; Pref = 'cwa:UpdateAndTelemetry.EnableCEIP'; Label = 'Join the Customer Experience Improvement Program (EnableCEIP)'; Tip = 'Sends Citrix usage data when selected.' }
+                @{ Id = 'cwa.tracing'; Title = 'Always-on Tracing'; Kind = 'Check'; Pref = 'cwa:UpdateAndTelemetry.EnableTracing'; Label = 'Turn on Always-on Diagnostic Tracing (EnableTracing)'; Tip = 'Writes diagnostic traces on the device.' }
+                @{ Id = 'cwa.policyGroup'; Kind = 'Group'; Title = 'Store Policy' }
+                @{ Id = 'cwa.addstore'; Title = 'Allow Add Store'; Kind = 'Combo'; Pref = 'cwa:StorePolicy.AllowAddStore'; Default = ''; Width = 280; Items = $cwaPolicyItems; Tip = 'ALLOWADDSTORE; (not set) omits the switch and the installer default S applies.' }
+                @{ Id = 'cwa.savepwd'; Title = 'Allow Save Password'; Kind = 'Combo'; Pref = 'cwa:StorePolicy.AllowSavePwd'; Default = ''; Width = 280; Items = $cwaPolicyItems; Tip = 'ALLOWSAVEPWD; (not set) omits the switch and the installer default S applies.' }
                 @{ Id = 'cwa.componentsGroup'; Kind = 'Group'; Title = 'Components ADDLOCAL'; Description = 'With Customize cleared, the installer uses its default components and the packager omits ADDLOCAL.' }
-                @{ Id = 'cwa.customize'; Title = 'Customize'; Kind = 'Check'; Pref = 'cwa:Components.Customize'; Label = 'Write ADDLOCAL with the components below'; Tip = 'When cleared, the packager omits ADDLOCAL and the installer default applies.' }
+                @{ Id = 'cwa.customize'; Title = 'Customize'; Kind = 'Check'; Pref = 'cwa:Components.Customize'; Label = 'Write ADDLOCAL with the Components Below'; Tip = 'When cleared, the packager omits ADDLOCAL and the installer default applies.' }
             ) +
             @($cwaComponents | ForEach-Object { @{ Id = 'cwa.comp.' + $_.Name; Title = $_.Name; Kind = 'Check'; Pref = 'cwa:Components.' + $_.Name; Label = $_.Label; Tip = $_.Tip; Required = [bool]$_.Required; Indent = 0 } })
         })
@@ -9078,8 +9078,8 @@ function Get-OptionsSectionDefinition {
     $sections.Add(@{
             Id = 'dbeaver'; Title = 'DBeaver Community'; Parent = 'applications'; Kind = 'Fields'
             Fields = @(
-                @{ Id = 'dbv.scope'; Title = 'Install scope'; Kind = 'Combo'; Pref = 'DBeaverInstallOptions.InstallScope'; Default = 'System'; Width = 420; Items = @(@{ Label = 'System - all users, in Program Files (/allusers)'; Value = 'System' }, @{ Label = 'User - current user, no elevation (/currentuser)'; Value = 'User' }); Tip = 'User deploys per user, so deploy it in user context for the detection rule to match.' }
-                @{ Id = 'dbv.ai'; Title = 'AI features'; Kind = 'Check'; Pref = 'DBeaverInstallOptions.DisableAI'; Label = 'Set DBEAVER_AI_DISABLED=true after install'; Tip = 'Sets the variable at machine scope for System and at user scope for User.'; Keywords = 'disable ai assistant' }
+                @{ Id = 'dbv.scope'; Title = 'Install Scope'; Kind = 'Combo'; Pref = 'DBeaverInstallOptions.InstallScope'; Default = 'System'; Width = 420; Items = @(@{ Label = 'System - all users, in Program Files (/allusers)'; Value = 'System' }, @{ Label = 'User - current user, no elevation (/currentuser)'; Value = 'User' }); Tip = 'User deploys per user, so deploy it in user context for the detection rule to match.' }
+                @{ Id = 'dbv.ai'; Title = 'AI Features'; Kind = 'Check'; Pref = 'DBeaverInstallOptions.DisableAI'; Label = 'Set DBEAVER_AI_DISABLED=true After Install'; Tip = 'Sets the variable at machine scope for System and at user scope for User.'; Keywords = 'disable ai assistant' }
             )
         })
 
@@ -9090,19 +9090,19 @@ function Get-OptionsSectionDefinition {
             Fields = @(
                 @{ Id = 'm365.links'; Title = 'Documentation'; Kind = 'Custom'; Tip = 'Opens the Office Deployment Tool download and the configuration.xml reference.'; Keywords = 'odt download office deployment tool'
                     Build = { param($Field, $Context) New-OptionsLinkEditor -Link @(@{ Label = 'Download the Office Deployment Tool'; Url = 'https://www.microsoft.com/en-us/download/details.aspx?id=49117' }, @{ Label = 'configuration.xml options (Microsoft Learn)'; Url = 'https://learn.microsoft.com/en-us/microsoft-365-apps/deploy/office-deployment-tool-configuration-options' }) } }
-                @{ Id = 'm365.customGroup'; Kind = 'Group'; Title = 'Your own configuration.xml' }
-                @{ Id = 'm365.useCustom'; Title = 'Use my own configuration.xml'; Kind = 'Check'; Pref = 'M365CustomConfig.Enabled'; Label = 'Use the imported file for every Microsoft 365 package'; Tip = 'The packager uses the imported file and keeps its own version, source and detection.'; Keywords = 'import custom' }
-                @{ Id = 'm365.file'; Title = 'Imported file'; Kind = 'Status'; Tip = 'The name and size of the stored configuration.xml; the file stays on this computer.'; Keywords = 'import remove'; Buttons = @(@{ Id = 'import'; Label = 'Import...'; Tip = 'Checks a configuration.xml and stores a copy.' }, @{ Id = 'remove'; Label = 'Remove'; Tip = 'Deletes the stored copy.' }) }
+                @{ Id = 'm365.customGroup'; Kind = 'Group'; Title = 'Your Own configuration.xml' }
+                @{ Id = 'm365.useCustom'; Title = 'Use My Own configuration.xml'; Kind = 'Check'; Pref = 'M365CustomConfig.Enabled'; Label = 'Use the Imported File for Every Microsoft 365 Package'; Tip = 'The packager uses the imported file and keeps its own version, source and detection.'; Keywords = 'import custom' }
+                @{ Id = 'm365.file'; Title = 'Imported File'; Kind = 'Status'; Tip = 'The name and size of the stored configuration.xml; the file stays on this computer.'; Keywords = 'import remove'; Buttons = @(@{ Id = 'import'; Label = 'Import...'; Tip = 'Checks a configuration.xml and stores a copy.' }, @{ Id = 'remove'; Label = 'Remove'; Tip = 'Deletes the stored copy.' }) }
                 @{ Id = 'm365.reason'; Kind = 'Note'; Text = '' }
-                @{ Id = 'm365.generatedGroup'; Kind = 'Group'; Title = 'Generated configuration' }
-                @{ Id = 'm365.company'; Title = 'Company name'; Kind = 'Text'; Pref = 'CompanyName'; MaxLength = 100; Tip = 'The organization name that the packagers write into the Office settings.' }
+                @{ Id = 'm365.generatedGroup'; Kind = 'Group'; Title = 'Generated Configuration' }
+                @{ Id = 'm365.company'; Title = 'Company Name'; Kind = 'Text'; Pref = 'CompanyName'; MaxLength = 100; Tip = 'The organization name that the packagers write into the Office settings.' }
                 @{ Id = 'm365.channel'; Title = 'Channel'; Kind = 'Combo'; Pref = 'M365Channel'; Default = 'MonthlyEnterprise'; Width = 260; Items = $channelItems; Tip = 'The update channel of the Microsoft 365 Apps, Project and Visio packagers.' }
-                @{ Id = 'm365.deploy'; Title = 'Deploy mode'; Kind = 'Combo'; Pref = 'M365DeployMode'; Default = 'Managed'; Width = 260; Items = $deployItems; Tip = 'Managed downloads the Office source and pins the version; Online installs from the CDN.' }
+                @{ Id = 'm365.deploy'; Title = 'Deploy Mode'; Kind = 'Combo'; Pref = 'M365DeployMode'; Default = 'Managed'; Width = 260; Items = $deployItems; Tip = 'Managed downloads the Office source and pins the version; Online installs from the CDN.' }
                 @{ Id = 'm365.languages'; Title = 'Languages'; Kind = 'Text'; Pref = 'M365Options.Languages'; Watermark = 'en-us'
                     ToText = { param($Value) (@($Value) -join ', ') }
                     FromText = { param($Text) @(([string]$Text) -split '[,;\s]+' | Where-Object { $_ } | ForEach-Object { $_.ToLowerInvariant() }) }
                     Tip = 'Culture codes of the Office display languages, such as en-us; the first sets the shell language.' }
-                @{ Id = 'm365.exclude'; Title = 'Excluded apps'; Kind = 'Multi'; Pref = 'M365ExcludeApps'; Columns = 2; Tip = 'The ExcludeApp IDs that the packagers write into the Office configuration.'
+                @{ Id = 'm365.exclude'; Title = 'Excluded Apps'; Kind = 'Multi'; Pref = 'M365ExcludeApps'; Columns = 2; Tip = 'The ExcludeApp IDs that the packagers write into the Office configuration.'
                     Items = @(
                         @{ Id = 'Access'; Label = 'Access'; Tip = 'Excludes Microsoft Access.' }
                         @{ Id = 'Excel'; Label = 'Excel'; Tip = 'Excludes Excel.' }
@@ -9116,16 +9116,16 @@ function Get-OptionsSectionDefinition {
                         @{ Id = 'Publisher'; Label = 'Publisher'; Tip = 'Excludes Publisher.' }
                         @{ Id = 'Teams'; Label = 'Teams'; Tip = 'Excludes the Teams installer that Office bundles.' }
                         @{ Id = 'Word'; Label = 'Word'; Tip = 'Excludes Word.' }) }
-                @{ Id = 'm365.behaviorGroup'; Kind = 'Group'; Title = 'Install behavior' }
-                @{ Id = 'm365.officeMgmt'; Title = 'Update source'; Kind = 'Check'; Pref = 'M365Options.OfficeMgmtCom'; Label = 'Let ConfigMgr software updates update Office (OfficeMgmtCOM)'; Tip = 'Selected lets ConfigMgr deliver the updates; cleared lets Office update from the CDN.' }
-                @{ Id = 'm365.updates'; Title = 'Office updates'; Kind = 'Check'; Pref = 'M365Options.UpdatesEnabled'; Label = 'Let Office check for updates (Updates Enabled)'; Tip = 'Selected lets Office check for updates; ConfigMgr stays the source with OfficeMgmtCOM.' }
-                @{ Id = 'm365.forceShutdown'; Title = 'Force app shutdown'; Kind = 'Check'; Pref = 'M365Options.ForceAppShutdown'; Label = 'Close Office apps that block setup (FORCEAPPSHUTDOWN)'; Tip = 'Closes Office apps that block setup; users can lose unsaved data.' }
-                @{ Id = 'm365.removeMsi'; Title = 'Remove MSI Office'; Kind = 'Check'; Pref = 'M365Options.RemoveMsi'; Label = 'Remove MSI versions of Office before the install (RemoveMSI)'; Tip = 'Removes Office 2007 to 2016 MSI installations; it does not remove Click-to-Run Office.' }
-                @{ Id = 'm365.migrate'; Title = 'Migrate architecture'; Kind = 'Check'; Pref = 'M365Options.MigrateArch'; Label = 'Change an installed Office to the architecture of this package (MigrateArch)'; Tip = 'Use it for 32-bit to 64-bit upgrades only; an x86 package would downgrade 64-bit Office.' }
-                @{ Id = 'm365.shared'; Title = 'Shared computer activation'; Kind = 'Check'; Pref = 'M365Options.SharedComputerLicensing'; Label = 'Turn on for RDS and VDI hosts (SharedComputerLicensing)'; Tip = 'Leave it off for normal computers; user-based licensing is the default.' }
-                @{ Id = 'm365.device'; Title = 'Device-based licensing'; Kind = 'Check'; Pref = 'M365Options.DeviceBasedLicensing'; Label = 'License Office to the device (DeviceBasedLicensing)'; Tip = 'For shared devices; the device must be synced to Microsoft Entra ID.' }
+                @{ Id = 'm365.behaviorGroup'; Kind = 'Group'; Title = 'Install Behavior' }
+                @{ Id = 'm365.officeMgmt'; Title = 'Update Source'; Kind = 'Check'; Pref = 'M365Options.OfficeMgmtCom'; Label = 'Let ConfigMgr Software Updates Update Office (OfficeMgmtCOM)'; Tip = 'Selected lets ConfigMgr deliver the updates; cleared lets Office update from the CDN.' }
+                @{ Id = 'm365.updates'; Title = 'Office Updates'; Kind = 'Check'; Pref = 'M365Options.UpdatesEnabled'; Label = 'Let Office Check for Updates (Updates Enabled)'; Tip = 'Selected lets Office check for updates; ConfigMgr stays the source with OfficeMgmtCOM.' }
+                @{ Id = 'm365.forceShutdown'; Title = 'Force App Shutdown'; Kind = 'Check'; Pref = 'M365Options.ForceAppShutdown'; Label = 'Close Office Apps That Block Setup (FORCEAPPSHUTDOWN)'; Tip = 'Closes Office apps that block setup; users can lose unsaved data.' }
+                @{ Id = 'm365.removeMsi'; Title = 'Remove MSI Office'; Kind = 'Check'; Pref = 'M365Options.RemoveMsi'; Label = 'Remove MSI Versions of Office Before the Install (RemoveMSI)'; Tip = 'Removes Office 2007 to 2016 MSI installations; it does not remove Click-to-Run Office.' }
+                @{ Id = 'm365.migrate'; Title = 'Migrate Architecture'; Kind = 'Check'; Pref = 'M365Options.MigrateArch'; Label = 'Change an Installed Office to the Architecture of This Package (MigrateArch)'; Tip = 'Use it for 32-bit to 64-bit upgrades only; an x86 package would downgrade 64-bit Office.' }
+                @{ Id = 'm365.shared'; Title = 'Shared Computer Activation'; Kind = 'Check'; Pref = 'M365Options.SharedComputerLicensing'; Label = 'Turn on for RDS and VDI Hosts (SharedComputerLicensing)'; Tip = 'Leave it off for normal computers; user-based licensing is the default.' }
+                @{ Id = 'm365.device'; Title = 'Device-Based Licensing'; Kind = 'Check'; Pref = 'M365Options.DeviceBasedLicensing'; Label = 'License Office to the Device (DeviceBasedLicensing)'; Tip = 'For shared devices; the device must be synced to Microsoft Entra ID.' }
                 @{ Id = 'm365.previewGroup'; Kind = 'Group'; Title = 'Preview' }
-                @{ Id = 'm365.preview'; Title = 'Install XML preview'; Kind = 'Actions'; Tip = 'Shows the install XML that the packagers build from the settings of this section.'; Buttons = @(@{ Id = 'preview'; Label = 'Preview'; Tip = 'Shows the install XML of every Microsoft 365 package.' }) }
+                @{ Id = 'm365.preview'; Title = 'Install XML Preview'; Kind = 'Actions'; Tip = 'Shows the install XML that the packagers build from the settings of this section.'; Buttons = @(@{ Id = 'preview'; Label = 'Preview'; Tip = 'Shows the install XML of every Microsoft 365 package.' }) }
             )
         })
 
@@ -9134,24 +9134,24 @@ function Get-OptionsSectionDefinition {
             Description = 'The command line of the SSMS 22 setup. Recommended and optional components apply to the selected workloads.'
             Post = { param($Context, $Page) Initialize-OptionsSsmsSection -Context $Context -Page $Page }
             Fields = @(
-                @{ Id = 'ssms.ui'; Title = 'UI mode'; Kind = 'Combo'; Pref = 'SSMSInstallOptions.UIMode'; Default = 'Quiet'; Width = 200; Items = @('Quiet', 'Passive'); Tip = 'Quiet adds --quiet; Passive adds --passive and shows progress, which a required install cannot use.' }
-                @{ Id = 'ssms.path'; Title = 'Install path'; Kind = 'Text'; Pref = 'SSMSInstallOptions.InstallPath'; Tip = 'The --installPath value; empty uses the default folder, and detection and uninstall follow it.' }
-                @{ Id = 'ssms.dti'; Title = 'Download first'; Kind = 'Check'; Pref = 'SSMSInstallOptions.DownloadThenInstall'; Label = 'Download all packages before the install (--downloadThenInstall)'; Tip = 'Excludes --installWhileDownloading, which is the setup default.' }
-                @{ Id = 'ssms.noupdate'; Title = 'Installer update'; Kind = 'Check'; Pref = 'SSMSInstallOptions.NoUpdateInstaller'; Label = 'Do not update the Visual Studio Installer (--noUpdateInstaller)'; Tip = 'Documented with --quiet; setup fails when an installer update is required.' }
+                @{ Id = 'ssms.ui'; Title = 'UI Mode'; Kind = 'Combo'; Pref = 'SSMSInstallOptions.UIMode'; Default = 'Quiet'; Width = 200; Items = @('Quiet', 'Passive'); Tip = 'Quiet adds --quiet; Passive adds --passive and shows progress, which a required install cannot use.' }
+                @{ Id = 'ssms.path'; Title = 'Install Path'; Kind = 'Text'; Pref = 'SSMSInstallOptions.InstallPath'; Tip = 'The --installPath value; empty uses the default folder, and detection and uninstall follow it.' }
+                @{ Id = 'ssms.dti'; Title = 'Download First'; Kind = 'Check'; Pref = 'SSMSInstallOptions.DownloadThenInstall'; Label = 'Download All Packages Before the Install (--downloadThenInstall)'; Tip = 'Excludes --installWhileDownloading, which is the setup default.' }
+                @{ Id = 'ssms.noupdate'; Title = 'Installer Update'; Kind = 'Check'; Pref = 'SSMSInstallOptions.NoUpdateInstaller'; Label = 'Do Not Update the Visual Studio Installer (--noUpdateInstaller)'; Tip = 'Documented with --quiet; setup fails when an installer update is required.' }
                 @{ Id = 'ssms.workloads'; Title = 'Workloads'; Kind = 'Multi'; Pref = 'SSMSInstallOptions.Workloads'; Columns = 2; Tip = 'The workloads to install; each one adds an --add switch, and none installs the core editor.'
                     Items = @(
-                        @{ Id = 'Microsoft.SqlServer.Workload.SSMS.AI'; Label = 'AI assistance'; Tip = 'Adds the workload Microsoft.SqlServer.Workload.SSMS.AI.' }
-                        @{ Id = 'Microsoft.SqlServer.Workload.SSMS.BI'; Label = 'Business intelligence'; Tip = 'Adds the workload Microsoft.SqlServer.Workload.SSMS.BI.' }
-                        @{ Id = 'Microsoft.SqlServer.Workload.SSMS.CodeTools'; Label = 'Code tools'; Tip = 'Adds the workload Microsoft.SqlServer.Workload.SSMS.CodeTools.' }
+                        @{ Id = 'Microsoft.SqlServer.Workload.SSMS.AI'; Label = 'AI Assistance'; Tip = 'Adds the workload Microsoft.SqlServer.Workload.SSMS.AI.' }
+                        @{ Id = 'Microsoft.SqlServer.Workload.SSMS.BI'; Label = 'Business Intelligence'; Tip = 'Adds the workload Microsoft.SqlServer.Workload.SSMS.BI.' }
+                        @{ Id = 'Microsoft.SqlServer.Workload.SSMS.CodeTools'; Label = 'Code Tools'; Tip = 'Adds the workload Microsoft.SqlServer.Workload.SSMS.CodeTools.' }
                         @{ Id = 'Microsoft.SqlServer.Workload.SSMS.DevOps'; Label = 'DevOps'; Tip = 'Adds the workload Microsoft.SqlServer.Workload.SSMS.DevOps.' }
-                        @{ Id = 'Microsoft.SqlServer.Workload.SSMS.HybridAndMigration'; Label = 'Hybrid and migration'; Tip = 'Adds the workload Microsoft.SqlServer.Workload.SSMS.HybridAndMigration.' }) }
-                @{ Id = 'ssms.recommended'; Title = 'Recommended components'; Kind = 'Check'; Pref = 'SSMSInstallOptions.IncludeRecommended'; Label = 'Include recommended components (--includeRecommended)'; Tip = 'Needs at least one workload; without a workload the switch has no effect.' }
-                @{ Id = 'ssms.optional'; Title = 'Optional components'; Kind = 'Check'; Pref = 'SSMSInstallOptions.IncludeOptional'; Label = 'Include optional components (--includeOptional)'; Tip = 'Needs at least one workload; it increases the install size and duration.' }
+                        @{ Id = 'Microsoft.SqlServer.Workload.SSMS.HybridAndMigration'; Label = 'Hybrid and Migration'; Tip = 'Adds the workload Microsoft.SqlServer.Workload.SSMS.HybridAndMigration.' }) }
+                @{ Id = 'ssms.recommended'; Title = 'Recommended Components'; Kind = 'Check'; Pref = 'SSMSInstallOptions.IncludeRecommended'; Label = 'Include Recommended Components (--includeRecommended)'; Tip = 'Needs at least one workload; without a workload the switch has no effect.' }
+                @{ Id = 'ssms.optional'; Title = 'Optional Components'; Kind = 'Check'; Pref = 'SSMSInstallOptions.IncludeOptional'; Label = 'Include Optional Components (--includeOptional)'; Tip = 'Needs at least one workload; it increases the install size and duration.' }
                 @{ Id = 'ssms.languages'; Title = 'Languages'; Kind = 'Multi'; Pref = 'SSMSInstallOptions.Languages'; Columns = 7; Tip = 'The SSMS display languages (--addProductLang); none uses the language of the operating system.'
                     Items = @('cs-cz', 'de-de', 'en-us', 'es-es', 'fr-fr', 'it-it', 'ja-jp', 'ko-kr', 'pl-pl', 'pt-br', 'ru-ru', 'tr-tr', 'zh-cn', 'zh-tw' | ForEach-Object { @{ Id = $_; Label = $_ } }) }
-                @{ Id = 'ssms.nocache'; Title = 'Package cache'; Kind = 'Check'; Pref = 'SSMSInstallOptions.NoCache'; Label = 'Delete the setup packages after the install (--nocache)'; Tip = 'Saves disk space; a repair downloads the packages again.' }
-                @{ Id = 'ssms.oos'; Title = 'Out-of-support components'; Kind = 'Check'; Pref = 'SSMSInstallOptions.RemoveOos'; Label = 'Remove out-of-support components (--removeOos true)'; Tip = 'Removes components that are no longer supported during this install or update.' }
-                @{ Id = 'ssms.force'; Title = 'Running SSMS'; Kind = 'Check'; Pref = 'SSMSInstallOptions.ForceClose'; Label = 'Close SSMS when it is in use (--force)'; Tip = 'Closes running SSMS processes; users can lose unsaved query windows.' }
+                @{ Id = 'ssms.nocache'; Title = 'Package Cache'; Kind = 'Check'; Pref = 'SSMSInstallOptions.NoCache'; Label = 'Delete the Setup Packages After the Install (--nocache)'; Tip = 'Saves disk space; a repair downloads the packages again.' }
+                @{ Id = 'ssms.oos'; Title = 'Out-of-Support Components'; Kind = 'Check'; Pref = 'SSMSInstallOptions.RemoveOos'; Label = 'Remove Out-of-Support Components (--removeOos true)'; Tip = 'Removes components that are no longer supported during this install or update.' }
+                @{ Id = 'ssms.force'; Title = 'Running SSMS'; Kind = 'Check'; Pref = 'SSMSInstallOptions.ForceClose'; Label = 'Close SSMS When It Is in Use (--force)'; Tip = 'Closes running SSMS processes; users can lose unsaved query windows.' }
             )
         })
 
@@ -9159,10 +9159,10 @@ function Get-OptionsSectionDefinition {
             Id = 'teamviewer'; Title = 'TeamViewer Host'; Parent = 'applications'; Kind = 'Fields'
             Description = 'The packager installs the TeamViewer Host MSI that you put in its folder (Local Installer Sources). The four settings below become MSI properties on the install command line; an empty value is not passed. The values are written to the install script of the package in clear text.'
             Fields = @(
-                @{ Id = 'tv.token'; Title = 'API token'; Kind = 'Text'; Pref = 'tv:ApiToken'; Tip = 'The script token for APITOKEN; it is stored as text in teamviewer-host-config.json.'; Keywords = 'apitoken' }
-                @{ Id = 'tv.config'; Title = 'Custom config ID'; Kind = 'Text'; Pref = 'tv:CustomConfigId'; Tip = 'CUSTOMCONFIGID of a custom Host module from the Management Console.' }
-                @{ Id = 'tv.assign'; Title = 'Assignment options'; Kind = 'Text'; Pref = 'tv:AssignmentOptions'; Tip = 'The flags of ASSIGNMENTOPTIONS, for example --grant-easy-access or --reassign.' }
-                @{ Id = 'tv.shortcut'; Title = 'Desktop shortcut'; Kind = 'Check'; Pref = 'tv:RemoveDesktopShortcut'; Label = 'Remove the desktop shortcut'; Tip = 'Adds DESKTOPSHORTCUTS=0 to the msiexec command line.' }
+                @{ Id = 'tv.token'; Title = 'API Token'; Kind = 'Text'; Pref = 'tv:ApiToken'; Tip = 'The script token for APITOKEN; it is stored as text in teamviewer-host-config.json.'; Keywords = 'apitoken' }
+                @{ Id = 'tv.config'; Title = 'Custom Config ID'; Kind = 'Text'; Pref = 'tv:CustomConfigId'; Tip = 'CUSTOMCONFIGID of a custom Host module from the Management Console.' }
+                @{ Id = 'tv.assign'; Title = 'Assignment Options'; Kind = 'Text'; Pref = 'tv:AssignmentOptions'; Tip = 'The flags of ASSIGNMENTOPTIONS, for example --grant-easy-access or --reassign.' }
+                @{ Id = 'tv.shortcut'; Title = 'Desktop Shortcut'; Kind = 'Check'; Pref = 'tv:RemoveDesktopShortcut'; Label = 'Remove the Desktop Shortcut'; Tip = 'Adds DESKTOPSHORTCUTS=0 to the msiexec command line.' }
             )
         })
 
@@ -9179,26 +9179,26 @@ function Get-OptionsSectionDefinition {
             Id = 'oneclick'; Title = 'One Click'; Parent = 'updates'; Kind = 'Panel'; Factory = { New-AppFlowPanel }
             Prefs = @('AppFlow', 'Intune.DeploymentTarget', 'Intune.PublishToIntune')
             SearchFields = @(
-                @{ Id = 'oc.force'; Title = 'Force on launch'; Control = 'toggleForce' }
-                @{ Id = 'oc.destinations'; Title = 'Default destinations'; Control = 'chkOneClickMecm'; Keywords = 'configmgr wsus intune' }
-                @{ Id = 'oc.existing'; Title = 'Existing ConfigMgr app'; Control = 'cboOneClickOnExisting' }
-                @{ Id = 'oc.cadence'; Title = 'Default cadence'; Control = 'txtOneClickCadenceDays'; Keywords = 'days check fresh' }
-                @{ Id = 'oc.track'; Title = 'Tracked applications'; Control = 'dgApps'; Keywords = 'track cadence days' })
+                @{ Id = 'oc.force'; Title = 'Force on Launch'; Control = 'toggleForce' }
+                @{ Id = 'oc.destinations'; Title = 'Default Destinations'; Control = 'chkOneClickMecm'; Keywords = 'configmgr wsus intune' }
+                @{ Id = 'oc.existing'; Title = 'Existing ConfigMgr App'; Control = 'cboOneClickOnExisting' }
+                @{ Id = 'oc.cadence'; Title = 'Default Cadence'; Control = 'txtOneClickCadenceDays'; Keywords = 'days check fresh' }
+                @{ Id = 'oc.track'; Title = 'Tracked Applications'; Control = 'dgApps'; Keywords = 'track cadence days' })
         })
     $sections.Add(@{
             Id = 'productfilter'; Title = 'Product Filter'; Parent = 'updates'; Kind = 'Panel'; Factory = { New-ProductFilterPanel }
             Prefs = @('HiddenApplications', 'DiscoveryDismissed')
             SearchFields = @(
-                @{ Id = 'pf.hidden'; Title = 'Hidden applications'; Control = 'treeApps'; Keywords = 'vendor select all none show hide' }
-                @{ Id = 'pf.dismissed'; Title = 'Not offered by Discover'; Control = 'btnClearDiscoveryDismissed'; Keywords = 'discover unmanaged dismissed clear list' })
+                @{ Id = 'pf.hidden'; Title = 'Hidden Applications'; Control = 'treeApps'; Keywords = 'vendor select all none show hide' }
+                @{ Id = 'pf.dismissed'; Title = 'Not Offered by Discover'; Control = 'btnClearDiscoveryDismissed'; Keywords = 'discover unmanaged dismissed clear list' })
         })
     $sections.Add(@{
             Id = 'cve'; Title = 'CVE Lookup'; Parent = 'updates'; Kind = 'Fields'
             Description = 'Check CVEs reads the National Vulnerability Database. NVD allows 5 requests per 30 seconds without a key and 50 with one.'
             Fields = @(
-                @{ Id = 'cve.key'; Title = 'NVD API key'; Kind = 'Secret'; Pref = 'Vulnerability.NvdApiKeyProtected'; Tip = 'Stored with DPAPI for the current Windows user; empty keeps the saved key.'; Keywords = 'nvd' }
-                @{ Id = 'cve.ttl'; Title = 'Cache time'; Kind = 'Number'; Pref = 'Vulnerability.CacheTtlMinutes'; Min = 0; Max = 525600; Default = 360; MaxLength = 6; Unit = 'minutes'; Tip = 'How long a CVE lookup result stays valid before the next lookup; 0 turns the cache off.'; Keywords = 'ttl' }
-                @{ Id = 'cve.after'; Title = 'Automatic lookup'; Kind = 'Check'; Pref = 'Vulnerability.LookupAfterCheckCm'; Label = 'Look up CVEs after Check ConfigMgr'; Tip = 'Runs Check CVEs when Check ConfigMgr finishes.' }
+                @{ Id = 'cve.key'; Title = 'NVD API Key'; Kind = 'Secret'; Pref = 'Vulnerability.NvdApiKeyProtected'; Tip = 'Stored with DPAPI for the current Windows user; empty keeps the saved key.'; Keywords = 'nvd' }
+                @{ Id = 'cve.ttl'; Title = 'Cache Time'; Kind = 'Number'; Pref = 'Vulnerability.CacheTtlMinutes'; Min = 0; Max = 525600; Default = 360; MaxLength = 6; Unit = 'minutes'; Tip = 'How long a CVE lookup result stays valid before the next lookup; 0 turns the cache off.'; Keywords = 'ttl' }
+                @{ Id = 'cve.after'; Title = 'Automatic Lookup'; Kind = 'Check'; Pref = 'Vulnerability.LookupAfterCheckCm'; Label = 'Look Up CVEs After Check ConfigMgr'; Tip = 'Runs Check CVEs when Check ConfigMgr finishes.' }
             )
         })
 
@@ -9208,16 +9208,16 @@ function Get-OptionsSectionDefinition {
             Id = 'signing'; Title = 'Script Signing'; Parent = 'security'; Kind = 'Panel'; Factory = { New-ScriptSigningPanel }
             Prefs = @('ScriptSigning')
             SearchFields = @(
-                @{ Id = 'sign.detection'; Title = 'Sign detection scripts'; Control = 'chkSignDetection' }
-                @{ Id = 'sign.requirements'; Title = 'Sign requirement scripts'; Control = 'chkSignRequirements' }
-                @{ Id = 'sign.deployment'; Title = 'Sign install and uninstall scripts'; Control = 'chkSignDeployment' }
-                @{ Id = 'sign.reqdetection'; Title = 'Require valid detection signatures'; Control = 'chkRequireDetection' }
-                @{ Id = 'sign.reqrequirements'; Title = 'Require valid requirement signatures'; Control = 'chkRequireRequirements' }
-                @{ Id = 'sign.reqdeployment'; Title = 'Require valid deployment signatures'; Control = 'chkRequireDeployment' }
-                @{ Id = 'sign.store'; Title = 'Certificate store'; Control = 'cboSignStore' }
+                @{ Id = 'sign.detection'; Title = 'Sign Detection Scripts'; Control = 'chkSignDetection' }
+                @{ Id = 'sign.requirements'; Title = 'Sign Requirement Scripts'; Control = 'chkSignRequirements' }
+                @{ Id = 'sign.deployment'; Title = 'Sign Install and Uninstall Scripts'; Control = 'chkSignDeployment' }
+                @{ Id = 'sign.reqdetection'; Title = 'Require Valid Detection Signatures'; Control = 'chkRequireDetection' }
+                @{ Id = 'sign.reqrequirements'; Title = 'Require Valid Requirement Signatures'; Control = 'chkRequireRequirements' }
+                @{ Id = 'sign.reqdeployment'; Title = 'Require Valid Deployment Signatures'; Control = 'chkRequireDeployment' }
+                @{ Id = 'sign.store'; Title = 'Certificate Store'; Control = 'cboSignStore' }
                 @{ Id = 'sign.certificate'; Title = 'Certificate'; Control = 'cboSignCertificate'; Keywords = 'thumbprint' }
-                @{ Id = 'sign.timestamp'; Title = 'Timestamp server'; Control = 'txtSignTimestamp' }
-                @{ Id = 'sign.timestampreq'; Title = 'Timestamp required'; Control = 'chkSignTimestampRequired' })
+                @{ Id = 'sign.timestamp'; Title = 'Timestamp Server'; Control = 'txtSignTimestamp' }
+                @{ Id = 'sign.timestampreq'; Title = 'Timestamp Required'; Control = 'chkSignTimestampRequired' })
         })
 
     # ---------------------------------------------------------------- Tools
@@ -9229,16 +9229,16 @@ function Get-OptionsSectionDefinition {
                 @{ Id = 'tools.console'; Title = 'Console'; Kind = 'Status'; Tip = 'Shows whether the ConfigMgr console is installed on this computer.'; Keywords = 'configmgr adminui' }
                 @{ Id = 'tools.contentprep'; Title = 'Content Prep Tool'; Kind = 'Status'; Tip = 'Shows whether IntuneWinAppUtil.exe is found.'; Keywords = 'intunewin intunewinapputil'; Buttons = @(@{ Id = 'download'; Label = 'Download'; Tip = 'Downloads the Microsoft Win32 Content Prep Tool.' }) }
                 @{ Id = 'tools.sevenzip'; Title = '7-Zip'; Kind = 'Status'; Tip = 'Shows whether 7z.exe is found; the Adobe Reader packager needs it.'; Keywords = '7z' }
-                @{ Id = 'tools.iconpack'; Title = 'Icon pack'; Kind = 'Status'; Tip = 'Shows the state of the packager icon pack.'; Keywords = 'icons'; Buttons = @(@{ Id = 'download'; Label = 'Download'; Tip = 'Downloads the icon pack and extracts it into Packagers\Icons.' }, @{ Id = 'file'; Label = 'Install from file...'; Tip = 'Installs the icon pack from a local or UNC zip file.' }) }
+                @{ Id = 'tools.iconpack'; Title = 'Icon Pack'; Kind = 'Status'; Tip = 'Shows the state of the packager icon pack.'; Keywords = 'icons'; Buttons = @(@{ Id = 'download'; Label = 'Download'; Tip = 'Downloads the icon pack and extracts it into Packagers\Icons.' }, @{ Id = 'file'; Label = 'Install from File...'; Tip = 'Installs the icon pack from a local or UNC zip file.' }) }
                 @{ Id = 'upd.group'; Kind = 'Group'; Title = 'Updates'; Description = 'AppPackager looks for a newer release when it starts.' }
-                @{ Id = 'upd.check'; Title = 'Check at startup'; Kind = 'Check'; Pref = 'CheckForUpdatesAtStartup'; Label = 'Look for a newer release when AppPackager starts'; Tip = 'Turn it off to skip the lookup at launch.'; Keywords = 'update release version' }
+                @{ Id = 'upd.check'; Title = 'Check at Startup'; Kind = 'Check'; Pref = 'CheckForUpdatesAtStartup'; Label = 'Look for a Newer Release When AppPackager Starts'; Tip = 'Turn it off to skip the lookup at launch.'; Keywords = 'update release version' }
                 @{ Id = 'gh.group'; Kind = 'Group'; Title = 'GitHub Authentication'; Description = 'The GitHub-backed packagers and the version monitor send a token as a bearer token. A token raises the limit from 60 to 5000 requests per hour. A token saved here wins over GITHUB_TOKEN, GH_TOKEN and the GitHub CLI sign-in.' }
                 @{ Id = 'gh.status'; Title = 'Status'; Kind = 'Status'; Tip = 'Shows the source of the GitHub token, the account and the requests that are left this hour.'; Keywords = 'github authentication token rate limit gh' }
-                @{ Id = 'gh.token'; Title = 'GitHub token'; Kind = 'Secret'; Pref = 'GitHub.TokenProtected'; Tip = 'Optional token, stored with DPAPI, that overrides the environment and the GitHub CLI.'; Keywords = 'github key personal access token pat' }
+                @{ Id = 'gh.token'; Title = 'GitHub Token'; Kind = 'Secret'; Pref = 'GitHub.TokenProtected'; Tip = 'Optional token, stored with DPAPI, that overrides the environment and the GitHub CLI.'; Keywords = 'github key personal access token pat' }
             )
         })
 
-    $sections.Add(@{ Id = 'about'; Title = 'About'; Kind = 'Panel'; Factory = { New-AboutPanel }; SearchFields = @(@{ Id = 'about.update'; Title = 'Update now'; Control = 'btnAboutUpdate'; Keywords = 'version release' }) })
+    $sections.Add(@{ Id = 'about'; Title = 'About'; Kind = 'Panel'; Factory = { New-AboutPanel }; SearchFields = @(@{ Id = 'about.update'; Title = 'Update Now'; Control = 'btnAboutUpdate'; Keywords = 'version release' }) })
 
     return $sections.ToArray()
 }
@@ -10519,7 +10519,7 @@ function Get-ApplicationGridSetting {
             NotApplicable = { param($w, $p) if ([string]$p.WsusSupport -eq 'No') { 'WSUS cannot carry {0}. Reason: {1}.' -f (& $name $p), $(if ([string]$p.WsusSupportReason) { ([string]$p.WsusSupportReason) -replace '\|', ', ' } else { 'the packager declares No' }) } else { $null } }.GetNewClosure() }
         # The requirement templates are operations of the Workbench profile (Requirements.Operations). The stage turns them into the Requirements of the
         # manifest, and the publish turns them into ConfigMgr requirement rules and Intune requirement rules.
-        @{ Id = 'diskspace'; Header = 'Free disk space (MB)'; Kind = 'Text'; Visible = $false; Width = 220; Choices = @()
+        @{ Id = 'diskspace'; Header = 'Free Disk Space (MB)'; Kind = 'Text'; Visible = $false; Width = 220; Choices = @()
             Tip = 'The system drive needs at least this many MB free. Empty adds no requirement.'
             Get = { param($w, $p) Get-ApplicationGridRequirementValue -Work $w -Packager $p -RuleId 'disk-space' }
             Set = { param($w, $p, $v) $n = [int64]0; if ([string]::IsNullOrWhiteSpace($v) -or ([int64]::TryParse($v.Trim(), [ref]$n) -and $n -ge 1)) { Set-ApplicationGridRequirementValue -Work $w -Packager $p -RuleId 'disk-space' -Value $v } }
@@ -10529,17 +10529,17 @@ function Get-ApplicationGridSetting {
             Get = { param($w, $p) Get-ApplicationGridRequirementValue -Work $w -Packager $p -RuleId 'memory' }
             Set = { param($w, $p, $v) $n = [int64]0; if ([string]::IsNullOrWhiteSpace($v) -or ([int64]::TryParse($v.Trim(), [ref]$n) -and $n -ge 1)) { Set-ApplicationGridRequirementValue -Work $w -Packager $p -RuleId 'memory' -Value $v } }
             NotApplicable = { param($w, $p) (Get-ApplicationGridProfileContext -Work $w -Packager $p).Blocked } }
-        @{ Id = 'osbuild'; Header = 'OS build (minimum)'; Kind = 'Text'; Visible = $false; Width = 210; Choices = @()
+        @{ Id = 'osbuild'; Header = 'OS Build (minimum)'; Kind = 'Text'; Visible = $false; Width = 210; Choices = @()
             Tip = 'The lowest Windows build number that may install it, for example 19045. Empty adds no requirement.'
             Get = { param($w, $p) Get-ApplicationGridRequirementValue -Work $w -Packager $p -RuleId 'os-build' }
             Set = { param($w, $p, $v) $n = [int64]0; if ([string]::IsNullOrWhiteSpace($v) -or ([int64]::TryParse($v.Trim(), [ref]$n) -and $n -ge 1)) { Set-ApplicationGridRequirementValue -Work $w -Packager $p -RuleId 'os-build' -Value $v } }
             NotApplicable = { param($w, $p) (Get-ApplicationGridProfileContext -Work $w -Packager $p).Blocked } }
-        @{ Id = 'dpgroup'; Header = 'Distribution point group'; Kind = 'Text'; Visible = $false; Width = 260; Choices = @()
+        @{ Id = 'dpgroup'; Header = 'Distribution Point Group'; Kind = 'Text'; Visible = $false; Width = 260; Choices = @()
             Tip = 'The DP group of this application. Empty follows the DP group in Post Packaging.'
             Get = { param($w, $p) $o = Get-ApplicationGridOwn -Table $w.Dist -Key ([System.IO.Path]::GetFileNameWithoutExtension([string]$p.Script)); if ($o) { [string]$o['DpGroup'] } else { '' } }
             Set = { param($w, $p, $v) Set-ApplicationGridDistributionValue -Work $w -Packager $p -Field 'DpGroup' -Value $v }
             NotApplicable = { param($w, $p) $null } }
-        @{ Id = 'testcollection'; Header = 'Test collection'; Kind = 'Text'; Visible = $false; Width = 170; Choices = @()
+        @{ Id = 'testcollection'; Header = 'Test Collection'; Kind = 'Text'; Visible = $false; Width = 170; Choices = @()
             Tip = 'The test collection of this application. Empty follows the one in Post Packaging.'
             Get = { param($w, $p) $o = Get-ApplicationGridOwn -Table $w.Dist -Key ([System.IO.Path]::GetFileNameWithoutExtension([string]$p.Script)); if ($o) { [string]$o['TestCollection'] } else { '' } }
             Set = { param($w, $p, $v) Set-ApplicationGridDistributionValue -Work $w -Packager $p -Field 'TestCollection' -Value $v }
@@ -10830,7 +10830,7 @@ function New-OptionsApplicationGrid {
         [void]$bar.Children.Add($button)
         [System.Windows.Automation.AutomationProperties]::SetAutomationId($button, ('sup.apps.bulk.' + $name))
     }
-    foreach ($pick in @(@($true, 'Check all', 'Checks the box of every application.'), @($false, 'Check none', 'Clears the box of every application.'))) {
+    foreach ($pick in @(@($true, 'Check All', 'Checks the box of every application.'), @($false, 'Check None', 'Clears the box of every application.'))) {
         $button = New-OptionsButton -Label ([string]$pick[1]) -Tip ([string]$pick[2])
         $button.Margin = New-Object System.Windows.Thickness(0, 0, 8, 4)
         $checkedValue = [bool]$pick[0]
@@ -11592,7 +11592,7 @@ function Show-FirstRunWizard {
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <CheckBox Grid.Column="0" x:Name="chkWizDontAsk" Content="Don't show this again" FontSize="12" VerticalAlignment="Center"
+                <CheckBox Grid.Column="0" x:Name="chkWizDontAsk" Content="Don't Show This Again" FontSize="12" VerticalAlignment="Center"
                           Controls:ControlsHelper.ContentCharacterCasing="Normal"
                           ToolTip="Do not show this wizard again."/>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
@@ -12059,11 +12059,11 @@ function Invoke-MultiAppPipeline {
     $window.Cursor = [System.Windows.Input.Cursors]::Wait
 
     $titleMap = @{
-        CheckLatest = 'Checking latest versions'
+        CheckLatest = 'Checking Latest Versions'
         CheckCve    = 'Checking CVEs'
-        Stage       = 'Staging packages'
-        Package     = 'Packaging applications'
-        FullRun     = 'One Click flow'
+        Stage       = 'Staging Packages'
+        Package     = 'Packaging Applications'
+        FullRun     = 'One Click Flow'
         OneClick    = 'One Click'
     }
     $txtProgressTitle.Text = $titleMap[$Operation]
@@ -13382,8 +13382,8 @@ function Show-DropIntakeDialog {
                  two radios swap every mode-dependent field together. -->
             <TextBlock Grid.Row="3" Grid.Column="0" x:Name="lblDropMode" Text="Install For" VerticalAlignment="Center" Margin="0,0,12,8" Visibility="Collapsed"/>
             <StackPanel Grid.Row="3" Grid.Column="1" x:Name="pnlDropMode" Orientation="Horizontal" Margin="0,0,0,8" Visibility="Collapsed">
-                <RadioButton x:Name="radDropCurrentUser" ToolTip="Install for the signed-in user only." Content="Current user" GroupName="DropMode" VerticalAlignment="Center" Margin="0,0,18,0" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
-                <RadioButton x:Name="radDropAllUsers" ToolTip="Install for every user of the device." Content="All users (system)" GroupName="DropMode" VerticalAlignment="Center" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
+                <RadioButton x:Name="radDropCurrentUser" ToolTip="Install for the signed-in user only." Content="Current User" GroupName="DropMode" VerticalAlignment="Center" Margin="0,0,18,0" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
+                <RadioButton x:Name="radDropAllUsers" ToolTip="Install for every user of the device." Content="All Users (system)" GroupName="DropMode" VerticalAlignment="Center" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
                 <TextBlock x:Name="txtDropModeSwitch" VerticalAlignment="Center" Margin="14,0,0,0" Foreground="{DynamicResource MahApps.Brushes.Gray1}"/>
             </StackPanel>
 
@@ -13398,7 +13398,7 @@ function Show-DropIntakeDialog {
         </Grid>
 
         <CheckBox Grid.Row="3" x:Name="chkDropConfirm" ToolTip="Confirm the predicted silent switches before you continue." Margin="0,12,0,0"
-                  Content="I verified the predicted silent switches and detection for this installer"/>
+                  Content="I Verified the Predicted Silent Switches and Detection for This Installer"/>
 
         <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
             <Button x:Name="btnDropSaveApplication" Content="Save as Application" Margin="0,0,8,0" Controls:ControlsHelper.ContentCharacterCasing="Normal" Style="{DynamicResource DialogButton}"
@@ -13628,7 +13628,7 @@ function Invoke-AdHocPipeline {
 
     Set-ActionButtonsEnabled -Enabled $false
     $window.Cursor = [System.Windows.Input.Cursors]::Wait
-    $txtProgressTitle.Text = 'Processing dropped installers'
+    $txtProgressTitle.Text = 'Processing Dropped Installers'
     $txtProgressStep.Text  = 'Starting...'
     $btnPausePipeline.Content = 'Pause'
     $btnPausePipeline.IsEnabled = $true
@@ -13854,7 +13854,7 @@ function Invoke-DropIntake {
             # Cancel stops before the next installer. The choices that the dialogs collected so far are dropped: nothing is staged or packaged.
             if (Test-UiRunCancelled) { $dropCancelled = $true; $dropDone = $installerIndex; break }
             $installerIndex++
-            Show-BusyIndicator -Title 'Analyzing dropped installers' -Step (Format-BusyStep -Verb 'Analyze' -Index $installerIndex -Total $installerTotal -Name (Split-Path -Leaf $installer)) -AllowCancel
+            Show-BusyIndicator -Title 'Analyzing Dropped Installers' -Step (Format-BusyStep -Verb 'Analyze' -Index $installerIndex -Total $installerTotal -Name (Split-Path -Leaf $installer)) -AllowCancel
             $analysis = $null
             $analysisError = $null
             try {
@@ -14333,7 +14333,7 @@ function Invoke-DiscoveryChoice {
     # Product Filter path: change HiddenApplications, save, rebuild the grid.
     param([Parameter(Mandatory)]$Choice)
 
-    $label = $(if ($script:DiscoveryAll) { 'Discover all supported software' } else { 'Discover unmanaged software' })
+    $label = $(if ($script:DiscoveryAll) { 'Discover All Supported Software' } else { 'Discover Unmanaged Software' })
 
     switch ([string]$Choice.Action) {
         { $_ -in @('EnableSelected', 'EnableAll') } {
@@ -14378,7 +14378,7 @@ function Complete-DiscoveryScan {
     param($Result)
 
     $all = [bool]$script:DiscoveryAll
-    $label = $(if ($all) { 'Discover all supported software' } else { 'Discover unmanaged software' })
+    $label = $(if ($all) { 'Discover All Supported Software' } else { 'Discover Unmanaged Software' })
     Set-ActionButtonsEnabled -Enabled $true
     Hide-BusyIndicator
     if (-not $Result -or -not $Result.Ok) {
@@ -14435,7 +14435,7 @@ function Start-DiscoveryScan {
     }
 
     Set-ActionButtonsEnabled -Enabled $false
-    $busyTitle = $(if ($All) { 'Discovering all supported software' } else { 'Discovering unmanaged software' })
+    $busyTitle = $(if ($All) { 'Discovering All Supported Software' } else { 'Discovering Unmanaged Software' })
     $logLabel = $(if ($All) { 'Discover all supported software' } else { 'Discover unmanaged software' })
     $sourceLabel = if ([string]$script:Prefs.DiscoverySource -ieq 'AdminService') { 'the ConfigMgr administration service over HTTPS' } else { 'the ConfigMgr site database' }
     Show-BusyIndicator -Title $busyTitle -Step "Reading the Add/Remove Programs inventory from $sourceLabel..." -AllowCancel
@@ -14670,13 +14670,13 @@ function Show-CmImportDialog {
                 <TextBlock x:Name="txtCmStrategyHelp" FontSize="11" TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{DynamicResource MahApps.Brushes.Gray.MouseOver}"
                            Text="Each app after the first gets a requirement script that is false when an earlier deployment type applies."/>
 
-                <CheckBox x:Name="chkCmNative" Content="Native detection rules only" Margin="0,12,0,0"
+                <CheckBox x:Name="chkCmNative" Content="Native Detection Rules Only" Margin="0,12,0,0"
                           ToolTip="Refuse a detection that needs a PowerShell script in Intune (Or, wildcards, dates, sizes)."/>
-                <CheckBox x:Name="chkCmUntranslated" Content="Convert deployment types with requirements Intune cannot check" Margin="0,6,0,0"
+                <CheckBox x:Name="chkCmUntranslated" Content="Convert Deployment Types with Requirements Intune Cannot Check" Margin="0,6,0,0"
                           ToolTip="The Intune app then installs on devices where ConfigMgr skips that deployment type."/>
-                <CheckBox x:Name="chkCmPackage" Content="Build the .intunewin files" Margin="0,6,0,0"
+                <CheckBox x:Name="chkCmPackage" Content="Build the .intunewin Files" Margin="0,6,0,0"
                           ToolTip="Build the .intunewin files with the Win32 Content Prep Tool."/>
-                <CheckBox x:Name="chkCmPublish" Content="Publish the apps to Intune" Margin="0,6,0,0"
+                <CheckBox x:Name="chkCmPublish" Content="Publish the Apps to Intune" Margin="0,6,0,0"
                           ToolTip="Use the Intune tenant, client and secret of Options."/>
 
                 <TextBlock x:Name="txtCmNote" FontSize="12" TextWrapping="Wrap" Margin="0,12,0,0" Foreground="{DynamicResource MahApps.Brushes.Gray1}" Visibility="Collapsed"/>
@@ -14783,7 +14783,7 @@ function Start-CmImportRun {
     param([Parameter(Mandatory)]$Spec, [AllowEmptyString()][string]$OutputRoot = '')
 
     Set-ActionButtonsEnabled -Enabled $false
-    Show-BusyIndicator -Title 'Converting a ConfigMgr application' -Step 'Starting the conversion...' -AllowCancel
+    Show-BusyIndicator -Title 'Converting a ConfigMgr Application' -Step 'Starting the conversion...' -AllowCancel
     Start-UiRun -Total 1
     $script:CmImportRunning = $true
     try {
@@ -15498,7 +15498,7 @@ $btnCveReport.Add_Click({
         Add-LogLine -Message "No rows to report."
         return
     }
-    Show-BusyIndicator -Title 'Writing the CVE report' -Step ('Writing the report for {0} application(s)...' -f $rows.Count)
+    Show-BusyIndicator -Title 'Writing the CVE Report' -Step ('Writing the report for {0} application(s)...' -f $rows.Count)
     try {
         $txtStatus.Text = "Writing the CVE report..."
         $paths = Write-CveReportForRows -Rows $rows
@@ -15652,7 +15652,7 @@ function Show-OneClickPlanDialog {
                     <Button x:Name="btnPlanOnly" Content="Plan Only" Margin="0,0,16,0"
                             Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"
                             ToolTip="Writes the plan as a report without running anything."/>
-                    <CheckBox x:Name="chkForce" ToolTip="Publish again even when the cadence has not passed." Content="Force: ignore the cadence and publish again" FontSize="12" VerticalAlignment="Center"
+                    <CheckBox x:Name="chkForce" ToolTip="Publish again even when the cadence has not passed." Content="Force: Ignore the Cadence and Publish Again" FontSize="12" VerticalAlignment="Center"
                               Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
                 </StackPanel>
             </DockPanel>
@@ -16728,7 +16728,7 @@ function Show-ApplicationWorkbench {
     $lstSections    = & $ctl 'lstSections'
 
     # Section panels, in the order the section list shows them.
-    $sectionNames = @('Application', 'Install & uninstall', 'Detection', 'Requirements & variants', 'Timing & execution', 'Source files', 'Review & build')
+    $sectionNames = @('Application', 'Install & Uninstall', 'Detection', 'Requirements & Variants', 'Timing & Execution', 'Source Files', 'Review & Build')
     $sectionPanels = @(
         (& $ctl 'pnlApplication'), (& $ctl 'pnlInstall'), (& $ctl 'pnlDetection'),
         (& $ctl 'pnlRequirements'), (& $ctl 'pnlTiming'), (& $ctl 'pnlSources'), (& $ctl 'pnlReview')
@@ -18183,26 +18183,26 @@ function New-ScriptSigningPanel {
 
         <TextBlock Text="Sign" FontSize="15" Margin="0,0,0,6"/>
         <CheckBox x:Name="chkSignDetection" FontSize="12" Margin="0,0,0,4"
-                  Content="Sign detection scripts" Controls:ControlsHelper.ContentCharacterCasing="Normal"
+                  Content="Sign Detection Scripts" Controls:ControlsHelper.ContentCharacterCasing="Normal"
                   ToolTip="Sign the generated and custom detection scripts."/>
         <CheckBox x:Name="chkSignRequirements" FontSize="12" Margin="0,0,0,4"
-                  Content="Sign requirement scripts and script global conditions" Controls:ControlsHelper.ContentCharacterCasing="Normal"
+                  Content="Sign Requirement Scripts and Script Global Conditions" Controls:ControlsHelper.ContentCharacterCasing="Normal"
                   ToolTip="Sign the script-based requirement rules."/>
         <CheckBox x:Name="chkSignDeployment" FontSize="12" Margin="0,0,0,12"
-                  Content="Sign install and uninstall PowerShell scripts" Controls:ControlsHelper.ContentCharacterCasing="Normal"
+                  Content="Sign Install and Uninstall PowerShell Scripts" Controls:ControlsHelper.ContentCharacterCasing="Normal"
                   ToolTip="Sign the install and uninstall scripts and their launchers."/>
 
-        <TextBlock Text="Require valid signatures" FontSize="15" Margin="0,0,0,6"/>
+        <TextBlock Text="Require Valid Signatures" FontSize="15" Margin="0,0,0,6"/>
         <TextBlock TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource MahApps.Brushes.Gray1}" Margin="0,0,0,6"
                    Text="A publishing constraint, not a change to client execution policy. When a required category fails verification the build stops; there is no unsigned fallback."/>
         <CheckBox x:Name="chkRequireDetection" ToolTip="Stop the build when a detection script has no valid signature." FontSize="12" Margin="0,0,0,4"
-                  Content="Require valid detection signatures" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
+                  Content="Require Valid Detection Signatures" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
         <CheckBox x:Name="chkRequireRequirements" ToolTip="Stop the build when a requirement script has no valid signature." FontSize="12" Margin="0,0,0,4"
-                  Content="Require valid requirement signatures" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
+                  Content="Require Valid Requirement Signatures" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
         <CheckBox x:Name="chkRequireDeployment" ToolTip="Stop the build when a deployment script has no valid signature." FontSize="12" Margin="0,0,0,12"
-                  Content="Require valid deployment script signatures" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
+                  Content="Require Valid Deployment Script Signatures" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
 
-        <TextBlock Text="Signing identity" FontSize="15" Margin="0,0,0,6"/>
+        <TextBlock Text="Signing Identity" FontSize="15" Margin="0,0,0,6"/>
         <Grid Margin="0,0,0,8">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="150"/>
@@ -18217,7 +18217,7 @@ function New-ScriptSigningPanel {
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <TextBlock Grid.Row="0" Grid.Column="0" Text="Certificate store" FontWeight="Bold" FontSize="12" VerticalAlignment="Center" Margin="0,0,10,6"/>
+            <TextBlock Grid.Row="0" Grid.Column="0" Text="Certificate Store" FontWeight="Bold" FontSize="12" VerticalAlignment="Center" Margin="0,0,10,6"/>
             <ComboBox ItemContainerStyle="{DynamicResource ThemedComboBoxItemStyle}"  Grid.Row="0" Grid.Column="1" x:Name="cboSignStore" FontSize="12" Height="28" Margin="0,0,0,6"
                        ToolTip="Use CurrentUser\My, or LocalMachine\My with access to the private key."/>
 
@@ -18230,12 +18230,12 @@ function New-ScriptSigningPanel {
             <TextBlock Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" x:Name="txtSignCertDetail" FontSize="11" TextWrapping="Wrap"
                        Foreground="{DynamicResource MahApps.Brushes.Gray1}" Margin="0,0,0,8"/>
 
-            <TextBlock Grid.Row="3" Grid.Column="0" Text="Timestamp server" FontWeight="Bold" FontSize="12" VerticalAlignment="Center" Margin="0,0,10,6"/>
+            <TextBlock Grid.Row="3" Grid.Column="0" Text="Timestamp Server" FontWeight="Bold" FontSize="12" VerticalAlignment="Center" Margin="0,0,10,6"/>
             <TextBox   Grid.Row="3" Grid.Column="1" x:Name="txtSignTimestamp" FontSize="12" Height="28" VerticalContentAlignment="Center" Margin="0,0,0,6"
                        Controls:TextBoxHelper.Watermark="none"
                        ToolTip="A timestamp keeps a signature valid after the certificate expires."/>
             <CheckBox  Grid.Row="4" Grid.Column="1" x:Name="chkSignTimestampRequired" FontSize="12" Margin="0,0,0,6"
-                       Content="Timestamp required" Controls:ControlsHelper.ContentCharacterCasing="Normal"
+                       Content="Timestamp Required" Controls:ControlsHelper.ContentCharacterCasing="Normal"
                        ToolTip="Fail the build when the timestamp server does not answer."/>
         </Grid>
 
@@ -18489,7 +18489,7 @@ function Show-WsusPublishedUpdatesDialog {
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <DockPanel Grid.Row="0" Margin="16,12,16,8">
-            <CheckBox x:Name="chkOtherPublishers" DockPanel.Dock="Right" Content="Show updates from other publishers" FontSize="12"
+            <CheckBox x:Name="chkOtherPublishers" DockPanel.Dock="Right" Content="Show Updates from Other Publishers" FontSize="12"
                       Controls:ControlsHelper.ContentCharacterCasing="Normal" VerticalAlignment="Center"
                       ToolTip="Lists every locally published update on the server, not only the ones AppPackager published."/>
             <TextBlock x:Name="txtSummary" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
