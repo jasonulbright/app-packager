@@ -28,24 +28,6 @@ $script:ProperWord = @(
     'FTP', 'SFTP', 'WebDAV', 'Quiet', 'Passive', 'System', 'User', 'Nested', 'Flat', 'None', 'Preferences', 'Advanced', 'Allow', 'Neighbor', 'Fallback'
 )
 
-function Test-SentenceCase {
-    param([Parameter(Mandatory)][string]$Text)
-    $clean = ($Text -replace '\.\.\.$', '').Trim()
-    $words = @($clean -split '\s+' | Where-Object { $_ })
-    if ($words.Count -eq 0) { return $true }
-    if ($words[0] -cnotmatch '^([A-Z0-9]|[a-z]+[A-Z])') { return $false }
-    for ($i = 1; $i -lt $words.Count; $i++) {
-        $w = $words[$i].Trim(',', ':', '(', ')', '/', '-')
-        if (-not $w) { continue }
-        if ($w -cmatch '^[a-z0-9<\[]') { continue }
-        if ($script:ProperWord -ccontains $w) { continue }
-        # An acronym, a name with a digit, or a name that has a capital letter inside it.
-        if ($w -cmatch '^[A-Z0-9_]+s?$' -or $w -cmatch '\d' -or $w -cmatch '^[A-Z][a-z]+[A-Z]') { continue }
-        return $false
-    }
-    return $true
-}
-
 # One short sentence: a capital letter first, one full stop at the end, 100 characters or less.
 function Test-OneSentenceTip {
     param([Parameter(Mandatory)][string]$Text)

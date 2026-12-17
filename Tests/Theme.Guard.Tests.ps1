@@ -324,8 +324,8 @@ Describe 'Fonts do not depend on the theme (b)' {
     It 'keeps the site code and the SMS Provider as fields of Options and the Setup wizard' {
         . (Join-Path $PSScriptRoot 'OptionsDefinitionHelpers.ps1')
         $fields = Get-OptionsFieldFromLauncher -Path $script:ShellPath
-        @($fields | Where-Object { $_.Id -eq 'cm.siteCode' -and $_.Title -ceq 'Site code' }).Count | Should -Be 1
-        @($fields | Where-Object { $_.Id -eq 'cm.provider' -and $_.Title -ceq 'Site server / SMS Provider' }).Count | Should -Be 1
+        @($fields | Where-Object { $_.Id -eq 'cm.siteCode' -and $_.Title -ceq 'Site Code' }).Count | Should -Be 1
+        @($fields | Where-Object { $_.Id -eq 'cm.provider' -and $_.Title -ceq 'Site Server / SMS Provider' }).Count | Should -Be 1
     }
 
     It 'uses the term SMS Provider and no other name for it in the XAML text' {

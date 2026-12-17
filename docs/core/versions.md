@@ -45,7 +45,7 @@ The first Check ConfigMgr can offer to hide the applications that the site does 
 
 Each **Check ConfigMgr** run writes the result to two files in the `results` folder of the active site, `%LOCALAPPDATA%\AppPackagerData\sites\<site code>\results`: `CheckConfigMgrResult.csv` and `CheckConfigMgrResult.json`. Before the site folders, the files were in `%LOCALAPPDATA%\AppPackager`; the first start copies them and keeps the old files. The next run overwrites them. The log shows the path. The files hold one row for each checked application, except a row that ended in `Error` or that has no vendor version. The Update rollout view of Deployment Helper reads the file to list the applications that are behind. App Packager Desktop writes the same format.
 
-To save the result of the last run in a place that you choose, right-click a row and select **Export Check ConfigMgr results...**. The **Save as type** list chooses the format and the filter: CSV or JSON, all checked applications or only the applications with an update available.
+To save the result of the last run in a place that you choose, right-click a row and select **Export Check ConfigMgr Results...**. The **Save as type** list chooses the format and the filter: CSV or JSON, all checked applications or only the applications with an update available.
 
 ![The row menu with Export Check ConfigMgr results](../images/check-configmgr-export-menu.png)
 
@@ -81,7 +81,7 @@ The Options dialog shows the console as not detected.
 | Setting | Effect |
 |---|---|
 | **GitHub Authentication** row in Options, Tools | Names the source of the GitHub token, or shows `Not authenticated`; `Token rejected (401)` means GitHub refuses the token. Without a token, GitHub allows 60 calls for each hour and address. |
-| **Look up CVEs after Check ConfigMgr** | Starts Check CVEs for the same rows after Check ConfigMgr. See [Check CVEs](cve.md). |
+| **Look Up CVEs After Check ConfigMgr** | Starts Check CVEs for the same rows after Check ConfigMgr. See [Check CVEs](cve.md). |
 
 ## Limits
 

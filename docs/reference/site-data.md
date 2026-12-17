@@ -22,10 +22,10 @@ Use it when you manage more than one site, for example a production site and a t
 ### Switch to another site
 
 1. Select **Options**. The ConfigMgr section opens.
-2. Open the list **Site code**. It shows the sites that have a folder. Pick one, or type a new site code.
+2. Open the list **Site Code**. It shows the sites that have a folder. Pick one, or type a new site code.
 3. Select **OK**.
 
-The tool saves the changes that you made in the window to the site that was active. Then it opens the site that you picked. A site that is new starts with empty site fields: enter its **Site server / SMS Provider** and the other values. The footer shows the new site. The tool does not switch while a run, a Check or a Discover scan is active.
+The tool saves the changes that you made in the window to the site that was active. Then it opens the site that you picked. A site that is new starts with empty site fields: enter its **Site Server / SMS Provider** and the other values. The footer shows the new site. The tool does not switch while a run, a Check or a Discover scan is active.
 
 A second environment that reuses a site code is written `AB1~2`. Type it in the list to open or create it.
 
@@ -37,8 +37,8 @@ The tool opens the site in this order: the `-SiteCode` value, the variable `SUIT
 
 | Data | Where it is kept | Scope |
 |---|---|---|
-| Site code, **Site server / SMS Provider**, SQL server, instance, port and database name of Discover, **Content share UNC** | `sites\<site>\settings.json` | Site |
-| **Site database account** and **User name** of the site database connection | `sites\<site>\settings.json` | Site. Not in a site file. |
+| Site code, **Site Server / SMS Provider**, SQL server, instance, port and database name of Discover, **Content Share UNC** | `sites\<site>\settings.json` | Site |
+| **Site Database Account** and **User Name** of the site database connection | `sites\<site>\settings.json` | Site. Not in a site file. |
 | The DP group and the test collection (site-wide and for each application), the WSUS server | `sites\<site>\settings.json` | Site |
 | The ConfigMgr version of each application, and when Check ConfigMgr read it | `sites\<site>\state\app-state.json` | Site |
 | `CheckConfigMgrResult.csv` and `CheckConfigMgrResult.json` | `sites\<site>\results\` | Site |

@@ -70,7 +70,7 @@ Describe 'Intune.MinimumWindowsRelease' {
         $section = Get-OptionsSectionDefinition | Where-Object { $_.Id -eq 'intune' }
         $field = $section.Fields | Where-Object { $_.Id -eq 'int.minWin' }
         $field.Pref | Should -Be 'Intune.MinimumWindowsRelease'
-        $field.Title | Should -Be 'Minimum Windows release'
+        $field.Title | Should -Be 'Minimum Windows Release'
         @($field.Items | ForEach-Object { $_.Value }) | Should -Contain 'Windows10_21H2'
     }
 }

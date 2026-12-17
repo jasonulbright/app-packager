@@ -84,7 +84,7 @@ Describe 'Options field of Intune.AcceptedRequirementDrops' {
 
     It 'has a field in Options, Connections, Intune' {
         $script:Field.Pref | Should -Be 'Intune.AcceptedRequirementDrops'
-        $script:Field.Title | Should -Be 'Accepted requirement drops'
+        $script:Field.Title | Should -Be 'Accepted Requirement Drops'
         $script:Field.Kind | Should -Be 'Text'
     }
 

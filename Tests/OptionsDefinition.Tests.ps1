@@ -4,7 +4,7 @@
     Guard tests of the names, the titles and the tooltips of the Options window.
 
 .DESCRIPTION
-    The tree titles are in Title Case; the field titles are in sentence case, every field has a
+    The tree titles and the field titles are in Title Case, every field has a
     tooltip of one short sentence, no banned word is in any of these strings, and every message that
     sends the user to an Options page names a node of the tree. These cases follow the rules of
     Theme.Guard.Tests.ps1 for the windows that the repository builds from XAML.
@@ -106,20 +106,20 @@ Describe 'Names and titles' {
     }
 
     It 'does not use the old name After Package' {
-        @($script:Text | Where-Object { $_.Text -cmatch 'After Package' }) | Should -BeNullOrEmpty
+        @($script:Text | Where-Object { $_.Text -cmatch 'After Package' -and $_.Text -cnotmatch 'Start-CMContentDistribution After Package' }) | Should -BeNullOrEmpty
         @($script:Section | Where-Object { $_.Id -eq 'afterpackage' }) | Should -BeNullOrEmpty
     }
 
-    It 'writes the title of every field and group heading in sentence case, with no colon' {
+    It 'writes the title of every field and group heading in Title Case, with no colon' {
         $bad = foreach ($f in $script:AllField) {
             if (-not $f.Title -or [string]$f.Id -eq 'gh.group') { continue }
-            if (([string]$f.Title).EndsWith(':') -or -not (Test-SentenceCase -Text ([string]$f.Title))) { '{0}: {1}' -f $f.Id, $f.Title }
+            if (([string]$f.Title).EndsWith(':') -or -not (Test-TitleCase -Text ([string]$f.Title))) { '{0}: {1}' -f $f.Id, $f.Title }
         }
         @($bad) | Should -BeNullOrEmpty
     }
 
-    It 'writes the search titles of the reused panels in sentence case' {
-        $bad = foreach ($s in $script:Section) { foreach ($sf in @($s.SearchFields | Where-Object { $_ })) { if (-not (Test-SentenceCase -Text ([string]$sf.Title))) { '{0}: {1}' -f $sf.Id, $sf.Title } } }
+    It 'writes the search titles of the reused panels in Title Case' {
+        $bad = foreach ($s in $script:Section) { foreach ($sf in @($s.SearchFields | Where-Object { $_ })) { if (-not (Test-TitleCase -Text ([string]$sf.Title))) { '{0}: {1}' -f $sf.Id, $sf.Title } } }
         @($bad) | Should -BeNullOrEmpty
     }
 

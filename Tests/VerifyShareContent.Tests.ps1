@@ -61,7 +61,7 @@ Describe 'ContentDistribution.VerifyShareContent' {
         $field = (Get-OptionsSectionDefinition | Where-Object { $_.Id -eq 'postpackaging' }).Fields | Where-Object { $_.Id -eq 'dist.verify' }
         $field.Pref | Should -Be 'ContentDistribution.VerifyShareContent'
         $field.Kind | Should -Be 'Check'
-        $field.Label | Should -Be 'Verify the content on the file share with SHA-256 after the copy'
+        $field.Label | Should -Be 'Verify the Content on the File Share with SHA-256 After the Copy'
         $field.Tip | Should -Match 'SHA-256'
         $field.Tip | Should -Match 'slower'
     }

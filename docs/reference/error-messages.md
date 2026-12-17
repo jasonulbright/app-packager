@@ -30,7 +30,7 @@ Find the message in the table. Do the fix.
 | `Not in NVD` | NVD holds no record under the product name of the `CPE` header. | Compare the header with the NVD CPE dictionary. See [Check CVEs](../core/cve.md#a-product-that-nvd-does-not-know). |
 | `WSUS: not supported` | WSUS cannot carry the application. | View the reason in the log. |
 | `Windows authentication to SQL Server <server> failed.` | Discover cannot sign in. | Use a domain account on a domain-joined computer. |
-| `The settings cannot be read (...), so the account of the site database connection is not known.` | The preferences file or the settings file of the site is damaged or locked. | Repair or close the file. Then select the **Site database account** and save. |
+| `The settings cannot be read (...), so the account of the site database connection is not known.` | The preferences file or the settings file of the site is damaged or locked. | Repair or close the file. Then select the **Site Database Account** and save. |
 | `The site settings name the site database account kind '...', which this version does not know.` | A newer version saved the setting. | Use that version, or select an account and save. |
 | `No password is stored for ... on SQL Server <server>.` | No password fits the account and the server. | Enter the password in Options, Connections, ConfigMgr. |
 | `SQL Server <server> saw the account ..., not the Windows account ...` | Windows did not use the other account. | See [Site database account](../core/discover.md#site-database-account). |
