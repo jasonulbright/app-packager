@@ -133,7 +133,7 @@ Section 'workbench' {
     Invoke-El (Get-El $win 'btnWorkbench'); $w = Find-Last 'Application Workbench' 120; Start-Sleep -Seconds 3
     Shot $w 'workbench-application'
     $names = @('install', 'detection', 'requirements', 'timing', 'source-files', 'review'); $n = 0
-    foreach ($page in 'Install & uninstall', 'Detection', 'Requirements & variants', 'Timing & execution', 'Source files', 'Review & build') {
+    foreach ($page in 'Install & Uninstall', 'Detection', 'Requirements & Variants', 'Timing & Execution', 'Source Files', 'Review & Build') {
         $it = Find-Role $w 'ListItem' $page
         if (-not $it) { throw "No Workbench page $page" }
         Select-El $it; Start-Sleep -Milliseconds 1200; Shot $w ('workbench-' + $names[$n]); $n++

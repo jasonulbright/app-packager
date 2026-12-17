@@ -770,13 +770,13 @@
 
             <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal">
                 <Border Style="{StaticResource WbChip}">
-                    <TextBlock x:Name="chipContent" FontSize="11" Text="Content Build: Not Validated"/>
+                    <TextBlock x:Name="chipContent" FontSize="11" Text="Content build: Not validated"/>
                 </Border>
                 <Border Style="{StaticResource WbChip}">
-                    <TextBlock x:Name="chipMecm" FontSize="11" Text="ConfigMgr: Not Validated"/>
+                    <TextBlock x:Name="chipMecm" FontSize="11" Text="ConfigMgr: Not validated"/>
                 </Border>
                 <Border Style="{StaticResource WbChip}">
-                    <TextBlock x:Name="chipIntune" FontSize="11" Text="Intune: Not Validated"/>
+                    <TextBlock x:Name="chipIntune" FontSize="11" Text="Intune: Not validated"/>
                 </Border>
             </StackPanel>
 
