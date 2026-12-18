@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Read a Python installer version such as 3.15.3150.0 as Python 3.15.3 when it is compared with the vendor version, in the version check, the supersedence choice and the choice of the newest ConfigMgr application.
+
 ### Changed
 
 - Change App Packager buttons, headers, field labels and check boxes to Title Case.
