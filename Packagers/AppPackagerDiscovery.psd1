@@ -24,6 +24,7 @@
         'Get-VersionOrderKey'
         'Test-VersionIsPreRelease'
         'Remove-VersionPreReleaseWord'
+        'ConvertTo-PythonReleaseVersion'
     )
     CmdletsToExport   = @()
     VariablesToExport = @()

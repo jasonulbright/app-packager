@@ -4867,6 +4867,11 @@ function ConvertTo-SupersedenceVersion {
 function Compare-SupersedenceVersion {
     # -1, 0 or 1 over all four parts of both sides. Either side unparsable compares as equal.
     param([AllowNull()][string]$A, [AllowNull()][string]$B)
+    # A Python installer version (3.15.3150.0) reads as the release (3.15.3) against a version with three numbers of the same release.
+    Import-SupersedenceVersionRule
+    $rawA = $A; $rawB = $B
+    $A = ConvertTo-PythonReleaseVersion -Value $rawA -Others @($rawB)
+    $B = ConvertTo-PythonReleaseVersion -Value $rawB -Others @($rawA)
     $partsA = ConvertTo-SupersedenceVersion -Value $A
     $partsB = ConvertTo-SupersedenceVersion -Value $B
     if ($null -eq $partsA -or $null -eq $partsB) { return 0 }
@@ -4919,7 +4924,8 @@ function Select-SupersedenceOldApplication {
     if ($null -eq (ConvertTo-SupersedenceVersion -Value $NewVersion)) { return (& $result $null ([string[]]@("The packaged version '$NewVersion' cannot be read."))) }
     if ($candidates.Count -eq 0) { return (& $result $null $notes) }
     Import-SupersedenceTitleRule
-    $ordered = @($candidates | Sort-Object -Descending -Property @{ Expression = { Get-VersionOrderKey -Version ([string]$_.SoftwareVersion) } })
+    $allVersions = @($candidates | ForEach-Object { [string]$_.SoftwareVersion }) + @($NewVersion)
+    $ordered = @($candidates | Sort-Object -Descending -Property @{ Expression = { Get-VersionOrderKey -Version (ConvertTo-PythonReleaseVersion -Value ([string]$_.SoftwareVersion) -Others $allVersions) } })
     foreach ($other in ($ordered | Select-Object -Skip 1)) { $notes.Add("'$($other.Title)' $($other.SoftwareVersion) is also older and is not superseded by this publish.") }
     if ($ordered[0].IsExpired) {
         $notes.Add("'$($ordered[0].Title)' $($ordered[0].SoftwareVersion) is the highest older version and it is retired, so nothing is superseded.")
