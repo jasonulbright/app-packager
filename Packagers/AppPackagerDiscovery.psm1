@@ -1050,10 +1050,12 @@ function ConvertTo-PythonReleaseVersion {
     .DESCRIPTION
         The Python installer and the Add or Remove Programs entries of Python write the third number as micro * 1000 + 150 and the
         fourth number as 0 ("3.15.3150.0" for Python 3.15.3). python.exe and the vendor feed write "3.15.3". The text is read as the
-        release only when one of the other versions has three numbers and the same first two numbers. Any other text is returned as it is.
+        release only when one of the other versions has three numbers and the same first two numbers. The micro number has one or two digits.
+        The rule does not know the product: the text of another product with the same shape (10.0.150.0 against 10.0.9) reads as the Python form too.
+        Any other text is returned as it is.
     #>
     param([AllowNull()][AllowEmptyString()][string]$Value, [AllowNull()][string[]]$Others = @())
-    $own = [regex]::Match(([string]$Value).Trim(), '^(\d+\.\d+)\.(\d*)150\.0$')
+    $own = [regex]::Match(([string]$Value).Trim(), '^(\d+\.\d+)\.(\d{0,2})150\.0$')
     if (-not $own.Success) { return $Value }
     foreach ($other in @($Others)) {
         $peer = [regex]::Match(([string]$other).Trim(), '^(\d+\.\d+)\.\d+$')

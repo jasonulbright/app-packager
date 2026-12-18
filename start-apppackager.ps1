@@ -2798,7 +2798,7 @@ function Compare-SemVer {
         # (3.15.3) against a version with three numbers of the same release; python.exe and the vendor feed write 3.15.3.
         $asRelease = {
             param($x, $y)
-            if ($x.Count -eq 4 -and $y.Count -eq 3 -and $x[3] -eq 0 -and ($x[2] % 1000) -eq 150 -and $x[0] -eq $y[0] -and $x[1] -eq $y[1]) {
+            if ($x.Count -eq 4 -and $y.Count -eq 3 -and $x[3] -eq 0 -and $x[2] -lt 100000 -and ($x[2] % 1000) -eq 150 -and $x[0] -eq $y[0] -and $x[1] -eq $y[1]) {
                 return ,@($x[0], $x[1], [decimal][math]::Floor($x[2] / 1000))
             }
             ,$x

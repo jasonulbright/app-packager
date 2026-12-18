@@ -33,6 +33,7 @@ Describe 'A Python installer version against the vendor release' {
         @{ Site = '3.13.10150.0'; Vendor = '3.13.10'; Expected = 0 }
         @{ Site = '3.13.9150.0'; Vendor = '3.13.10'; Expected = -1 }
         @{ Site = '3.14.11150.0'; Vendor = '3.15.3'; Expected = -1 }
+        @{ Site = '3.15.100150.0'; Vendor = '3.15.3'; Expected = 1 }
     ) {
         param($Site, $Vendor, $Expected)
         Compare-SemVer -A $Site -B $Vendor | Should -Be $Expected
@@ -46,6 +47,7 @@ Describe 'A Python installer version against the vendor release' {
         @{ Value = '3.15.3122.0'; Other = '3.15.3' }
         @{ Value = '3.15.3150.1'; Other = '3.15.3' }
         @{ Value = '1.2.3150.0'; Other = '1.3.3' }
+        @{ Value = '3.15.100150.0'; Other = '3.15.3' }
     ) {
         param($Value, $Other)
         ConvertTo-PythonReleaseVersion -Value $Value -Others @($Other) | Should -Be $Value
