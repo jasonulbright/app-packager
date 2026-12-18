@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Compare a Python installer version such as 3.15.3150.0 as Python 3.15.3.
+
 ### Changed
 
 - Change App Packager buttons, headers, field labels and check boxes to Title Case.

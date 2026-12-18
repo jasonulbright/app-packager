@@ -1043,6 +1043,31 @@ function Remove-VersionPreReleaseWord {
     return [regex]::Replace([string]$Version, $script:SpacedPreReleaseWordPattern, '', 'IgnoreCase,CultureInvariant')
 }
 
+function ConvertTo-PythonReleaseVersion {
+    <#
+    .SYNOPSIS
+        A Python installer version written as the Python release, when another version names the same release line.
+    .DESCRIPTION
+        The Python installer and the Add or Remove Programs entries of Python write the third number as micro * 1000 + 150 and the
+        fourth number as 0 ("3.15.3150.0" for Python 3.15.3). python.exe and the vendor feed write "3.15.3". The text is read as the
+        release only when one of the other versions has three numbers and the same first two numbers. The micro number has one or two digits.
+        The rule does not know the product: the text of another product with the same shape (10.0.150.0 against 10.0.9) reads as the Python form too.
+        Any other text is returned as it is.
+    #>
+    param([AllowNull()][AllowEmptyString()][string]$Value, [AllowNull()][string[]]$Others = @())
+    $own = [regex]::Match(([string]$Value).Trim(), '^(\d+\.\d+)\.(\d{0,2})150\.0$')
+    if (-not $own.Success) { return $Value }
+    foreach ($other in @($Others)) {
+        $peer = [regex]::Match(([string]$other).Trim(), '^(\d+\.\d+)\.\d+$')
+        if ($peer.Success -and $peer.Groups[1].Value -eq $own.Groups[1].Value) {
+            $micro = $own.Groups[2].Value
+            if ($micro -eq '') { $micro = '0' }
+            return ('{0}.{1}' -f $own.Groups[1].Value, $micro)
+        }
+    }
+    return $Value
+}
+
 function Get-VersionOrderKey {
     <#
     .SYNOPSIS
@@ -1097,17 +1122,19 @@ function Select-MecmApplicationMatch {
         The caller logs the other matches.
     #>
     param([Parameter(Mandatory)][object[]]$Apps, [Parameter(Mandatory)][string]$CMName)
+    $allVersions = @($Apps | ForEach-Object { [string]$_.SoftwareVersion })
     $scored = foreach ($a in $Apps) {
         $title = Get-MecmAppTitle -App $a
         $exact = $title -eq $CMName
-        $release = Get-ReleaseOrderKey -Version ([string]$a.SoftwareVersion)
+        $siteVersion = ConvertTo-PythonReleaseVersion -Value ([string]$a.SoftwareVersion) -Others $allVersions
+        $release = Get-ReleaseOrderKey -Version $siteVersion
         [pscustomobject]@{
             App = $a; Exact = [int]$exact
             Extra = $(if ($exact) { 0 } else { Get-MecmTitleExtraWordCount -CMName $CMName -Title $title })
-            Version = (Get-VersionOrderKey -Version ([string]$a.SoftwareVersion) -NumbersOnly)
+            Version = (Get-VersionOrderKey -Version $siteVersion -NumbersOnly)
             Fields = $release.Fields
             ReleaseText = $release.Suffix
-            VersionText = (Get-VersionOrderKey -Version ([string]$a.SoftwareVersion))
+            VersionText = (Get-VersionOrderKey -Version $siteVersion)
             Title = (Get-NaturalOrderKey -Text $title)
         }
     }
@@ -1178,5 +1205,5 @@ Export-ModuleMember -Function @(
     'Resolve-CMDatabaseTarget', 'Split-CMSqlServerName', 'Join-CMSqlServerName', 'Get-CMInventorySnapshot', 'Get-DiscoveryAdminServiceInventorySnapshot', 'Find-DiscoveryCandidate', 'Get-DiscoveryStatusText',
     'Test-MecmApplicationTitle', 'Get-MecmApplicationNamePattern',
     'Get-MecmAppTitle', 'Get-MecmTitleExtraWordCount', 'Select-MecmApplicationMatch', 'Test-MecmTitleStartsWith', 'Find-MecmApplicationByName',
-    'Get-VersionOrderKey', 'Test-VersionIsPreRelease', 'Remove-VersionPreReleaseWord'
+    'Get-VersionOrderKey', 'Test-VersionIsPreRelease', 'Remove-VersionPreReleaseWord', 'ConvertTo-PythonReleaseVersion'
 )

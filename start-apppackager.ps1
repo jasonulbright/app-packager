@@ -2794,6 +2794,19 @@ function Compare-SemVer {
         $pa = & $reduce $A
         $pb = & $reduce $B
 
+        # A Python installer version (3.15.3150.0: the third number is micro * 1000 + 150, the fourth is 0) reads as the release
+        # (3.15.3) against a version with three numbers of the same release; python.exe and the vendor feed write 3.15.3.
+        $asRelease = {
+            param($x, $y)
+            if ($x.Count -eq 4 -and $y.Count -eq 3 -and $x[3] -eq 0 -and $x[2] -lt 100000 -and ($x[2] % 1000) -eq 150 -and $x[0] -eq $y[0] -and $x[1] -eq $y[1]) {
+                return ,@($x[0], $x[1], [decimal][math]::Floor($x[2] / 1000))
+            }
+            ,$x
+        }
+        $paRaw = $pa; $pbRaw = $pb
+        $pa = & $asRelease $paRaw $pbRaw
+        $pb = & $asRelease $pbRaw $paRaw
+
         # Parts a version does not carry count as zero.
         $count = 4
         if (-not $Strict) { $count = [Math]::Max(2, $pb.Count) }
