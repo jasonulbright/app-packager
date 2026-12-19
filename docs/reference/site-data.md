@@ -37,9 +37,9 @@ The tool opens the site in this order: the `-SiteCode` value, the variable `SUIT
 
 | Data | Where it is kept | Scope |
 |---|---|---|
-| Site code, **Site Server / SMS Provider**, SQL server, instance, port and database name of Discover, **Content Share UNC** | `sites\<site>\settings.json` | Site |
+| **Site Code**, **Site Server / SMS Provider**, **SQL Server**, **SQL Instance**, **SQL Port** and **Database Name** of Discover, **Content Share UNC** | `sites\<site>\settings.json` | Site |
 | **Site Database Account** and **User Name** of the site database connection | `sites\<site>\settings.json` | Site. Not in a site file. |
-| The DP group and the test collection (site-wide and for each application), the WSUS server | `sites\<site>\settings.json` | Site |
+| The DP Group and the test collection (site-wide and for each application), the WSUS server | `sites\<site>\settings.json` | Site |
 | The ConfigMgr version of each application, and when Check ConfigMgr read it | `sites\<site>\state\app-state.json` | Site |
 | `CheckConfigMgrResult.csv` and `CheckConfigMgrResult.json` | `sites\<site>\results\` | Site |
 | The identity of the site: its code, a label, the providers and the last use | `sites\<site>\site.json` | Site |
@@ -48,7 +48,7 @@ The tool opens the site in this order: the `-SiteCode` value, the variable `SUIT
 | The latest version, the last check, the CVE summary and the other history of each application | `%LOCALAPPDATA%\AppPackager\app-history.json` | All sites |
 | The packaging options, the per-application options, the One Click settings, the theme, the logs and the CVE data | The preferences file and the folders that they had before | All sites |
 | The password of the site database account | The preferences file (DPAPI for the current Windows user), by site | Never copied into a site folder or a site file. |
-| The GitHub token, the Intune client secret, the NVD key and the TeamViewer API token | The preferences file and the packager files (DPAPI for the current Windows user, as before) | All sites. Never copied into a site folder. |
+| The GitHub token, the Intune client secret, the NVD key and the TeamViewer API Token | The preferences file and the packager files (DPAPI for the current Windows user, as before) | All sites. Never copied into a site folder. |
 
 The preferences file `AppPackager.preferences.json` keeps a copy of the values of the active site, so that a packager that runs alone reads them. The site folder is the store. When you switch, the tool writes the values of the new site into the file.
 

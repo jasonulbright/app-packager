@@ -48,11 +48,11 @@ Use it to find out which packagers are worth turning on for your site.
 
 | Setting | Effect |
 |---|---|
-| Discover source (Options > Connections > ConfigMgr) | **Site database (SQL)** keeps the existing SQL reader. **Administration service (HTTPS)** uses the signed-in Windows account and returns only what its ConfigMgr role can read. The choice is kept with the site. |
-| SQL server, SQL instance, SQL port, Database name (Options > Connections > ConfigMgr) | The SQL Server of the site database. Discover connects to `server\instance,port`. An empty field uses the value of the site definition, and an empty database name uses `CM_` and the site code. A name `server\instance,port` in the SQL server field shows split into the three fields. |
-| Not offered by Discover (Options > Updates and CVEs > Product Filter) | Shows how many applications Discover leaves out. **Clear List** empties it. |
+| Discover Source (Options > Connections > ConfigMgr) | **Site database (SQL)** keeps the existing SQL reader. **Administration service (HTTPS)** uses the signed-in Windows account and returns only what its ConfigMgr role can read. The choice is kept with the site. |
+| SQL Server, SQL Instance, SQL Port, Database Name (Options > Connections > ConfigMgr) | The SQL Server of the site database. Discover connects to `server\instance,port`. An empty field uses the value of the site definition, and an empty database name uses `CM_` and the site code. A name `server\instance,port` in the SQL Server field shows split into the three fields. |
+| Not Offered by Discover (Options > Updates and CVEs > Product Filter) | Shows how many applications Discover leaves out. **Clear List** empties it. |
 
-## Site database account
+## Site Database Account
 
 The **Site Database Account** setting in Options, Connections, ConfigMgr selects the account of the site database connection. Only **Site database (SQL)** uses it. Discover and Discover All Supported Software use it. So does the ConfigMgr check of Test Connection in Options.
 

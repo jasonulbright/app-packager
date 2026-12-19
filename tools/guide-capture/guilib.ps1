@@ -95,6 +95,17 @@ function Move-MouseAway($Win) {
     }
     if ($root.FindFirst('Descendants', $tipCond)) { Log 'TOOLTIP still shown after the mouse moved away; the next shot holds it' }
 }
+# Scrolls the page of an Options window to its top (or to a percent of its height), so a picture shows the page heading. The page is the widest scrollable area right of the tree.
+function Scroll-PageTop($Win, [double]$Percent = 0) {
+    $best = $null; $bestArea = 0; $wr = $Win.Current.BoundingRectangle
+    foreach ($e in @($Win.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition))) {
+        $p = $null; if (-not $e.TryGetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern, [ref]$p)) { continue }
+        if (-not $p.Current.VerticallyScrollable) { continue }
+        $r = $e.Current.BoundingRectangle; if ($r.X -lt ($wr.X + 250)) { continue }
+        $area = $r.Width * $r.Height; if ($area -gt $bestArea) { $best = $p; $bestArea = $area }
+    }
+    if ($best) { $best.SetScrollPercent(-1, $Percent); Start-Sleep -Milliseconds 500 }
+}
 function Shot($Win, [string]$Name, [switch]$Hover) {
     if (-not $Hover) { Move-MouseAway $Win; if ($Win.Current.ClassName -eq 'MetroWindow') { try { (Get-El $Win 'txtLog' -Quiet).SetFocus() } catch { $null = $_ } } }
     Start-Sleep -Milliseconds 1300
