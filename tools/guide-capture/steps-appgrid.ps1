@@ -159,7 +159,7 @@ Section 'the grid, dark theme' {
         Require ((Get-ComboText (Get-El (Get-GridRow $o 'Obsidian') 'appgrid.rule')) -eq 'Exact') 'the version rule of Obsidian shows Exact'
         Click-El (Get-El $o 'sup.apps.select.none'); Start-Sleep -Milliseconds 500
         Require ((Toggle-State (Get-El (Get-GridRow $o 'Thonny') 'appgrid.check')) -eq 'Off') 'Check none clears the box of Thonny'
-        $null = Get-GridRow $o 'Thonny'
+        $null = Get-GridRow $o 'Thonny'; Scroll-PageTop $o
         Shot $o 'options-applications-dark'
         Shot $o 'options-all-applications'
 
@@ -245,7 +245,7 @@ Section 'the grid, light theme' {
         $o = Open-AllApplications
         Require ((Get-ComboText (Get-El (Get-GridRow $o 'Thonny') 'appgrid.scope')) -eq 'User') 'a new Options window shows the saved scope of Thonny'
         Require ((Get-ComboText (Get-El (Get-GridRow $o 'Google Chrome') 'appgrid.supersedence')) -eq 'Replace') 'a new Options window shows the saved supersedence of Google Chrome'
-        $null = Get-GridRow $o 'Thonny'
+        $null = Get-GridRow $o 'Thonny'; Scroll-PageTop $o
         Shot $o 'options-applications-light'
         Shot $o 'light-options-all-applications'
         Click-El (Get-El $o 'Cancel'); Start-Sleep -Seconds 1
