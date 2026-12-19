@@ -2,12 +2,17 @@
 
 ## [Unreleased]
 
+## [2026.12.19.0188] - 2026-12-19
+
+## 5 fixes
+
 ### Fixed
 
 - Compare a Python installer version such as 3.15.3150.0 as Python 3.15.3.
-- Load the grid row icons after a start with `.\start-apppackager.ps1` (issue 192).
-- Fix Import PFX: the password dialog gave WSUS an array (issue 192).
-- Do not write the theme object to the console at startup (issue 192).
+- Detect Python in the folder of its release.
+- Show the grid row icons when the app starts from its own folder.
+- Fix Import PFX so the WSUS signing certificate import accepts the password.
+- Stop writing the theme object to the console at startup.
 
 ### Changed
 
