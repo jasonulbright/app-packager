@@ -118,6 +118,26 @@ Describe 'Names and titles' {
         @($bad) | Should -BeNullOrEmpty
     }
 
+    It 'writes the label of every check box, the label of every button and the label of every list item in Title Case' {
+        $bad = foreach ($f in $script:AllField) {
+            if ([string]$f.Kind -eq 'Check' -and $f.Label -and -not (Test-TitleCase -Text ([string]$f.Label))) { '{0}: {1}' -f $f.Id, $f.Label }
+            foreach ($b in @($f.Buttons | Where-Object { $_ })) { if ($b.Label -and -not (Test-TitleCase -Text ([string]$b.Label))) { '{0}: {1}' -f $f.Id, $b.Label } }
+            if ([string]$f.Kind -eq 'Multi') {
+                foreach ($i in @($f.Items | Where-Object { $_ -is [hashtable] })) { if ($i.Label -and -not (Test-TitleCase -Text ([string]$i.Label))) { '{0}: {1}' -f $f.Id, $i.Label } }
+            }
+        }
+        @($bad) | Should -BeNullOrEmpty
+    }
+
+    It 'writes the name of every section of the Workbench in Title Case' {
+        $text = Get-Content -LiteralPath $script:LauncherPath -Raw
+        $m = [regex]::Match($text, '\$sectionNames\s*=\s*@\(([^)]*)\)')
+        $m.Success | Should -BeTrue
+        $names = @([regex]::Matches($m.Groups[1].Value, "'([^']*)'") | ForEach-Object { $_.Groups[1].Value })
+        $names.Count | Should -BeGreaterOrEqual 7
+        @($names | Where-Object { -not (Test-TitleCase -Text $_) }) | Should -BeNullOrEmpty
+    }
+
     It 'writes the search titles of the reused panels in Title Case' {
         $bad = foreach ($s in $script:Section) { foreach ($sf in @($s.SearchFields | Where-Object { $_ })) { if (-not (Test-TitleCase -Text ([string]$sf.Title))) { '{0}: {1}' -f $sf.Id, $sf.Title } } }
         @($bad) | Should -BeNullOrEmpty

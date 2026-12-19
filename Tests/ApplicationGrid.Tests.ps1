@@ -108,6 +108,12 @@ Describe 'The registry' {
             if ($s.Kind -eq 'Choice') { @($s.Choices).Count | Should -BeGreaterThan 1 }
         }
     }
+    It 'keeps the id of a column that has a Title Case header, so a saved column choice still applies' {
+        (Get-GridSetting 'osbuild').Header | Should -Be 'OS Build (Minimum)'
+        (Get-GridSetting 'estimated').Header | Should -Be 'Estimated Runtime (Min)'
+        (Get-GridSetting 'maximum').Header | Should -Be 'Maximum Runtime (Min)'
+        foreach ($id in 'osbuild', 'estimated', 'maximum') { (Get-GridSetting $id).Id | Should -Be $id }
+    }
     It 'resets a column with its first choice' {
         (Get-GridSetting 'source').Choices[0] | Should -Be 'Packager default'
         (Get-GridSetting 'supersedence').Choices[0] | Should -Be 'Follow the default'

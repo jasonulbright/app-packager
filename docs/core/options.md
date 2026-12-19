@@ -122,7 +122,7 @@ One grid with one row for each application that the packagers offer. Every setti
 | In One Click | No, Yes | `AppFlow.Tracked` |
 | Check Interval Days | A number from 1 to 365. Empty uses the default. | `AppFlow.CadenceOverrides` |
 | Publish to ConfigMgr, Publish to Intune, Publish to WSUS | Follow the default, Yes, No | `AppFlow.Destinations` |
-| Estimated Runtime (min), Maximum Runtime (min) | A whole number from 1. Empty inherits the default. | Workbench profile, `Timing.EstimatedMinutes` and `Timing.MaximumMinutes` |
+| Estimated Runtime (Min), Maximum Runtime (Min) | A whole number from 1. Empty inherits the default. | Workbench profile, `Timing.EstimatedMinutes` and `Timing.MaximumMinutes` |
 | Reboot After Install | Inherit, No reboot, Soft reboot, Hard reboot, Force restart | Workbench profile, `Install.RebootPolicy` |
 | Free disk space (MB), Memory (MB), OS build (minimum) | A whole number from 1. Empty adds no requirement. | Workbench profile, `Requirements.Operations` (the rules `disk-space`, `memory` and `os-build`) |
 | Distribution point group, Test collection | Text. Empty follows the value in Post Packaging. | `DistributionOverrides.Apps` |

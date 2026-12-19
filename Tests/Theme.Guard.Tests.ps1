@@ -545,6 +545,48 @@ Describe 'Titles are in Title Case (e)' {
         Test-TitleCase 'Fixed by update' | Should -BeFalse
     }
 
+    It 'recognizes Title Case in a compound word, a small word, a parenthesis and a vs (the check itself)' {
+        Test-TitleCase 'Non-Compliant' | Should -BeTrue
+        Test-TitleCase 'Non-compliant' | Should -BeFalse
+        Test-TitleCase 'Neighbor/Default DP' | Should -BeTrue
+        Test-TitleCase 'Neighbor/default DP' | Should -BeFalse
+        Test-TitleCase 'Default Cadence (Days)' | Should -BeTrue
+        Test-TitleCase 'Default Cadence (days)' | Should -BeFalse
+        Test-TitleCase 'Force on Launch (Ignore Cadence)' | Should -BeTrue
+        Test-TitleCase 'Force on Launch (ignore cadence)' | Should -BeFalse
+        Test-TitleCase 'Requirements & Variants' | Should -BeTrue
+        Test-TitleCase 'Requirements & variants' | Should -BeFalse
+        Test-TitleCase 'Install & Uninstall' | Should -BeTrue
+        Test-TitleCase 'Install script' | Should -BeFalse
+        Test-TitleCase 'Compare Old vs New' | Should -BeTrue
+        Test-TitleCase 'Compare Old Vs New' | Should -BeTrue
+        Test-TitleCase 'Up-to-Date' | Should -BeTrue
+    }
+
+    It 'has Title Case for every check box, radio button, menu item, tab and label text block (the scan itself)' {
+        $xaml = '<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Title="Main Window"><StackPanel><CheckBox Content="Do not save"/><RadioButton Content="All Users (system)"/><MenuItem Header="Open log"/><TextBlock Text="Default Cadence (days)" FontWeight="Bold"/><TextBlock Text="Plain body text of a note."/><TextBlock Text="Service name" Style="{StaticResource WbLabel}"/></StackPanel></Window>'
+        $found = @(Get-XamlTitle -Text $xaml)
+        $found | Should -Contain 'Do not save'
+        $found | Should -Contain 'All Users (system)'
+        $found | Should -Contain 'Open log'
+        $found | Should -Contain 'Default Cadence (days)'
+        $found | Should -Contain 'Service name'
+        $found | Should -Not -Contain 'Plain body text of a note.'
+        @($found | Where-Object { -not (Test-TitleCase $_) }).Count | Should -Be 5
+    }
+
+    It 'has Title Case in every literal string that the script gives to a Header, Content or Title property' {
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:ShellPath, [ref]$null, [ref]$null)
+        $assign = @($ast.FindAll({ param($n)
+                    $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and
+                    $n.Left -is [System.Management.Automation.Language.MemberExpressionAst] -and
+                    [string]$n.Left.Member.Value -in 'Header', 'Content', 'Title' -and
+                    $n.Right.Extent.Text -match '^(\x27|")[^$]*(\x27|")$'
+                }, $true))
+        $assign.Count | Should -BeGreaterThan 8
+        @($assign | Where-Object { $_.Right.Extent.Text -notmatch '[a-z][.!?]\W?$' -and -not (Test-TitleCase ($_.Right.Extent.Text.Trim("'").Trim('"'))) } | ForEach-Object { $_.Right.Extent.Text }) | Should -BeNullOrEmpty
+    }
+
     It 'has Title Case for every button, column header, window title and bold label in <_.Source>' -ForEach $script:XamlDocsD {
         @(Get-XamlTitle -Text $_.Text | Where-Object { -not (Test-TitleCase $_) }) | Should -BeNullOrEmpty
     }
