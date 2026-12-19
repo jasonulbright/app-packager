@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Wrap the Workbench Inherited text so the Reset button does not clip it.
+
 ## [2026.12.19.0188] - 2026-12-19
 
 ## 5 fixes
