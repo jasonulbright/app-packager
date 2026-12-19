@@ -27,7 +27,7 @@ The **Application** page sets the display name, the publisher, the description, 
 
 ### Go through the pages
 
-1. **Install & uninstall**: the install and uninstall command lines against the shipped defaults. You can keep the command, add scripts before and after it, or replace it.
+1. **Install & Uninstall**: the install and uninstall command lines against the shipped defaults. You can keep the command, add scripts before and after it, or replace it.
 
 ![The Install and uninstall page](../images/workbench-install.png)
 
@@ -35,19 +35,19 @@ The **Application** page sets the display name, the publisher, the description, 
 
 ![The Detection page](../images/workbench-detection.png)
 
-3. **Requirements & variants**: the requirement rules and the variant split, where the packager supports them.
+3. **Requirements & Variants**: the requirement rules and the variant split, where the packager supports them.
 
 ![The Requirements and variants page](../images/workbench-requirements.png)
 
-4. **Timing & execution**: the estimated and the maximum runtime and the install context.
+4. **Timing & Execution**: the estimated and the maximum runtime and the install context.
 
 ![The Timing and execution page](../images/workbench-timing.png)
 
-5. **Source files**: extra files for the content.
+5. **Source Files**: extra files for the content.
 
-![The Source files page](../images/workbench-source-files.png)
+![The Source Files page](../images/workbench-source-files.png)
 
-6. **Review & build**: the findings for ConfigMgr and Intune before the build.
+6. **Review & Build**: the findings for ConfigMgr and Intune before the build.
 
 ![The Review and build page](../images/workbench-review.png)
 

@@ -391,7 +391,8 @@ function Test-OneSentence {
 
 function Test-TitleCase {
     param([string]$Text)
-    $small = 'a', 'an', 'and', 'as', 'at', 'by', 'for', 'from', 'in', 'of', 'on', 'or', 'the', 'to', 'with'
+    # D-103: a small word stays in lower case inside the text. The first and the last word start with a capital letter.
+    $small = 'a', 'an', 'and', 'as', 'at', 'by', 'for', 'from', 'in', 'of', 'on', 'or', 'the', 'to', 'with', 'vs', 'vs.'
     $clean = ($Text -replace '\.\.\.$', '' -replace ':$', '').Trim()
     $words = @($clean -split '\s+' | Where-Object { $_ })
     if ($words.Count -eq 0) { return $true }
@@ -399,10 +400,18 @@ function Test-TitleCase {
         $w = $words[$i].Trim(',', ':', '(', ')')
         if (-not $w) { continue }
         $edge = ($i -eq 0 -or $i -eq $words.Count - 1)
-        # A separator, a file name (configuration.xml) and a product name with its own spelling (uberAgent) stay as they are.
-        if ($w -cnotmatch '[A-Za-z]' -or $w -cmatch '^[a-z]+[A-Z]' -or $w -cmatch '^\w+\.\w+$') { continue }
-        if (-not $edge -and ($small -contains $w)) { continue }
-        if ($w -cnotmatch '^[A-Z0-9#<\[\(]') { return $false }
+        # The value of a switch (--removeOos true) stays as the switch needs it.
+        if ($i -gt 0 -and $words[$i - 1] -cmatch '^\(?(--|/)[A-Za-z]') { continue }
+        # A separator, a file name (configuration.xml), an extension (.intunewin), a locale (ca_ES) and a product name with its own spelling (uberAgent) stay as they are.
+        if ($w -cnotmatch '[A-Za-z]' -or $w -cmatch '^[a-z]+[A-Z]' -or $w -cmatch '^\w+\.\w+$' -or $w -cmatch '^\.\w+$' -or $w -cmatch '^[a-z]{2,3}_[A-Z]{2}$' -or $w -cmatch '^[a-z]{2,3}-[A-Z]{2}$' -or $w -cmatch '^(--?|/)[A-Za-z]') { continue }
+        # A word with a hyphen or a slash (Non-Compliant, Neighbor/Default DP, Up-to-Date): every part follows the same rule.
+        $parts = @($w -split '[-/]' | Where-Object { $_ })
+        for ($j = 0; $j -lt $parts.Count; $j++) {
+            $p = $parts[$j].Trim(',', ':', '(', ')')
+            if (-not $p -or $p -cnotmatch '[A-Za-z]' -or $p -cmatch '^[a-z]+[A-Z]' -or $p -cmatch '^\d') { continue }
+            if (($small -contains $p) -and (($parts.Count -gt 1 -and $j -gt 0) -or -not $edge)) { continue }
+            if ($p -cnotmatch '^[A-Z0-9#<\[\(]') { return $false }
+        }
     }
     return $true
 }
@@ -414,10 +423,16 @@ function Get-XamlTitle {
     foreach ($el in @($x.SelectNodes('//*'))) {
         $v = ''
         switch -Regex ($el.LocalName) {
-            '^Button$' { $v = $el.GetAttribute('Content') }
+            '^(Button|CheckBox|RadioButton|ToggleButton)$' { $v = $el.GetAttribute('Content') }
             '^DataGrid\w*Column$' { $v = $el.GetAttribute('Header') }
             '^(MetroWindow|Window)$' { $v = $el.GetAttribute('Title') }
-            '^TextBlock$' { if ($el.GetAttribute('Text') -match ':$' -and $el.GetAttribute('FontWeight') -eq 'Bold') { $v = $el.GetAttribute('Text') } }
+            '^(MenuItem|TabItem|Expander|GroupBox|ToggleSwitch)$' { $v = $el.GetAttribute('Header') }
+            '^TextBlock$' {
+                $t = $el.GetAttribute('Text')
+                $isLabel = ($el.GetAttribute('FontWeight') -eq 'Bold') -or ($el.GetAttribute('Style') -match 'Label|Heading|Header|Title')
+                if ($t -and $t -match ':$' -and $el.GetAttribute('FontWeight') -eq 'Bold') { $v = $t }
+                elseif ($isLabel -and $t -match '[A-Za-z]' -and $t -notmatch '[.!?;]\s|[a-z][.!?;]$') { $v = $t }
+            }
         }
         if ($v -and $v -notmatch '^[{$]') { $v }
     }

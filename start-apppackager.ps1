@@ -7281,7 +7281,7 @@ function New-AppFlowPanel {
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <Controls:ToggleSwitch Grid.Row="0" Grid.Column="3" x:Name="toggleForce" ToolTip="Run the checks even when the cadence has not passed." IsOn="False"
-                                Header="Force on Launch (ignore cadence)"
+                                Header="Force on Launch (Ignore Cadence)"
                                 OnContent="" OffContent="" MinWidth="0"
                                 VerticalAlignment="Center"/>
         <TextBlock Grid.Row="1" Grid.Column="0" Text="Default Destinations" VerticalAlignment="Center" FontSize="12" Margin="0,8,8,0"/>
@@ -7297,7 +7297,7 @@ function New-AppFlowPanel {
             <ComboBoxItem Content="Skip the application" Tag="Skip"/>
             <ComboBoxItem Content="Overwrite it" Tag="Overwrite"/>
         </ComboBox>
-        <TextBlock Grid.Row="3" Grid.Column="0" Text="Default Cadence (days)" FontWeight="Bold" VerticalAlignment="Center" FontSize="12" Margin="0,8,8,0"/>
+        <TextBlock Grid.Row="3" Grid.Column="0" Text="Default Cadence (Days)" FontWeight="Bold" VerticalAlignment="Center" FontSize="12" Margin="0,8,8,0"/>
         <TextBox Grid.Row="3" Grid.Column="1" x:Name="txtOneClickCadenceDays" Width="360" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,8,0,0" MaxLength="3"
                  ToolTip="Days a version check stays fresh, from 1 to 365."/>
     </Grid>
@@ -9030,16 +9030,16 @@ function Get-OptionsSectionDefinition {
         })
 
     $cwaComponents = @(
-        @{ Name = 'ReceiverInside'; Label = 'ReceiverInside (core SDK)'; Tip = 'The core Workspace SDK services; required.'; Required = $true }
-        @{ Name = 'ICA_Client'; Label = 'ICA_Client (HDX engine)'; Tip = 'Session launch and ICA protocol handling; required.'; Required = $true }
-        @{ Name = 'AM'; Label = 'AM (authentication)'; Tip = 'The user authentication manager; required.'; Required = $true }
-        @{ Name = 'SelfService'; Label = 'SelfService (self-service UI)'; Tip = 'The native application launch and self-service plug-in.' }
-        @{ Name = 'DesktopViewer'; Label = 'DesktopViewer (virtual desktop)'; Tip = 'The virtual desktop UI framework.' }
-        @{ Name = 'WebHelper'; Label = 'WebHelper (browser helper)'; Tip = 'Browser-to-application connectivity.' }
-        @{ Name = 'BCR_Client'; Label = 'BCR_Client (browser content redirection)'; Tip = 'Redirects browser content rendering to the client device.' }
-        @{ Name = 'USB'; Label = 'USB (USB redirection)'; Tip = 'USB device pass-through to virtual sessions.' }
-        @{ Name = 'SSON'; Label = 'SSON (single sign-on component)'; Tip = 'The single sign-on credential provider.' }
-        @{ Name = 'CitrixEnterpriseBrowser'; Label = 'CitrixEnterpriseBrowser (LTSR only)'; Tip = 'The Citrix Enterprise Browser; only the LTSR packagers write this key.' }
+        @{ Name = 'ReceiverInside'; Label = 'ReceiverInside (Core SDK)'; Tip = 'The core Workspace SDK services; required.'; Required = $true }
+        @{ Name = 'ICA_Client'; Label = 'ICA_Client (HDX Engine)'; Tip = 'Session launch and ICA protocol handling; required.'; Required = $true }
+        @{ Name = 'AM'; Label = 'AM (Authentication)'; Tip = 'The user authentication manager; required.'; Required = $true }
+        @{ Name = 'SelfService'; Label = 'SelfService (Self-Service UI)'; Tip = 'The native application launch and self-service plug-in.' }
+        @{ Name = 'DesktopViewer'; Label = 'DesktopViewer (Virtual Desktop)'; Tip = 'The virtual desktop UI framework.' }
+        @{ Name = 'WebHelper'; Label = 'WebHelper (Browser Helper)'; Tip = 'Browser-to-application connectivity.' }
+        @{ Name = 'BCR_Client'; Label = 'BCR_Client (Browser Content Redirection)'; Tip = 'Redirects browser content rendering to the client device.' }
+        @{ Name = 'USB'; Label = 'USB (USB Redirection)'; Tip = 'USB device pass-through to virtual sessions.' }
+        @{ Name = 'SSON'; Label = 'SSON (Single Sign-On Component)'; Tip = 'The single sign-on credential provider.' }
+        @{ Name = 'CitrixEnterpriseBrowser'; Label = 'CitrixEnterpriseBrowser (LTSR Only)'; Tip = 'The Citrix Enterprise Browser; only the LTSR packagers write this key.' }
     )
     $sections.Add(@{
             Id = 'cwa'; Title = 'Citrix Workspace App'; Parent = 'applications'; Kind = 'Fields'; Keywords = 'citrix store installation plugins update telemetry store policy components addlocal'
@@ -9070,7 +9070,7 @@ function Get-OptionsSectionDefinition {
                 @{ Id = 'cwa.webex'; Title = 'WebEx VDI Plugin'; Kind = 'Check'; Pref = 'cwa:Plugins.WebExPlugin'; Label = 'Install the Plug-in (ADDONS=WebexVDIPlugin)'; Tip = 'Installs the WebEx VDI plugin engine.' }
                 @{ Id = 'cwa.uber'; Title = 'uberAgent'; Kind = 'Check'; Pref = 'cwa:Plugins.UberAgent'; Label = 'Install or Upgrade uberAgent (/InstallUberAgent)'; Tip = 'Installs or upgrades the uberAgent monitoring plug-in.' }
                 @{ Id = 'cwa.uberskip'; Title = 'uberAgent Upgrade'; Kind = 'Check'; Pref = 'cwa:Plugins.UberAgentSkipUpgrade'; Label = 'Skip the Upgrade When uberAgent Is Present (/SkipUberAgentUpgrade)'; Tip = 'Installs uberAgent only when it is not on the device yet.' }
-                @{ Id = 'cwa.epa'; Title = 'EPA Client'; Kind = 'Check'; Pref = 'cwa:Plugins.EPAClient'; Label = 'Install the EPA Client (cleared adds InstallEPAClient=N)'; Tip = 'The Endpoint Analysis client for device posture checks.' }
+                @{ Id = 'cwa.epa'; Title = 'EPA Client'; Kind = 'Check'; Pref = 'cwa:Plugins.EPAClient'; Label = 'Install the EPA Client (Cleared Adds InstallEPAClient=N)'; Tip = 'The Endpoint Analysis client for device posture checks.' }
                 @{ Id = 'cwa.sr'; Title = 'Session Recording Agent'; Kind = 'Check'; Pref = 'cwa:Plugins.SessionRecording'; Label = 'Install the Agent (/InstallSRAgent)'; Tip = 'Current Release only; the LTSR packagers ignore this setting.' }
                 @{ Id = 'cwa.srskip'; Title = 'Session Recording Upgrade'; Kind = 'Check'; Pref = 'cwa:Plugins.SkipSRAgentUpgrade'; Label = 'Keep the Agent That Is on the Device (/SkipSRAgentUpgrade)'; Tip = 'Keeps an installed Session Recording agent; Current Release only.' }
                 @{ Id = 'cwa.updateGroup'; Kind = 'Group'; Title = 'Update and Telemetry' }
@@ -9123,8 +9123,8 @@ function Get-OptionsSectionDefinition {
                         @{ Id = 'Lync'; Label = 'Skype for Business (Lync)'; Tip = 'Excludes Skype for Business; the ExcludeApp ID is Lync.' }
                         @{ Id = 'OneDrive'; Label = 'OneDrive'; Tip = 'Excludes the OneDrive client that Office installs.' }
                         @{ Id = 'OneNote'; Label = 'OneNote'; Tip = 'Excludes OneNote.' }
-                        @{ Id = 'Outlook'; Label = 'Outlook (classic)'; Tip = 'Excludes classic Outlook.' }
-                        @{ Id = 'OutlookForWindows'; Label = 'Outlook for Windows (new)'; Tip = 'Excludes the new Outlook for Windows app.' }
+                        @{ Id = 'Outlook'; Label = 'Outlook (Classic)'; Tip = 'Excludes classic Outlook.' }
+                        @{ Id = 'OutlookForWindows'; Label = 'Outlook for Windows (New)'; Tip = 'Excludes the new Outlook for Windows app.' }
                         @{ Id = 'PowerPoint'; Label = 'PowerPoint'; Tip = 'Excludes PowerPoint.' }
                         @{ Id = 'Publisher'; Label = 'Publisher'; Tip = 'Excludes Publisher.' }
                         @{ Id = 'Teams'; Label = 'Teams'; Tip = 'Excludes the Teams installer that Office bundles.' }
@@ -10542,7 +10542,7 @@ function Get-ApplicationGridSetting {
             Get = { param($w, $p) Get-ApplicationGridRequirementValue -Work $w -Packager $p -RuleId 'memory' }
             Set = { param($w, $p, $v) $n = [int64]0; if ([string]::IsNullOrWhiteSpace($v) -or ([int64]::TryParse($v.Trim(), [ref]$n) -and $n -ge 1)) { Set-ApplicationGridRequirementValue -Work $w -Packager $p -RuleId 'memory' -Value $v } }
             NotApplicable = { param($w, $p) (Get-ApplicationGridProfileContext -Work $w -Packager $p).Blocked } }
-        @{ Id = 'osbuild'; Header = 'OS Build (minimum)'; Kind = 'Text'; Visible = $false; Width = 210; Choices = @()
+        @{ Id = 'osbuild'; Header = 'OS Build (Minimum)'; Kind = 'Text'; Visible = $false; Width = 210; Choices = @()
             Tip = 'The lowest Windows build number that may install it, for example 19045. Empty adds no requirement.'
             Get = { param($w, $p) Get-ApplicationGridRequirementValue -Work $w -Packager $p -RuleId 'os-build' }
             Set = { param($w, $p, $v) $n = [int64]0; if ([string]::IsNullOrWhiteSpace($v) -or ([int64]::TryParse($v.Trim(), [ref]$n) -and $n -ge 1)) { Set-ApplicationGridRequirementValue -Work $w -Packager $p -RuleId 'os-build' -Value $v } }
@@ -10565,14 +10565,14 @@ function Get-ApplicationGridSetting {
             Open = { param($row, $owner) Show-ApplicationWorkbench -Owner $owner -PreselectPackagerBase ([string]$row.Base) } }
         # The settings below are fields of the Workbench profile of the application (Timing.*, Install.RebootPolicy). Detection, requirements and
         # the distribution targets are lists of rules and stay in the Workbench.
-        @{ Id = 'estimated'; Header = 'Estimated Runtime (min)'; Kind = 'Text'; Visible = $false; Width = 240; Choices = @()
+        @{ Id = 'estimated'; Header = 'Estimated Runtime (Min)'; Kind = 'Text'; Visible = $false; Width = 240; Choices = @()
             Tip = 'Estimated install time in minutes, from 1. Empty inherits the default.'
             Get = { param($w, $p) $v = Get-WorkbenchOverrideValue -Profile (Get-ApplicationGridProfileContext -Work $w -Packager $p).Profile -Path 'Timing.EstimatedMinutes'; if ($null -ne $v) { [string]$v } else { '' } }
             Set = { param($w, $p, $v) $n = 0; $profile = (Get-ApplicationGridProfileContext -Work $w -Packager $p).Profile; $max = Get-WorkbenchOverrideValue -Profile $profile -Path 'Timing.MaximumMinutes'
                 if ([string]::IsNullOrWhiteSpace($v)) { Set-ApplicationGridProfileValue -Work $w -Packager $p -Path 'Timing.EstimatedMinutes' -Value '' }
                 elseif ([int]::TryParse($v.Trim(), [ref]$n) -and $n -ge 1 -and ($null -eq $max -or $n -le [int]$max)) { Set-ApplicationGridProfileValue -Work $w -Packager $p -Path 'Timing.EstimatedMinutes' -Value $n } }
             NotApplicable = { param($w, $p) (Get-ApplicationGridProfileContext -Work $w -Packager $p).Blocked } }
-        @{ Id = 'maximum'; Header = 'Maximum Runtime (min)'; Kind = 'Text'; Visible = $false; Width = 230; Choices = @()
+        @{ Id = 'maximum'; Header = 'Maximum Runtime (Min)'; Kind = 'Text'; Visible = $false; Width = 230; Choices = @()
             Tip = 'Longest install time in minutes, from 1. Empty inherits the default.'
             Get = { param($w, $p) $v = Get-WorkbenchOverrideValue -Profile (Get-ApplicationGridProfileContext -Work $w -Packager $p).Profile -Path 'Timing.MaximumMinutes'; if ($null -ne $v) { [string]$v } else { '' } }
             Set = { param($w, $p, $v) $n = 0; $profile = (Get-ApplicationGridProfileContext -Work $w -Packager $p).Profile; $est = Get-WorkbenchOverrideValue -Profile $profile -Path 'Timing.EstimatedMinutes'
@@ -13396,7 +13396,7 @@ function Show-DropIntakeDialog {
             <TextBlock Grid.Row="3" Grid.Column="0" x:Name="lblDropMode" Text="Install For" VerticalAlignment="Center" Margin="0,0,12,8" Visibility="Collapsed"/>
             <StackPanel Grid.Row="3" Grid.Column="1" x:Name="pnlDropMode" Orientation="Horizontal" Margin="0,0,0,8" Visibility="Collapsed">
                 <RadioButton x:Name="radDropCurrentUser" ToolTip="Install for the signed-in user only." Content="Current User" GroupName="DropMode" VerticalAlignment="Center" Margin="0,0,18,0" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
-                <RadioButton x:Name="radDropAllUsers" ToolTip="Install for every user of the device." Content="All Users (system)" GroupName="DropMode" VerticalAlignment="Center" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
+                <RadioButton x:Name="radDropAllUsers" ToolTip="Install for every user of the device." Content="All Users (System)" GroupName="DropMode" VerticalAlignment="Center" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
                 <TextBlock x:Name="txtDropModeSwitch" VerticalAlignment="Center" Margin="14,0,0,0" Foreground="{DynamicResource MahApps.Brushes.Gray1}"/>
             </StackPanel>
 
@@ -17003,7 +17003,7 @@ function Show-ApplicationWorkbench {
 
     $refreshScriptEditor = {
         $target = $wb.ScriptTarget
-        $lblScriptCaption.Text = $target + ' script'
+        $lblScriptCaption.Text = $target + ' Script'
         $wb.Suppress = $true
         try {
             $mode = [string](Get-WorkbenchOverrideValue -Profile $wb.Profile -Path ($target + '.Mode'))
@@ -17092,7 +17092,7 @@ function Show-ApplicationWorkbench {
                 $c.IsEnabled = $enabled
             }
             $txtDetectionInherited.Text = 'Inherited rule: ' + [string]$wb.Inherited.DetectionSummary +
-                '. Detection establishes installed state; eligibility rules belong in Requirements & variants.'
+                '. Detection establishes installed state; eligibility rules belong in Requirements & Variants.'
         }
         finally { $wb.Suppress = $false }
     }
