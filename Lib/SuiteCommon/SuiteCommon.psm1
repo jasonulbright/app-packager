@@ -2265,7 +2265,7 @@ function Initialize-SuiteFooter {
     $site.VerticalAlignment = 'Center'
     $site.HorizontalAlignment = 'Right'
     $site.ToolTip = 'Site code and site server. Open Options to change them.'
-    [System.Windows.Automation.AutomationProperties]::SetName($site, 'Site connection')
+    [System.Windows.Automation.AutomationProperties]::SetName($site, 'Site Connection')
     if ($OnOpenOptions) {
         $handler = $OnOpenOptions
         $open = {
