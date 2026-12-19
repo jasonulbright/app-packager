@@ -6324,7 +6324,7 @@ $btnCancelPipeline = $window.FindName('btnCancelPipeline')
 # Apply Dark.Steel theme explicitly at startup so the title bar gets the correct
 # grey color on first render (XAML resource dict alone doesn't fully apply until
 # ThemeManager touches the window).
-[ControlzEx.Theming.ThemeManager]::Current.ChangeTheme($window, "Dark.Steel")
+[void][ControlzEx.Theming.ThemeManager]::Current.ChangeTheme($window, "Dark.Steel")
 
 # Palette and button/label theming come from SuiteCommon.
 $script:WorkflowButtons = @($btnFullRun, $btnCheckLatest, $btnCheckMECM, $btnDiscover, $btnDiscoverAll, $btnConvertCm, $btnCheckCve, $btnStage, $btnPackage, $btnPublishIntune, $btnPublishWsus, $btnWsusUpdates, $btnCveReport, $btnWorkbench, $btnAddInstaller)
@@ -6349,7 +6349,7 @@ function Set-DialogChromeFromOwner {
         [Parameter(Mandatory)]$Owner
     )
     $theme = [ControlzEx.Theming.ThemeManager]::Current.DetectTheme($Owner)
-    if ($theme) { [ControlzEx.Theming.ThemeManager]::Current.ChangeTheme($Dialog, $theme) }
+    if ($theme) { [void][ControlzEx.Theming.ThemeManager]::Current.ChangeTheme($Dialog, $theme) }
     if (-not [object]::ReferenceEquals($Dialog.Owner, $Owner)) { $Dialog.Owner = $Owner }
     try {
         $Dialog.WindowTitleBrush          = $Owner.WindowTitleBrush
@@ -6388,12 +6388,12 @@ function Expand-SharedStyle {
 
 $toggleTheme.Add_Toggled({
     if ($toggleTheme.IsOn) {
-        [ControlzEx.Theming.ThemeManager]::Current.ChangeTheme($window, "Dark.Steel")
+        [void][ControlzEx.Theming.ThemeManager]::Current.ChangeTheme($window, "Dark.Steel")
         $txtThemeLabel.Text = "Dark Theme"
         Set-ButtonTheme -IsDark $true
     }
     else {
-        [ControlzEx.Theming.ThemeManager]::Current.ChangeTheme($window, "Light.Blue")
+        [void][ControlzEx.Theming.ThemeManager]::Current.ChangeTheme($window, "Light.Blue")
         $txtThemeLabel.Text = "Light Theme"
         Set-ButtonTheme -IsDark $false
     }
@@ -6449,12 +6449,21 @@ function Set-GridRowImage {
     if (-not [object]::ReferenceEquals($Image.Source, $source)) { $Image.Source = $source }
 }
 
+# The icon code runs later, in a dispatcher callback, and a closure sees only the variables and the functions that it captured. When the
+# app does not start with "powershell -File" (for example ".\start-apppackager.ps1" typed at a prompt), the script scope is not the global
+# scope, so a closure cannot see the script variable $colIcon or the script function Set-GridRowImage. The column and the function are
+# therefore captured here, at the script scope, and the handler is a closure itself: it also runs when a nested message loop (a dialog)
+# raises the event in another scope.
+$gridIconColumn = $colIcon
+$gridIconApply = ${function:Set-GridRowImage}
 $dataGrid.Add_LoadingRow({
         param($sender, $e)
         $row = $e.Row
+        $column = $gridIconColumn
+        $apply = $gridIconApply
         $show = {
             $item = $row.Item
-            $cell = $colIcon.GetCellContent($item)
+            $cell = $column.GetCellContent($item)
             $image = $null
             $queue = New-Object System.Collections.Generic.Queue[System.Windows.DependencyObject]
             if ($cell) { $queue.Enqueue($cell) }
@@ -6464,10 +6473,10 @@ $dataGrid.Add_LoadingRow({
                 $count = [System.Windows.Media.VisualTreeHelper]::GetChildrenCount($node)
                 for ($i = 0; $i -lt $count; $i++) { $queue.Enqueue([System.Windows.Media.VisualTreeHelper]::GetChild($node, $i)) }
             }
-            if ($image) { Set-GridRowImage -Image $image -Item $item }
+            if ($image) { & $apply -Image $image -Item $item }
         }.GetNewClosure()
         [void]$dataGrid.Dispatcher.BeginInvoke([System.Windows.Threading.DispatcherPriority]::Background, [Action]$show)
-    })
+    }.GetNewClosure())
 
 function Add-VersionSortProperty {
     # A version column sorts by <name>Order: the order key of the version text the row holds at that time.

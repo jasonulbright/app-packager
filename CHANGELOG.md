@@ -5,6 +5,9 @@
 ### Fixed
 
 - Compare a Python installer version such as 3.15.3150.0 as Python 3.15.3.
+- Load the grid row icons after a start with `.\start-apppackager.ps1` (issue 192).
+- Fix Import PFX: the password dialog gave WSUS an array (issue 192).
+- Do not write the theme object to the console at startup (issue 192).
 
 ### Changed
 
