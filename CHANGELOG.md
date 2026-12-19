@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### Added
+
+- Delete package folders that no WSUS update owns with Clean Up Server.
+- Add Expire Superseded to expire every replaced WSUS update at once.
+- Show the revision of each WSUS update and export the update list as CSV.
+- Revise the title and description of a published WSUS update.
+- Approve a WSUS update with a UTC deadline, or approve it for removal.
+- Manage published WSUS updates from the command line.
+- Add guide pages for the WSUS signing certificate, WSUS updates and a standalone WSUS server.
+
+### Fixed
+
+- Stop a repeat WSUS publish of a changed stage from reporting the old update.
+- Try a failed package folder delete again and say how to clean it up.
+- Publish an MSI update that has no install properties.
+
 ## [2026.12.19.0188] - 2026-12-19
 
 ## 5 fixes

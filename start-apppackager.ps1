@@ -18482,17 +18482,85 @@ function Show-WsusPasswordPrompt {
     return $state.Value
 }
 
-function Show-WsusPublishedUpdatesDialog {
-    # Lists locally published updates on the server and applies approval,
-    # decline and expiry to the selection.
-    param([Parameter(Mandatory)]$Owner, [Parameter(Mandatory)][hashtable]$Settings)
+function Show-WsusEditTextDialog {
+    # Returns @{ Title; Description } typed by the operator, or $null on cancel.
+    param([Parameter(Mandatory)]$Owner, [Parameter(Mandatory)][string]$Title, [AllowEmptyString()][string]$Description, [scriptblock]$Probe = $null)
 
     $dlgXaml = @'
 <Controls:MetroWindow
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:Controls="clr-namespace:MahApps.Metro.Controls;assembly=MahApps.Metro"
-    Title="WSUS Updates" Width="1240" Height="620" MinWidth="1040" MinHeight="420"
+    Title="Edit Title and Description" Width="560" Height="360" MinWidth="460" MinHeight="300"
+    WindowStartupLocation="CenterOwner" TitleCharacterCasing="Normal"
+    ShowIconOnTitleBar="False" GlowBrush="{DynamicResource MahApps.Brushes.Accent}" BorderThickness="1">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="pack://application:,,,/MahApps.Metro;component/Styles/Controls.xaml" />
+                <ResourceDictionary Source="pack://application:,,,/MahApps.Metro;component/Styles/Fonts.xaml" />
+                <ResourceDictionary Source="pack://application:,,,/MahApps.Metro;component/Styles/Themes/Dark.Steel.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <!--SHARED_STYLES-->        </ResourceDictionary>
+    </Window.Resources>
+    <Grid Margin="20,16,20,16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <TextBlock Grid.Row="0" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,10"
+                   Text="WSUS keeps the approvals and raises the revision number. The files, the rules and the install command of a published update cannot change; publish a new version for that."/>
+        <TextBlock Grid.Row="1" Text="Title" FontSize="12" Margin="0,0,0,4"/>
+        <TextBox Grid.Row="2" x:Name="txtTitle" ToolTip="The title that WSUS and the clients show." FontSize="13" Margin="0,0,0,10"/>
+        <TextBox Grid.Row="3" x:Name="txtDescription" ToolTip="The description that WSUS shows. The identity line that AppPackager needs stays on the update." AcceptsReturn="True" TextWrapping="Wrap" FontSize="12"
+                 VerticalScrollBarVisibility="Auto" Controls:TextBoxHelper.Watermark="Description"/>
+        <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button x:Name="btnOk" ToolTip="Revise the update with this title and description." Content="Revise" Margin="0,0,8,0" IsDefault="True" Style="{DynamicResource DialogAccentButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
+            <Button x:Name="btnCancel" ToolTip="Close the dialog without a change." Content="Cancel" IsCancel="True" Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
+        </StackPanel>
+    </Grid>
+</Controls:MetroWindow>
+'@
+    [xml]$xml = Expand-SharedStyle $dlgXaml
+    $dlg = [System.Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xml))
+    Install-TitleBarDragFallback -Window $dlg
+    Set-DialogChromeFromOwner -Dialog $dlg -Owner $Owner
+    $txtTitle = $dlg.FindName('txtTitle')
+    $txtDescription = $dlg.FindName('txtDescription')
+    $txtTitle.Text = $Title
+    $txtDescription.Text = $Description
+    $state = @{ Value = $null }
+    $dlg.FindName('btnOk').Add_Click({
+        if (-not ([string]$txtTitle.Text).Trim()) { return }
+        $state.Value = @{ Title = ([string]$txtTitle.Text).Trim(); Description = [string]$txtDescription.Text }
+        $dlg.Close()
+    }.GetNewClosure())
+    $dlg.FindName('btnCancel').Add_Click({ $dlg.Close() }.GetNewClosure())
+    if ($Probe) {
+        & $Probe @{ Window = $dlg; Title = $txtTitle; Description = $txtDescription; Ok = $dlg.FindName('btnOk'); Cancel = $dlg.FindName('btnCancel'); State = $state }
+        return $state.Value
+    }
+    [void]$txtTitle.Focus()
+    [void]$dlg.ShowDialog()
+    return $state.Value
+}
+
+function Show-WsusPublishedUpdatesDialog {
+    # Lists locally published updates on the server and applies approval,
+    # approval for removal, decline, expiry and removal to the selection. It
+    # also expires the superseded updates, revises a title and a description,
+    # cleans up the server and exports the list.
+    param([Parameter(Mandatory)]$Owner, [Parameter(Mandatory)][hashtable]$Settings, [scriptblock]$Probe = $null)
+
+    $dlgXaml = @'
+<Controls:MetroWindow
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:Controls="clr-namespace:MahApps.Metro.Controls;assembly=MahApps.Metro"
+    Title="WSUS Updates" Width="1320" Height="640" MinWidth="1180" MinHeight="440"
     WindowStartupLocation="CenterOwner" TitleCharacterCasing="Normal"
     ShowIconOnTitleBar="False" GlowBrush="{DynamicResource MahApps.Brushes.Accent}" BorderThickness="1">
     <Window.Resources>
@@ -18522,7 +18590,8 @@ function Show-WsusPublishedUpdatesDialog {
                 <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="*" MinWidth="280"/>
                 <DataGridTextColumn MinWidth="71" Header="Type" Binding="{Binding PackageType}" Width="71"/>
                 <DataGridTextColumn MinWidth="97" Header="Created" Binding="{Binding CreatedText}" Width="125"/>
-                <DataGridTextColumn MinWidth="138" Header="Approved For" Binding="{Binding ApprovedGroups}" Width="138"/>
+                <DataGridTextColumn MinWidth="60" Header="Revision" Binding="{Binding Revision}" Width="71"/>
+                <DataGridTextColumn MinWidth="138" Header="Approved For" Binding="{Binding ApprovedFor}" Width="220"/>
                 <DataGridTextColumn MinWidth="103" Header="Declined" Binding="{Binding Declined}" Width="103"/>
                 <DataGridTextColumn MinWidth="121" Header="Superseded" Binding="{Binding Superseded}" Width="121"/>
                 <DataGridTextColumn MinWidth="93" Header="Expired" Binding="{Binding Expired}" Width="93"/>
@@ -18530,17 +18599,18 @@ function Show-WsusPublishedUpdatesDialog {
             </DataGrid.Columns>
         </DataGrid>
         <Border Grid.Row="2" BorderBrush="{DynamicResource MahApps.Brushes.Gray8}" BorderThickness="0,1,0,0">
-            <DockPanel Margin="16,10,16,10">
-                <Button x:Name="btnClose" ToolTip="Close this dialog." DockPanel.Dock="Right" Content="Close" IsCancel="True"
-                        Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
-                <Button x:Name="btnCatalog" DockPanel.Dock="Right" Content="Catalog Import" Margin="0,0,8,0"
-                        Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"
-                        ToolTip="Import Microsoft updates that do not synchronize automatically, by catalog update ID or link."/>
-                <StackPanel Orientation="Horizontal">
+            <StackPanel Margin="16,10,16,10">
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
                     <ComboBox ItemContainerStyle="{DynamicResource ThemedComboBoxItemStyle}" x:Name="cboGroup" IsEditable="True" Width="200" Height="30" FontSize="12" Margin="0,0,8,0"
-                              ToolTip="The computer group that Approve uses."/>
-                    <Button x:Name="btnApprove" ToolTip="Approve the selected updates for the group." Content="Approve for Group" Margin="0,0,8,0"
+                              ToolTip="The computer group that Approve for Group and Approve for Removal use."/>
+                    <TextBox x:Name="txtDeadline" Width="170" Height="30" FontSize="12" Margin="0,0,8,0" VerticalContentAlignment="Center"
+                             Controls:TextBoxHelper.Watermark="Deadline (UTC), optional"
+                             ToolTip="The date and time in UTC by which clients must act, for example 2027-01-15 08:00. Leave it empty for no deadline. A date in the past means as soon as the client next checks in."/>
+                    <Button x:Name="btnApprove" ToolTip="Approve the selected updates for install on the group." Content="Approve for Group" Margin="0,0,8,0"
                             Style="{DynamicResource DialogAccentButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
+                    <Button x:Name="btnApproveRemoval" Content="Approve for Removal" Margin="0,0,8,0"
+                            Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"
+                            ToolTip="Approve the selected updates for removal on the group. WSUS accepts this only for an update that supports removal, such as an MSI update."/>
                     <Button x:Name="btnDecline" Content="Decline" Margin="0,0,8,0"
                             Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"
                             ToolTip="Decline the update so that no device gets it."/>
@@ -18549,11 +18619,32 @@ function Show-WsusPublishedUpdatesDialog {
                             ToolTip="Expire the update on the server for good."/>
                     <Button x:Name="btnRemove" Content="Remove" Margin="0,0,8,0"
                             Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"
-                            ToolTip="Decline the update and delete it from the WSUS database."/>
-                    <Button x:Name="btnRefresh" ToolTip="Read the updates from WSUS again." Content="Refresh"
-                            Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
+                            ToolTip="Decline the update, delete it from the WSUS database and delete its package folder."/>
                 </StackPanel>
-            </DockPanel>
+                <DockPanel>
+                    <Button x:Name="btnClose" ToolTip="Close this dialog." DockPanel.Dock="Right" Content="Close" IsCancel="True"
+                            Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
+                    <StackPanel Orientation="Horizontal">
+                        <Button x:Name="btnExpireSuperseded" Content="Expire Superseded" Margin="0,0,8,0"
+                                Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"
+                                ToolTip="Expire every listed update that a newer version replaces and that is not expired yet."/>
+                        <Button x:Name="btnEdit" Content="Edit Title and Description" Margin="0,0,8,0"
+                                Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"
+                                ToolTip="Change the title and the description of the selected update. WSUS keeps the approvals and raises the revision. The files and the install command cannot change."/>
+                        <Button x:Name="btnCleanUp" Content="Clean Up Server" Margin="0,0,8,0"
+                                Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"
+                                ToolTip="Run the WSUS cleanup for local published content and expired updates, and delete the package folders that no update owns."/>
+                        <Button x:Name="btnExport" Content="Export CSV" Margin="0,0,8,0"
+                                Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"
+                                ToolTip="Save the listed updates to a CSV file."/>
+                        <Button x:Name="btnCatalog" Content="Catalog Import" Margin="0,0,8,0"
+                                Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"
+                                ToolTip="Import Microsoft updates that do not synchronize automatically, by catalog update ID or link."/>
+                        <Button x:Name="btnRefresh" ToolTip="Read the updates from WSUS again." Content="Refresh"
+                                Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
+                    </StackPanel>
+                </DockPanel>
+            </StackPanel>
         </Border>
     </Grid>
 </Controls:MetroWindow>
@@ -18569,6 +18660,7 @@ function Show-WsusPublishedUpdatesDialog {
     $chkOther    = $dlg.FindName('chkOtherPublishers')
     $cboGroup    = $dlg.FindName('cboGroup')
     $cboGroup.Text = [string]$Settings.ApprovalGroup
+    $txtDeadline = $dlg.FindName('txtDeadline')
 
     $load = {
         Set-DialogBusyStatus -Dialog $dlg -Control $txtSummary -Text ('Reading the updates from {0}...' -f [string]$Settings.ServerName)
@@ -18588,44 +18680,155 @@ function Show-WsusPublishedUpdatesDialog {
         finally { $dlg.Cursor = $null }
     }.GetNewClosure()
 
+    # An empty box is no deadline. The text is read as UTC. Returns $false and
+    # tells the operator when the text is not a date.
+    $readDeadline = {
+        $text = ([string]$txtDeadline.Text).Trim()
+        if (-not $text) { return @{ Ok = $true; Value = $null } }
+        $parsed = [datetime]::MinValue
+        $styles = [System.Globalization.DateTimeStyles]::AssumeUniversal -bor [System.Globalization.DateTimeStyles]::AdjustToUniversal
+        $formats = [string[]]@('yyyy-MM-dd HH:mm', 'yyyy-MM-dd HH:mm:ss', 'yyyy-MM-dd', 'yyyy-MM-ddTHH:mm', 'yyyy-MM-ddTHH:mm:ssZ')
+        if ([datetime]::TryParseExact($text, $formats, [System.Globalization.CultureInfo]::InvariantCulture, $styles, [ref]$parsed)) {
+            return @{ Ok = $true; Value = $parsed }
+        }
+        $txtSummary.Text = 'The deadline must be a UTC date and time such as 2027-01-15 08:00.'
+        return @{ Ok = $false; Value = $null }
+    }.GetNewClosure()
+
+    $showOutcomes = {
+        param([string]$Label, $Outcomes, [int]$Count)
+        $failed = @($Outcomes | Where-Object { -not $_.Ok } | ForEach-Object { if ($_.Title) { '{0}: {1}' -f $_.Title, $_.Message } else { [string]$_.Message } })
+        $notes = @($Outcomes | Where-Object { $_.Ok -and $_.Message } | ForEach-Object { '{0}: {1}' -f $_.Title, $_.Message })
+        $done = @($Outcomes | Where-Object { $_.Ok }).Count
+        $txtSummary.Text = ('{0}: {1} of {2} update(s) done.{3}{4}' -f $Label, $done, $Count, $(if ($failed.Count) { ' ' + ($failed -join ' | ') } else { '' }), $(if ($notes.Count) { ' ' + ($notes -join ' | ') } else { '' }))
+    }.GetNewClosure()
+
     $apply = {
         param([string]$Action)
         $selected = @($gridUpdates.SelectedItems)
         if ($selected.Count -eq 0) { $txtSummary.Text = 'Select one or more updates first.'; return }
         $group = ([string]$cboGroup.Text).Trim()
-        if ($Action -eq 'Approve' -and -not $group) { $txtSummary.Text = 'Enter or choose a computer group to approve for.'; return }
+        $isApproval = $Action -in @('Approve', 'ApproveRemoval')
+        if ($isApproval -and -not $group) { $txtSummary.Text = 'Enter or choose a computer group to approve for.'; return }
+        $deadline = $null
+        if ($isApproval) {
+            $read = & $readDeadline
+            if (-not $read.Ok) { return }
+            $deadline = $read.Value
+        }
+        elseif (([string]$txtDeadline.Text).Trim()) { $txtSummary.Text = 'A deadline applies to Approve for Group and Approve for Removal only. Empty the deadline box first.'; return }
+        if ($Action -eq 'ApproveRemoval') {
+            $answer = Show-ThemedMessage -Owner $dlg -Title 'Approve for Removal' -Buttons YesNo -Icon Warning `
+                -Message ("Approve {0} update(s) for removal on the group '{1}'?`n`nClients that have the update remove the software. WSUS refuses this for an update that does not support removal: an update that runs an EXE installer carries no uninstall command. The approval for removal replaces the approval for install on the same group." -f $selected.Count, $group)
+            if ($answer -ne 'Yes') { return }
+        }
         if ($Action -eq 'Expire') {
             $answer = Show-ThemedMessage -Owner $dlg -Title 'Expire Updates' -Buttons YesNo -Icon Warning `
-                -Message ("Expire {0} update(s) on {1}?`n`nExpiry is permanent: clients stop seeing the update and it cannot be approved again. Declining is the reversible alternative." -f $selected.Count, [string]$Settings.ServerName)
+                -Message ("Expire {0} update(s) on {1}?`n`nExpiry is permanent: clients stop seeing the update and it cannot be approved for install again. Declining is the reversible alternative." -f $selected.Count, [string]$Settings.ServerName)
             if ($answer -ne 'Yes') { return }
         }
         if ($Action -eq 'Remove') {
             $answer = Show-ThemedMessage -Owner $dlg -Title 'Remove Updates' -Buttons YesNo -Icon Warning `
-                -Message ("Remove {0} update(s) from {1}?`n`nRemoval declines each update and deletes it from the WSUS database. It cannot be undone. Computers that installed an update keep the software.`n`nWith ConfigMgr, expire the update first and let the software update point synchronize, then remove it. WSUS refuses to remove an update that another update still references." -f $selected.Count, [string]$Settings.ServerName)
+                -Message ("Remove {0} update(s) from {1}?`n`nRemoval declines each update, deletes it from the WSUS database and deletes its package folder on the server. It cannot be undone. Computers that installed an update keep the software.`n`nWith ConfigMgr, expire the update first and let the software update point synchronize, then remove it. WSUS refuses to remove an update that another update still references." -f $selected.Count, [string]$Settings.ServerName)
             if ($answer -ne 'Yes') { return }
         }
         $ids = [guid[]]@($selected | ForEach-Object { [guid][string]$_.PackageId })
         $outcomes = @()
         Set-DialogBusyStatus -Dialog $dlg -Control $txtSummary -Text ('{0}: working on {1} update(s)...' -f $Action, $selected.Count)
-        try { $outcomes = @(Set-WsusPublishedUpdateState -Settings $Settings -PackageId $ids -Action $Action -GroupName $group) }
+        try {
+            if ($isApproval -and $null -ne $deadline) { $outcomes = @(Set-WsusPublishedUpdateState -Settings $Settings -PackageId $ids -Action $Action -GroupName $group -DeadlineUtc $deadline) }
+            else { $outcomes = @(Set-WsusPublishedUpdateState -Settings $Settings -PackageId $ids -Action $Action -GroupName $group) }
+        }
         catch { $outcomes = @([pscustomobject]@{ Title = ''; Ok = $false; Message = (Get-UserErrorText -ErrorRecord $_ -Fallback 'The action failed. See the log file.') }) }
         finally { $dlg.Cursor = $null }
         & $load
-        $failed = @($outcomes | Where-Object { -not $_.Ok } | ForEach-Object { if ($_.Title) { '{0}: {1}' -f $_.Title, $_.Message } else { [string]$_.Message } })
-        $done = @($outcomes | Where-Object { $_.Ok }).Count
-        $txtSummary.Text = ('{0}: {1} of {2} update(s) done.{3}' -f $Action, $done, $selected.Count, $(if ($failed.Count) { ' ' + ($failed -join ' | ') } else { '' }))
+        & $showOutcomes $Action $outcomes $selected.Count
+    }.GetNewClosure()
+
+    $expireSuperseded = {
+        $rows = @($gridUpdates.ItemsSource | Where-Object { $_.Superseded -and -not $_.Expired })
+        if ($rows.Count -eq 0) { $txtSummary.Text = 'No listed update is superseded and not expired.'; return }
+        $answer = Show-ThemedMessage -Owner $dlg -Title 'Expire Superseded Updates' -Buttons YesNo -Icon Warning `
+            -Message ("Expire {0} superseded update(s) on {1}?`n`nA newer version replaces each of them. Expiry is permanent: clients stop seeing the update and it cannot be approved for install again." -f $rows.Count, [string]$Settings.ServerName)
+        if ($answer -ne 'Yes') { return }
+        $outcomes = @()
+        Set-DialogBusyStatus -Dialog $dlg -Control $txtSummary -Text ('Expiring {0} superseded update(s)...' -f $rows.Count)
+        try { $outcomes = @(Invoke-WsusExpireSuperseded -Settings $Settings -IncludeOtherPublishers:($chkOther.IsChecked -eq $true)) }
+        catch { $outcomes = @([pscustomobject]@{ Title = ''; Ok = $false; Message = (Get-UserErrorText -ErrorRecord $_ -Fallback 'The action failed. See the log file.') }) }
+        finally { $dlg.Cursor = $null }
+        & $load
+        & $showOutcomes 'Expire Superseded' $outcomes $rows.Count
+    }.GetNewClosure()
+
+    $cleanUp = {
+        $answer = Show-ThemedMessage -Owner $dlg -Title 'Clean Up Server' -Buttons YesNo -Icon Warning `
+            -Message ("Clean up {0}?`n`nThe WSUS cleanup runs with 'Delete unneeded local published content files' and 'Decline expired updates'. Then AppPackager deletes each package folder in UpdateServicesPackages that no update on the server owns. A folder that changed in the last 10 minutes stays. Deleted folders cannot be restored." -f [string]$Settings.ServerName)
+        if ($answer -ne 'Yes') { return }
+        Set-DialogBusyStatus -Dialog $dlg -Control $txtSummary -Text ('Cleaning up {0}...' -f [string]$Settings.ServerName)
+        $message = ''
+        try { $message = [string](Invoke-WsusServerCleanup -Settings $Settings).Message }
+        catch { $message = 'Clean up failed: ' + (Get-UserErrorText -ErrorRecord $_ -Fallback 'The action failed. See the log file.') }
+        finally { $dlg.Cursor = $null }
+        & $load
+        $txtSummary.Text = $message
+    }.GetNewClosure()
+
+    $edit = {
+        $selected = @($gridUpdates.SelectedItems)
+        if ($selected.Count -ne 1) { $txtSummary.Text = 'Select one update to edit.'; return }
+        $row = $selected[0]
+        if ($row.Expired) { $txtSummary.Text = 'An expired update cannot be revised.'; return }
+        if (-not $row.IdentityTag) { $txtSummary.Text = 'AppPackager did not publish this update, so it does not revise it.'; return }
+        $text = Show-WsusEditTextDialog -Owner $dlg -Title ([string]$row.Title) -Description ([string]$row.DescriptionText)
+        if ($null -eq $text) { return }
+        Set-DialogBusyStatus -Dialog $dlg -Control $txtSummary -Text 'Revising the update...'
+        $outcome = $null
+        try { $outcome = Update-WsusPublishedUpdateText -Settings $Settings -PackageId ([guid][string]$row.PackageId) -Title $text.Title -Description $text.Description }
+        catch { $outcome = [pscustomobject]@{ Ok = $false; Message = (Get-UserErrorText -ErrorRecord $_ -Fallback 'The action failed. See the log file.') } }
+        finally { $dlg.Cursor = $null }
+        & $load
+        $txtSummary.Text = $(if ($outcome.Ok) { 'Revised: ' + $outcome.Message + '.' } else { 'Not revised: ' + $outcome.Message })
+    }.GetNewClosure()
+
+    $export = {
+        $rows = @($gridUpdates.ItemsSource)
+        if ($rows.Count -eq 0) { $txtSummary.Text = 'There are no updates to export.'; return }
+        $save = New-Object Microsoft.Win32.SaveFileDialog
+        $save.Title = 'Export WSUS Updates'
+        $save.Filter = 'CSV files (*.csv)|*.csv'
+        $save.FileName = ('wsus-updates-{0}.csv' -f (Get-Date -Format 'yyyyMMdd-HHmm'))
+        if (-not $save.ShowDialog()) { return }
+        try {
+            [void](Export-WsusPublishedUpdateList -Updates $rows -Path $save.FileName)
+            $txtSummary.Text = ('Exported {0} update(s) to {1}.' -f $rows.Count, $save.FileName)
+        }
+        catch { $txtSummary.Text = 'Export failed: ' + (Get-UserErrorText -ErrorRecord $_ -Fallback 'The action failed. See the log file.') }
     }.GetNewClosure()
 
     $dlg.FindName('btnApprove').Add_Click({ & $apply 'Approve' }.GetNewClosure())
+    $dlg.FindName('btnApproveRemoval').Add_Click({ & $apply 'ApproveRemoval' }.GetNewClosure())
     $dlg.FindName('btnDecline').Add_Click({ & $apply 'Decline' }.GetNewClosure())
     $dlg.FindName('btnExpire').Add_Click({ & $apply 'Expire' }.GetNewClosure())
     $dlg.FindName('btnRemove').Add_Click({ & $apply 'Remove' }.GetNewClosure())
+    $dlg.FindName('btnExpireSuperseded').Add_Click({ & $expireSuperseded }.GetNewClosure())
+    $dlg.FindName('btnEdit').Add_Click({ & $edit }.GetNewClosure())
+    $dlg.FindName('btnCleanUp').Add_Click({ & $cleanUp }.GetNewClosure())
+    $dlg.FindName('btnExport').Add_Click({ & $export }.GetNewClosure())
     $dlg.FindName('btnRefresh').Add_Click({ & $load }.GetNewClosure())
     $dlg.FindName('btnCatalog').Add_Click({ Show-WsusCatalogImportDialog -Owner $dlg -Settings $Settings }.GetNewClosure())
     $chkOther.Add_Click({ & $load }.GetNewClosure())
     $dlg.FindName('btnClose').Add_Click({ $dlg.Close() }.GetNewClosure())
     $dlg.Add_ContentRendered({ & $load }.GetNewClosure())
-    [void]$dlg.ShowDialog()
+    if ($Probe) {
+        & $Probe @{
+            Window = $dlg; Grid = $gridUpdates; Summary = $txtSummary; Group = $cboGroup; Deadline = $txtDeadline; Other = $chkOther; Load = $load
+            Approve = $dlg.FindName('btnApprove'); ApproveRemoval = $dlg.FindName('btnApproveRemoval'); Decline = $dlg.FindName('btnDecline')
+            Expire = $dlg.FindName('btnExpire'); Remove = $dlg.FindName('btnRemove'); ExpireSuperseded = $dlg.FindName('btnExpireSuperseded')
+            Edit = $dlg.FindName('btnEdit'); CleanUp = $dlg.FindName('btnCleanUp'); Export = $dlg.FindName('btnExport')
+            Catalog = $dlg.FindName('btnCatalog'); Refresh = $dlg.FindName('btnRefresh'); Close = $dlg.FindName('btnClose')
+        }
+    }
+    else { [void]$dlg.ShowDialog() }
 }
 
 function Show-WsusCatalogImportDialog {

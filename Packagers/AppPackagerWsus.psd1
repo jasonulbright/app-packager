@@ -34,6 +34,13 @@
         'Publish-WsusSoftwareUpdate'
         'Get-WsusPublishedUpdates'
         'Set-WsusPublishedUpdateState'
+        'Get-WsusPlanDigest'
+        'Invoke-WsusExpireSuperseded'
+        'Update-WsusPublishedUpdateText'
+        'Get-WsusOrphanPackageFolders'
+        'Invoke-WsusServerCleanup'
+        'Export-WsusPublishedUpdateList'
+        'Invoke-WsusUpdateCommand'
         'Import-WsusCatalogUpdate'
     )
     CmdletsToExport   = @()

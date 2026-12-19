@@ -53,6 +53,8 @@
     the Wsus section of the preferences file. When the approval or a decline
     fails after a successful publish, the update stays published, Wsus.Warnings
     names the failure, and the exit code is 1.
+    To approve, expire or remove the published updates from the command line,
+    use Invoke-AppPackagerWsus.ps1.
 
 .EXAMPLE
     .\Invoke-AppPackagerBuild.ps1 -Application package-git.ps1 -Profile default -Target ConfigMgr -Package -EstimatedMinutes 10 -MaximumMinutes 25
