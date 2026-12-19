@@ -117,22 +117,27 @@ try {
 
         # Layout: an Inherited text is fully visible, never trimmed and never under the Reset button.
         # The probe measures the label widths at the design window and at the clipping check.
-        $window = $p.Window
-        $savedWidth = $window.Width; $savedHeight = $window.Height
+        # The window is not shown during the probe, so the probe lays out its content root by hand.
+        $window = $p.Window.Content
+        $layout = {
+            param([double]$w, [double]$h)
+            $window.Measure((New-Object System.Windows.Size($w, $h)))
+            $window.Arrange((New-Object System.Windows.Rect(0, 0, $w, $h)))
+            $window.UpdateLayout()
+        }
         $sourceNames = @('lblDisplayNameSrc', 'lblPublisherSrc', 'lblDescriptionSrc', 'lblTitleModeSrc', 'lblInstallModeSrc',
             'lblDetectionSrc', 'lblVariantSrc', 'lblExecContextSrc', 'lblEstimatedEffective', 'lblMaximumEffective')
         $longText = 'Inherited: ' + ('long packager description with many words ' * 6)
         $measured = @{}
         foreach ($size in @(@(1920, 1032), @(1024, 720))) {
-            $window.Width = $size[0]; $window.Height = $size[1]
             for ($i = 0; $i -lt 7; $i++) {
                 $p.Sections.SelectedIndex = $i
-                $window.UpdateLayout()
+                & $layout $size[0] $size[1]
                 foreach ($name in $sourceNames) {
                     $label = & $find $name
                     if ($null -eq $label -or $label.ActualWidth -le 0) { continue }
                     $label.Text = $longText
-                    $window.UpdateLayout()
+                    & $layout $size[0] $size[1]
                     $where = $name + ' at ' + $size[0] + 'x' + $size[1]
                     & $assert ($label.TextTrimming -eq [System.Windows.TextTrimming]::None) ($where + ' is not trimmed')
                     & $assert ($label.TextWrapping -eq [System.Windows.TextWrapping]::Wrap) ($where + ' wraps')
@@ -152,10 +157,9 @@ try {
                 }
             }
         }
-        $window.Width = $savedWidth; $window.Height = $savedHeight
         $p.Sections.SelectedIndex = 0
         & $p.Refresh
-        & $assert ($measured.ContainsKey('lblDescriptionSrc')) ('the Description Inherited text was measured; width ' + (& $find 'lblDescriptionSrc').ActualWidth + ', visible ' + (& $find 'lblDescriptionSrc').IsVisible + ', window ' + $window.ActualWidth)
+        & $assert ($measured.ContainsKey('lblDescriptionSrc')) ('the Description Inherited text was measured; width ' + (& $find 'lblDescriptionSrc').ActualWidth + ', visible ' + (& $find 'lblDescriptionSrc').IsVisible + ', root ' + $window.ActualWidth)
         & $assert ($measured.Count -ge 5) 'at least five Inherited labels were measured'
         & $ok 'Inherited texts are fully visible and clear of the Reset buttons'
 
