@@ -91,16 +91,19 @@ Show-WsusPublishedUpdatesDialog -Owner ([pscustomobject]@{}) -Settings $settings
     & $assert ($script:Calls -contains 'state Approve group=Pilot deadline=2027-01-15T08:00:00.0000000Z ids=1') 'Approve for Group passes the group and the deadline as UTC'
     $script:Calls.Clear()
     $p.Deadline.Text = ''
+    $p.Grid.SelectedItems.Clear(); [void]$p.Grid.SelectedItems.Add($p.Grid.Items[0])
     & $click $p.ApproveRemoval
     & $assert ($script:Calls -contains 'state ApproveRemoval group=Pilot deadline=none ids=1') 'Approve for Removal passes the action with no deadline'
     & $assert ($script:Messages[-1] -like 'Approve for Removal|*EXE installer carries no uninstall command*') 'Approve for Removal asks first and names the EXE limit'
 
     $script:Calls.Clear()
     $script:Answer = 'No'
+    $p.Grid.SelectedItems.Clear(); [void]$p.Grid.SelectedItems.Add($p.Grid.Items[0])
     & $click $p.Expire
     & $click $p.Remove
     & $assert (-not ($script:Calls -match '^state')) 'answering No to the confirmation changes nothing'
     $script:Answer = 'Yes'
+    $p.Grid.SelectedItems.Clear(); [void]$p.Grid.SelectedItems.Add($p.Grid.Items[0])
     & $click $p.Remove
     & $assert ($script:Calls -contains 'state Remove group=Pilot deadline=none ids=1' -and $script:Messages[-1] -like '*deletes its package folder*') 'Remove confirms and says that the package folder goes too'
 
