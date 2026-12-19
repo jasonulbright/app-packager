@@ -12,7 +12,7 @@ Use it to keep a fixed set of applications current with one click, or from a sch
 
 ## Requirements
 
-- Tracked applications and destinations in **Options > Updates and CVEs > One Click**.
+- Tracked Applications and destinations in **Options > Updates and CVEs > One Click**.
 - The settings of every destination that you use. See [Options dialog](options.md).
 
 ## Steps

@@ -36,7 +36,7 @@ Select the systems that AppPackager publishes to. The sidebar disables the butto
 
 #### ConfigMgr
 
-**Site Code** (a list of the saved sites, in which you can also type a new code), **Site Server / SMS Provider**, **Discover Source**, the site database (**SQL Server**, **SQL Instance**, **SQL Port**, **Database Name**) and **Content Share UNC**. Discover source chooses the site database (SQL) or the administration service (HTTPS). The administration service uses the signed-in Windows account and returns only the data allowed by that account's ConfigMgr role. The SQL fields are used only by the SQL source. **Site Database Account** selects the account of the site database connection: **Signed-in Windows account**, **Another Windows account** or **SQL Server login**, with **User Name** and **Password**. See [Site database account](discover.md#site-database-account). Discover connects to `server\instance,port`. An empty database field takes its value from the site definition, and an empty database name means `CM_` and the site code. A name `server\instance,port` in the SQL server field shows split into the three fields. **Console Status** shows whether the console is installed on this computer.
+**Site Code** (a list of the saved sites, in which you can also type a new code), **Site Server / SMS Provider**, **Discover Source**, the site database (**SQL Server**, **SQL Instance**, **SQL Port**, **Database Name**) and **Content Share UNC**. Discover Source chooses the site database (SQL) or the administration service (HTTPS). The administration service uses the signed-in Windows account and returns only the data allowed by that account's ConfigMgr role. The SQL fields are used only by the SQL source. **Site Database Account** selects the account of the site database connection: **Signed-in Windows account**, **Another Windows account** or **SQL Server login**, with **User Name** and **Password**. See [Site Database Account](discover.md#site-database-account). Discover connects to `server\instance,port`. An empty database field takes its value from the site definition, and an empty database name means `CM_` and the site code. A name `server\instance,port` in the SQL Server field shows split into the three fields. **Console Status** shows whether the console is installed on this computer.
 
 ![The ConfigMgr section](../images/options-configmgr.png)
 
@@ -64,7 +64,7 @@ The server, the **Port**, **Use SSL**, the signing certificate, the classificati
 
 #### Test Connection
 
-One button for each system. ConfigMgr tests the selected Discover source. WSUS connects to the server. Intune requests a Graph token. Each test uses the values that are in the fields, before you select OK.
+One button for each system. ConfigMgr tests the selected Discover Source. WSUS connects to the server. Intune requests a Graph token. Each test uses the values that are in the fields, before you select OK.
 
 ![The Test connection section](../images/options-test-connection.png)
 
@@ -90,7 +90,7 @@ The estimated and maximum runtime, **Fallback Distribution Points** and **Neighb
 
 #### Post Packaging
 
-The steps that follow the copy of the content, and Publish to ConfigMgr: **Distribute Content**, **DP Group**, **Test Deployment**, **Test Collection**, **Create Collection** and **Verify Content**. The test deployment needs Distribute content and a DP group.
+The steps that follow the copy of the content, and Publish to ConfigMgr: **Distribute Content**, **DP Group**, **Test Deployment**, **Test Collection**, **Create Collection** and **Verify Content**. The test deployment needs Distribute Content and a DP Group.
 
 **Verify Content** is off by default. When it is on, Package reads each file on the file share once, after the copy and before it creates the application, and compares the SHA-256 with the stage manifest. The log shows one line with its size for each file of 1 MiB or more, and one summary line with the count and the total size for the smaller files. A file that differs fails the package and the message names its path. Every file on the share is read, also after a first mismatch. With the box clear, Package compares file names, lengths and last write times only, and reads no file on the share. The check is slower for large packages. A packager that runs outside the window uses the environment variable `APP_PACKAGER_VERIFY_SHARE_CONTENT` (`1` or `0`) when it is set, and reads the setting from the preferences file otherwise.
 
@@ -130,15 +130,15 @@ One grid with one row for each application that the packagers offer. Every setti
 
 The first choice of a column is the value that resets it. **Follow the default** uses the default in the three fields above the grid: **Version Rule, ConfigMgr**, **Version Rule, Intune** and **Supersedence Mode, ConfigMgr**. The shipped defaults are Minimum, Minimum and Off. The version rule sets the operator of the version clause in the detection of the application that Package publishes. Exact writes `IsEquals` only when a value read from the installed product equals the expected value: the ProductVersion of an MSI, or a value that you record with `-RecordInstalledValue`. Replace makes the new application supersede the older version. Replace and uninstall also uninstalls it, and it needs the ConfigMgr version rule Exact. Supersedence is off for every application until you turn it on.
 
-The last three columns are fields of the Workbench profile of the application, and they follow the rules of the Workbench: an empty value or Inherit removes the field from the profile, and any other value is a custom override. The grid writes them to the profile that the migration of the earlier settings makes (the profile with the name Migrated), and creates that profile in the same shape when the application has none. The profile becomes the active profile only while the application is on the packager default profile or on this profile. When another profile is active, the cells are closed and the tooltip names that profile, because a run reads the active profile only. The estimated runtime cannot be more than the maximum runtime. The three requirement columns add one rule operation each to the same profile (an empty value removes it). The stage puts the rule in the requirements of the application. The ConfigMgr publish turns it into a requirement of the deployment type: Free disk space is the built-in global condition Disk space on the system drive, Memory is the built-in global condition Total physical memory, and OS build is the global condition APKG - OS Build Number (Win32_OperatingSystem.BuildNumber, created on first use). All three use the operator Greater than or equal to. The Intune publish turns each rule into a PowerShell requirement rule that checks the same value; a rule that cannot become one is named as a requirement that is not translated, and the setting Accepted requirement drops can accept it. The Architecture column already writes the architecture requirement. The detection rule, the other requirements and the distribution targets are lists of rules. They stay in the [Application Workbench](workbench.md): the Detection column only shows whether the profile holds a custom detection, and selecting the cell opens the Workbench for the application.
+The last three columns are fields of the Workbench profile of the application, and they follow the rules of the Workbench: an empty value or Inherit removes the field from the profile, and any other value is a custom override. The grid writes them to the profile that the migration of the earlier settings makes (the profile with the name Migrated), and creates that profile in the same shape when the application has none. The profile becomes the active profile only while the application is on the packager default profile or on this profile. When another profile is active, the cells are closed and the tooltip names that profile, because a run reads the active profile only. The estimated runtime cannot be more than the maximum runtime. The three requirement columns add one rule operation each to the same profile (an empty value removes it). The stage puts the rule in the requirements of the application. The ConfigMgr publish turns it into a requirement of the deployment type: Free disk space is the built-in global condition Disk space on the system drive, Memory is the built-in global condition Total physical memory, and OS build is the global condition APKG - OS Build Number (Win32_OperatingSystem.BuildNumber, created on first use). All three use the operator Greater than or equal to. The Intune publish turns each rule into a PowerShell requirement rule that checks the same value; a rule that cannot become one is named as a requirement that is not translated, and the setting Accepted Requirement Drops can accept it. The Architecture column already writes the architecture requirement. The detection rule, the other requirements and the distribution targets are lists of rules. They stay in the [Application Workbench](workbench.md): the Detection column only shows whether the profile holds a custom detection, and selecting the cell opens the Workbench for the application.
 
-The columns Distribution point group and Test collection set a value for one application. When a package run distributes content or deploys to the test collection, it reads the value of the application first and the value in Post Packaging as the fallback. Distribute content, Test deployment and the other options of Post Packaging stay site-wide.
+The columns Distribution Point Group and Test Collection set a value for one application. When a package run distributes content or deploys to the test collection, it reads the value of the application first and the value in Post Packaging as the fallback. Distribute Content, Test Deployment and the other options of Post Packaging stay site-wide.
 
 A cell that does not apply to an application is closed, and its tooltip gives the reason. Installer Type is open only for a packager that declares both types (7-Zip, Notepad++ and TeamViewer Host). Each type has its own silent switches, detection and wrapper. 7-Zip stages the MSI by default (`/qn`) or the x64 exe (`/S`). Notepad++ stages the exe by default (`/S /noUpdater`) or the x64 MSI of the same release (`/qn`). TeamViewer Host stages the MSI that you put in its Local Installer Sources folder by default, or the vendor exe (`/S`); TeamViewer documents the silent install for the MSI only, and the exe type ignores the MSI properties of `teamviewer-host-config.json`. Architecture is open only for a packager that offers an architecture split (7-Zip, Google Chrome and Mozilla Firefox). A packager of a family with an x64, x86 or ARM64 sibling shows its own architecture, because the sibling is another row. Install Scope is open only for a packager that supports both install modes. Network Split is open only for a packager that offers it. Publish to WSUS is closed for an application that WSUS cannot carry, and the tooltip names the reason. An architecture split and a network split are both splits, and a packager stages one split at a time: the last one that you choose replaces the other.
 
 While supersedence is on for an application, its title must hold the version, because the new release and the older one must be separate applications. The grid then shows **Include Version** in Version in Title, and the cell is closed. A note under the buttons counts these applications. The grid keeps the choice that you made in that column: when supersedence is off again, the column shows your choice again.
 
-The bar above the grid changes one column: **Set** a column **to** a value **for** Checked, Filtered or All, then press **Apply**. Checked is the applications whose box is checked, Filtered is the applications that the search shows, and All is every application. **None** resets the column for every application. **Check all** and **Check none** change the boxes. The bulk actions skip a cell that does not apply, and the line under the bar says how many cells they skipped. Nothing is saved until you choose **OK**.
+The bar above the grid changes one column: **Set** a column **to** a value **for** Checked, Filtered or All, then press **Apply**. Checked is the applications whose box is checked, Filtered is the applications that the search shows, and All is every application. **None** resets the column for every application. **Check All** and **Check None** change the boxes. The bulk actions skip a cell that does not apply, and the line under the bar says how many cells they skipped. Nothing is saved until you choose **OK**.
 
 The setting applies to Intune too. The Intune relation is the single Microsoft Graph beta call of the tool, because Graph v1.0 has no resource for app relationships. See [Supersedence in Intune](stage-publish.md#supersedence-in-intune). The grid writes only the keys of the table. A value that the grid does not own, such as a condition of the Workbench or a language list, stays as it was. The One Click page of Options edits the same One Click keys, and the grid saves after it. See [Settings](../reference/settings.md).
 
@@ -148,7 +148,7 @@ The setting applies to Intune too. The Intune relation is the single Microsoft G
 
 ![The runtime and reboot columns, which are fields of the Workbench profile](../images/options-all-applications-profile.png)
 
-![The requirement, DP group and detection columns](../images/options-all-applications-requirements.png)
+![The requirement, DP Group and detection columns](../images/options-all-applications-requirements.png)
 
 ![The Workbench, opened from the Detection cell](../images/options-all-applications-detection-workbench.png)
 
@@ -166,9 +166,9 @@ The **Preview** button shows the command line of the Current Release and LTSR pa
 
 **Store** - the store name and URL (`STORE0`).
 
-**Installation** - `/CleanInstall`, single sign-on, App Protection, session pre-launch, self-service mode, `/forceinstall`, content and URL redirection, Local App Access, file-type icons, Advanced Preferences and the client name.
+**Installation** - `/CleanInstall`, single sign-on, App Protection, session pre-launch, self-service mode, `/forceinstall`, content and URL Redirection, Local App Access, file-type icons, Advanced Preferences and the client name.
 
-**Plugins and Add-Ons** - the Teams, Zoom and WebEx VDI plug-ins, uberAgent, the EPA client and the Session Recording agent.
+**Plugins and Add-Ons** - the Teams, Zoom and WebEx VDI plug-ins, uberAgent, the EPA Client and the Session Recording Agent.
 
 **Update and Telemetry** - auto-update, update stream, rollout priority, CEIP and always-on tracing. The update stream and the rollout priority work only when Auto-update is set.
 
@@ -192,13 +192,13 @@ Links to the Office Deployment Tool download and the configuration.xml reference
 
 #### SQL Server Management Studio
 
-The UI mode, the install path, the workloads, the languages and the other switches of the SSMS 22 setup.
+The UI Mode, the install path, the workloads, the languages and the other switches of the SSMS 22 setup.
 
 ![The SQL Server Management Studio section](../images/options-sql-server-management-studio.png)
 
 #### TeamViewer Host
 
-The four settings of the TeamViewer Host MSI: API token (APITOKEN), Custom config ID (CUSTOMCONFIGID), Assignment options (ASSIGNMENTOPTIONS) and Desktop shortcut (DESKTOPSHORTCUTS=0). The packager installs the MSI that you put in the installer source folder of TeamViewer Host, and an empty value is not passed. The values are written to the install script of the package in clear text.
+The four settings of the TeamViewer Host MSI: API Token (APITOKEN), Custom Config ID (CUSTOMCONFIGID), Assignment Options (ASSIGNMENTOPTIONS) and Desktop Shortcut (DESKTOPSHORTCUTS=0). The packager installs the MSI that you put in the installer source folder of TeamViewer Host, and an empty value is not passed. The values are written to the install script of the package in clear text.
 
 ![The TeamViewer Host section](../images/options-teamviewer-host.png)
 
@@ -258,7 +258,7 @@ The name, the installed version, the license, the link to the repository, the ti
 
 1. Open **Applications**, then **Microsoft 365 Apps**.
 2. Select **Import** and choose your configuration.xml. The tool checks that the file is well-formed XML with a `Configuration` root and an `Add` element that has a `Product` with an `ID`. A file that fails the check is refused with the reason. The tool does not send the file anywhere.
-3. Select **Use My Own configuration.xml**. The Company name, Channel, Deploy mode, Languages, Excluded apps and install behavior settings are disabled. A line says why.
+3. Select **Use My Own configuration.xml**. The Company Name, Channel, Deploy Mode, Languages, Excluded Apps and install behavior settings are disabled. A line says why.
 4. Select **OK**. The tool stores a copy in `Packagers\m365-configuration.user.xml`. The section shows the name and the size of the file. **Remove** deletes the copy.
 
 The Microsoft 365 Apps, Project and Visio packagers use the file. They still set `OfficeClientEdition`, `Version`, `SourcePath` and a silent `Display`, keep the channel of the file, and keep their own detection. A file with a `SourcePath` stages in the Managed mode. A file without one stages in the Online mode. **Preview** shows the result.

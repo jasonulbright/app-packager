@@ -24,7 +24,7 @@ foreach ($id in 'btnCheckMECM', 'btnPackage', 'btnConvertCm') {
     if ((Get-El $win $id).Current.IsEnabled) { throw "$id is enabled without the console." }
 }
 Move-To (Get-El $win 'btnCheckMECM'); Start-Sleep -Seconds 2; Shot $win 'console-missing-tooltip' -Hover
-Invoke-El (Get-El $win 'btnOptions'); $o = Find-LastLike 'Options*' 15; Start-Sleep -Seconds 2; Shot $o 'console-missing-options'
+Invoke-El (Get-El $win 'btnOptions'); $o = Find-LastLike 'Options*' 15; Start-Sleep -Seconds 2; Scroll-PageTop $o 100; Shot $o 'console-missing-options'
 Invoke-El (Get-El $o 'Cancel'); Start-Sleep -Seconds 1
 Stop-App 'start-apppackager.ps1'
 Remove-Item $dataDir -Recurse -Force -ErrorAction SilentlyContinue

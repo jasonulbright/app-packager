@@ -39,10 +39,10 @@ This guide ran **Preview** for one application of the lab site. It did not run *
 | Application name | The exact name in the console. |
 | Output Folder | Where the plan, the report and the content go. |
 | Deployment Types | How several deployment types are ordered. |
-| Native detection rules only | Refuses a deployment type that needs a detection script. |
-| Convert deployment types with requirements Intune cannot check | Converts them and names each gap in the report. |
-| Build the .intunewin files | Builds the packages. |
-| Publish the apps to Intune | Publishes through Microsoft Graph using the **Cloud** setting saved in Options (or `-Cloud` on the command line). |
+| Native Detection Rules Only | Refuses a deployment type that needs a detection script. |
+| Convert Deployment Types with Requirements Intune Cannot Check | Converts them and names each gap in the report. |
+| Build the .intunewin Files | Builds the packages. |
+| Publish the Apps to Intune | Publishes through Microsoft Graph using the **Cloud** setting saved in Options (or `-Cloud` on the command line). |
 
 The output folder holds one folder for each deployment type with `Content`, `stage-manifest.json` and `Package\*.intunewin`, and the files `conversion-report.txt` and `relationships.json`.
 
