@@ -123,7 +123,8 @@ Describe 'Names and titles' {
             if ([string]$f.Kind -eq 'Check' -and $f.Label -and -not (Test-TitleCase -Text ([string]$f.Label))) { '{0}: {1}' -f $f.Id, $f.Label }
             foreach ($b in @($f.Buttons | Where-Object { $_ })) { if ($b.Label -and -not (Test-TitleCase -Text ([string]$b.Label))) { '{0}: {1}' -f $f.Id, $b.Label } }
             if ([string]$f.Kind -eq 'Multi') {
-                foreach ($i in @($f.Items | Where-Object { $_ -is [hashtable] })) { if ($i.Label -and -not (Test-TitleCase -Text ([string]$i.Label))) { '{0}: {1}' -f $f.Id, $i.Label } }
+                # An item whose label is its own id is a value that the installer takes as typed (a language code such as cs-cz).
+                foreach ($i in @($f.Items | Where-Object { $_ -is [hashtable] -and $_.Label -cne $_.Id })) { if ($i.Label -and -not (Test-TitleCase -Text ([string]$i.Label))) { '{0}: {1}' -f $f.Id, $i.Label } }
             }
         }
         @($bad) | Should -BeNullOrEmpty

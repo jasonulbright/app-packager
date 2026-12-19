@@ -403,7 +403,7 @@ function Test-TitleCase {
         # The value of a switch (--removeOos true) stays as the switch needs it.
         if ($i -gt 0 -and $words[$i - 1] -cmatch '^\(?(--|/)[A-Za-z]') { continue }
         # A separator, a file name (configuration.xml), an extension (.intunewin), a locale (ca_ES) and a product name with its own spelling (uberAgent) stay as they are.
-        if ($w -cnotmatch '[A-Za-z]' -or $w -cmatch '^[a-z]+[A-Z]' -or $w -cmatch '^\w+\.\w+$' -or $w -cmatch '^\.\w+$' -or $w -cmatch '^[a-z]{2,3}_[A-Z]{2}$' -or ($w -cmatch '^[a-z]{2}-[a-z]{2}$' -and $w -cnotmatch '^(re|un|co|do|no|up|in|on|so|to)-') -or $w -cmatch '^(--?|/)[A-Za-z]') { continue }
+        if ($w -cnotmatch '[A-Za-z]' -or $w -cmatch '^[a-z]+[A-Z]' -or $w -cmatch '^\w+\.\w+$' -or $w -cmatch '^\.\w+$' -or $w -cmatch '^[a-z]{2,3}_[A-Z]{2}$' -or $w -cmatch '^[a-z]{2,3}-[A-Z]{2}$' -or $w -cmatch '^(--?|/)[A-Za-z]') { continue }
         # A word with a hyphen or a slash (Non-Compliant, Neighbor/Default DP, Up-to-Date): every part follows the same rule.
         $parts = @($w -split '[-/]' | Where-Object { $_ })
         for ($j = 0; $j -lt $parts.Count; $j++) {

@@ -561,6 +561,8 @@ Describe 'Titles are in Title Case (e)' {
         Test-TitleCase 'Compare Old vs New' | Should -BeTrue
         Test-TitleCase 'Compare Old Vs New' | Should -BeTrue
         Test-TitleCase 'Up-to-Date' | Should -BeTrue
+        Test-TitleCase 'Language (en-US)' | Should -BeTrue
+        Test-TitleCase 'Language (en-us)' | Should -BeFalse
     }
 
     It 'has Title Case for every check box, radio button, menu item, tab and label text block (the scan itself)' {
