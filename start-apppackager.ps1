@@ -18515,7 +18515,7 @@ function Show-WsusEditTextDialog {
                    Text="WSUS keeps the approvals and raises the revision number. The files, the rules and the install command of a published update cannot change; publish a new version for that."/>
         <TextBlock Grid.Row="1" Text="Title" FontSize="12" Margin="0,0,0,4"/>
         <TextBox Grid.Row="2" x:Name="txtTitle" ToolTip="The title that WSUS and the clients show." FontSize="13" Margin="0,0,0,10"/>
-        <TextBox Grid.Row="3" x:Name="txtDescription" ToolTip="The description that WSUS shows. The identity line that AppPackager needs stays on the update." AcceptsReturn="True" TextWrapping="Wrap" FontSize="12"
+        <TextBox Grid.Row="3" x:Name="txtDescription" ToolTip="The description that WSUS shows." AcceptsReturn="True" TextWrapping="Wrap" FontSize="12"
                  VerticalScrollBarVisibility="Auto" Controls:TextBoxHelper.Watermark="Description"/>
         <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
             <Button x:Name="btnOk" ToolTip="Revise the update with this title and description." Content="Revise" Margin="0,0,8,0" IsDefault="True" Style="{DynamicResource DialogAccentButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
@@ -18605,12 +18605,12 @@ function Show-WsusPublishedUpdatesDialog {
                               ToolTip="The computer group that Approve for Group and Approve for Removal use."/>
                     <TextBox x:Name="txtDeadline" Width="170" Height="30" FontSize="12" Margin="0,0,8,0" VerticalContentAlignment="Center"
                              Controls:TextBoxHelper.Watermark="Deadline (UTC), optional"
-                             ToolTip="The date and time in UTC by which clients must act, for example 2027-01-15 08:00. Leave it empty for no deadline. A date in the past means as soon as the client next checks in."/>
+                             ToolTip="The UTC deadline as 2027-01-15 08:00, or empty for none."/>
                     <Button x:Name="btnApprove" ToolTip="Approve the selected updates for install on the group." Content="Approve for Group" Margin="0,0,8,0"
                             Style="{DynamicResource DialogAccentButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"/>
                     <Button x:Name="btnApproveRemoval" Content="Approve for Removal" Margin="0,0,8,0"
                             Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"
-                            ToolTip="Approve the selected updates for removal on the group. WSUS accepts this only for an update that supports removal, such as an MSI update."/>
+                            ToolTip="Approve the selected updates that support removal for removal."/>
                     <Button x:Name="btnDecline" Content="Decline" Margin="0,0,8,0"
                             Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"
                             ToolTip="Decline the update so that no device gets it."/>
@@ -18630,10 +18630,10 @@ function Show-WsusPublishedUpdatesDialog {
                                 ToolTip="Expire every listed update that a newer version replaces and that is not expired yet."/>
                         <Button x:Name="btnEdit" Content="Edit Title and Description" Margin="0,0,8,0"
                                 Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"
-                                ToolTip="Change the title and the description of the selected update. WSUS keeps the approvals and raises the revision. The files and the install command cannot change."/>
+                                ToolTip="Change the title and the description of the selected update."/>
                         <Button x:Name="btnCleanUp" Content="Clean Up Server" Margin="0,0,8,0"
                                 Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"
-                                ToolTip="Run the WSUS cleanup for local published content and expired updates, and delete the package folders that no update owns."/>
+                                ToolTip="Run the WSUS cleanup and delete the package folders that no update owns."/>
                         <Button x:Name="btnExport" Content="Export CSV" Margin="0,0,8,0"
                                 Style="{DynamicResource DialogButton}" Controls:ControlsHelper.ContentCharacterCasing="Normal"
                                 ToolTip="Save the listed updates to a CSV file."/>
