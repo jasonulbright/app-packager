@@ -148,6 +148,10 @@ $script:NoTips = Join-Path $PSScriptRoot 'notips.ps1'
 ) | Set-Content -LiteralPath $script:NoTips -Encoding ASCII
 function Start-App([string]$Script, [string]$Title) {
     [void][NativeUi]::SetCursorPos(1900, 1060)
+    # A newer release makes the sidebar show an update link that moves the buttons and opens a browser window. A cache of a check that found no newer release keeps the check quiet.
+    $cacheDir = Join-Path $env:LOCALAPPDATA 'AppPackager'
+    if (-not (Test-Path -LiteralPath $cacheDir)) { New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null }
+    [pscustomobject]@{ LastCheckUtc = (Get-Date).ToUniversalTime().ToString('o'); LatestVersion = '1.0.0.0'; ReleaseUrl = '' } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $cacheDir 'update-check.json') -Encoding UTF8
     $script:proc = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', ('"' + $script:NoTips + '"'), ('"' + (Join-Path $appDir $Script) + '"')) -PassThru
     Register-RunProcess $script:proc $Script
     $first = Find-Top $Title 90; Start-Sleep -Seconds 3
