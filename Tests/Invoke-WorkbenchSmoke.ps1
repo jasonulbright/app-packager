@@ -115,6 +115,50 @@ try {
         & $assert ($lblDisplayNameSrc.Text -like 'Inherited:*') 'per-field reset returns the field to inherit'
         & $ok 'per-field reset'
 
+        # Layout: an Inherited text is fully visible, never trimmed and never under the Reset button.
+        # The probe measures the label widths at the design window and at the clipping check.
+        $window = $p.Window
+        $savedWidth = $window.Width; $savedHeight = $window.Height
+        $sourceNames = @('lblDisplayNameSrc', 'lblPublisherSrc', 'lblDescriptionSrc', 'lblTitleModeSrc', 'lblInstallModeSrc',
+            'lblDetectionSrc', 'lblVariantSrc', 'lblExecContextSrc', 'lblEstimatedEffective', 'lblMaximumEffective')
+        $longText = 'Inherited: ' + ('long packager description with many words ' * 6)
+        $measured = @{}
+        foreach ($size in @(@(1920, 1032), @(1024, 720))) {
+            $window.Width = $size[0]; $window.Height = $size[1]
+            for ($i = 0; $i -lt 7; $i++) {
+                $p.Sections.SelectedIndex = $i
+                $window.UpdateLayout()
+                foreach ($name in $sourceNames) {
+                    $label = & $find $name
+                    if ($null -eq $label -or -not $label.IsVisible) { continue }
+                    $label.Text = $longText
+                    $window.UpdateLayout()
+                    $where = $name + ' at ' + $size[0] + 'x' + $size[1]
+                    & $assert ($label.TextTrimming -eq [System.Windows.TextTrimming]::None) ($where + ' is not trimmed')
+                    & $assert ($label.TextWrapping -eq [System.Windows.TextWrapping]::Wrap) ($where + ' wraps')
+                    $copy = New-Object System.Windows.Controls.TextBlock
+                    $copy.Text = $label.Text; $copy.FontSize = $label.FontSize; $copy.FontFamily = $label.FontFamily
+                    $copy.FontWeight = $label.FontWeight; $copy.TextWrapping = [System.Windows.TextWrapping]::Wrap
+                    $copy.Measure((New-Object System.Windows.Size($label.ActualWidth, [double]::PositiveInfinity)))
+                    & $assert ($copy.DesiredSize.Height -le ($label.ActualHeight + 1)) ($where + ' shows all of its text')
+                    $buttonName = $name -replace '^lbl(.+)Src$', 'btn$1Reset'
+                    $button = & $find $buttonName
+                    if ($button -and $button.IsVisible -and $buttonName -ne $name) {
+                        $labelLeft = $label.TranslatePoint((New-Object System.Windows.Point(0, 0)), $window).X
+                        $buttonLeft = $button.TranslatePoint((New-Object System.Windows.Point(0, 0)), $window).X
+                        & $assert (($labelLeft + $label.ActualWidth) -le ($buttonLeft + 0.5)) ($where + ' ends before its Reset button')
+                    }
+                    $measured[$name] = $true
+                }
+            }
+        }
+        $window.Width = $savedWidth; $window.Height = $savedHeight
+        $p.Sections.SelectedIndex = 0
+        & $p.Refresh
+        & $assert ($measured.ContainsKey('lblDescriptionSrc')) 'the Description Inherited text was measured'
+        & $assert ($measured.Count -ge 5) 'at least five Inherited labels were measured'
+        & $ok 'Inherited texts are fully visible and clear of the Reset buttons'
+
         $txtScript = & $find 'txtScript'
         $gutter = & $find 'txtScriptGutter'
         (& $find 'cboInstallMode').SelectedItem = 'Custom'
