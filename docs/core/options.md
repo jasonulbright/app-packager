@@ -124,8 +124,8 @@ One grid with one row for each application that the packagers offer. Every setti
 | Publish to ConfigMgr, Publish to Intune, Publish to WSUS | Follow the default, Yes, No | `AppFlow.Destinations` |
 | Estimated Runtime (Min), Maximum Runtime (Min) | A whole number from 1. Empty inherits the default. | Workbench profile, `Timing.EstimatedMinutes` and `Timing.MaximumMinutes` |
 | Reboot After Install | Inherit, No reboot, Soft reboot, Hard reboot, Force restart | Workbench profile, `Install.RebootPolicy` |
-| Free disk space (MB), Memory (MB), OS build (minimum) | A whole number from 1. Empty adds no requirement. | Workbench profile, `Requirements.Operations` (the rules `disk-space`, `memory` and `os-build`) |
-| Distribution point group, Test collection | Text. Empty follows the value in Post Packaging. | `DistributionOverrides.Apps` |
+| Free Disk Space (MB), Memory (MB), OS Build (Minimum) | A whole number from 1. Empty adds no requirement. | Workbench profile, `Requirements.Operations` (the rules `disk-space`, `memory` and `os-build`) |
+| Distribution Point Group, Test Collection | Text. Empty follows the value in Post Packaging. | `DistributionOverrides.Apps` |
 | Detection | Read-only: Inherit, or Custom in Workbench. The cell opens the Workbench. | Workbench profile, `Detection.Mode` |
 
 The first choice of a column is the value that resets it. **Follow the default** uses the default in the three fields above the grid: **Version Rule, ConfigMgr**, **Version Rule, Intune** and **Supersedence Mode, ConfigMgr**. The shipped defaults are Minimum, Minimum and Off. The version rule sets the operator of the version clause in the detection of the application that Package publishes. Exact writes `IsEquals` only when a value read from the installed product equals the expected value: the ProductVersion of an MSI, or a value that you record with `-RecordInstalledValue`. Replace makes the new application supersede the older version. Replace and uninstall also uninstalls it, and it needs the ConfigMgr version rule Exact. Supersedence is off for every application until you turn it on.

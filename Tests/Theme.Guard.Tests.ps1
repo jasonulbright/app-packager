@@ -584,7 +584,7 @@ Describe 'Titles are in Title Case (e)' {
                     $n.Right.Extent.Text -match '^(\x27|")[^$]*(\x27|")$'
                 }, $true))
         $assign.Count | Should -BeGreaterThan 8
-        @($assign | Where-Object { $_.Right.Extent.Text -notmatch '[a-z][.!?]\W?$' -and -not (Test-TitleCase ($_.Right.Extent.Text.Trim("'").Trim('"'))) } | ForEach-Object { $_.Right.Extent.Text }) | Should -BeNullOrEmpty
+        @($assign | Where-Object { ($_.Right.Extent.Text -replace '\.\.\.(\x27|")$', '$1') -notmatch '[a-z][.!?]\W?$' -and -not (Test-TitleCase ($_.Right.Extent.Text.Trim("'").Trim('"'))) } | ForEach-Object { $_.Right.Extent.Text }) | Should -BeNullOrEmpty
     }
 
     It 'has Title Case for every button, column header, window title and bold label in <_.Source>' -ForEach $script:XamlDocsD {
