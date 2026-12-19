@@ -130,7 +130,7 @@ try {
                 $window.UpdateLayout()
                 foreach ($name in $sourceNames) {
                     $label = & $find $name
-                    if ($null -eq $label -or -not $label.IsVisible) { continue }
+                    if ($null -eq $label -or $label.ActualWidth -le 0) { continue }
                     $label.Text = $longText
                     $window.UpdateLayout()
                     $where = $name + ' at ' + $size[0] + 'x' + $size[1]
@@ -143,7 +143,7 @@ try {
                     & $assert ($copy.DesiredSize.Height -le ($label.ActualHeight + 1)) ($where + ' shows all of its text')
                     $buttonName = $name -replace '^lbl(.+)Src$', 'btn$1Reset'
                     $button = & $find $buttonName
-                    if ($button -and $button.IsVisible -and $buttonName -ne $name) {
+                    if ($button -and $button.ActualWidth -gt 0 -and $buttonName -ne $name) {
                         $labelLeft = $label.TranslatePoint((New-Object System.Windows.Point(0, 0)), $window).X
                         $buttonLeft = $button.TranslatePoint((New-Object System.Windows.Point(0, 0)), $window).X
                         & $assert (($labelLeft + $label.ActualWidth) -le ($buttonLeft + 0.5)) ($where + ' ends before its Reset button')
@@ -155,7 +155,7 @@ try {
         $window.Width = $savedWidth; $window.Height = $savedHeight
         $p.Sections.SelectedIndex = 0
         & $p.Refresh
-        & $assert ($measured.ContainsKey('lblDescriptionSrc')) 'the Description Inherited text was measured'
+        & $assert ($measured.ContainsKey('lblDescriptionSrc')) ('the Description Inherited text was measured; width ' + (& $find 'lblDescriptionSrc').ActualWidth + ', visible ' + (& $find 'lblDescriptionSrc').IsVisible + ', window ' + $window.ActualWidth)
         & $assert ($measured.Count -ge 5) 'at least five Inherited labels were measured'
         & $ok 'Inherited texts are fully visible and clear of the Reset buttons'
 
