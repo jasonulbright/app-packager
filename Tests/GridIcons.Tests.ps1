@@ -192,7 +192,7 @@ Describe 'Grid icon column' {
     It 'sets the icon on the cell image from the row item, not through a binding' {
         $script:Xaml | Should -Not -Match 'Binding Icon'
         $script:Start | Should -Match 'Add_LoadingRow'
-        $script:Start | Should -Match 'Set-GridRowImage -Image \$image -Item \$item'
+        $script:Start | Should -Match '& \$apply -Image \$image -Item \$item'
         $script:Start | Should -Match 'Get-GridIconSource -ScriptName \(\[string\]\$Item\.Script\)'
     }
 
@@ -215,5 +215,63 @@ Describe 'Grid icon column' {
 
     It 'refreshes the grid icons after an icon pack install' {
         $script:Start | Should -Match 'if \(\$outcome -and \$outcome\.Installed\) \{ Update-GridIcons \}'
+    }
+}
+
+Describe 'Grid icon row loading outside a global script scope' {
+    # Q-241 (issue 192). The icon code of a row runs in a dispatcher callback. A closure sees only what it captured. When the app does not
+    # start with "powershell -File", the script scope is not the global scope, and the callback failed with "You cannot call a method on a
+    # null-valued expression" at $colIcon.GetCellContent for every row. The test registers the real handler text from the launcher in a
+    # function scope (so the script variables are not global), raises the event from another scope, and runs the callback from a third.
+    BeforeAll {
+        $t = $null; $e = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile($script:StartPath, [ref]$t, [ref]$e)
+        $statements = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.StatementAst] -and $n.Parent -is [System.Management.Automation.Language.NamedBlockAst] }, $false))
+        $pick = {
+            param($Statements, $Pattern)
+            @($Statements | Where-Object { $_.Extent.Text -match $Pattern })
+        }
+        $script:RegistrationText = ((@(
+                    (& $pick $statements '^\$gridIconColumn\s*=')
+                    (& $pick $statements '^\$gridIconApply\s*=')
+                    (& $pick $statements '^\$dataGrid\.Add_LoadingRow')
+                ) | ForEach-Object { $_.Extent.Text }) -join "`n")
+
+        function Register-LoadingRowHandler {
+            param([hashtable]$Box)
+            $image = New-Object System.Windows.Controls.Image
+            $Box.Image = $image
+            $colIcon = New-Object psobject
+            $colIcon | Add-Member -MemberType ScriptMethod -Name GetCellContent -Value { param($item) $image }.GetNewClosure()
+            $dispatcher = New-Object psobject
+            $dispatcher | Add-Member -MemberType ScriptMethod -Name BeginInvoke -Value { param($priority, $action) $Box.Action = $action; $null }.GetNewClosure()
+            $dataGrid = New-Object psobject
+            $dataGrid | Add-Member -MemberType NoteProperty -Name Dispatcher -Value $dispatcher
+            $dataGrid | Add-Member -MemberType ScriptMethod -Name Add_LoadingRow -Value { param($handler) $Box.Handler = $handler }.GetNewClosure()
+            Invoke-Expression $script:RegistrationText
+        }
+        function Invoke-LoadingRowHandler { param([hashtable]$Box, $LoadingRowArgument) & $Box.Handler $null $LoadingRowArgument }
+        function Invoke-LoadingRowCallback { param([hashtable]$Box) $Box.Action.Invoke() }
+    }
+
+    It 'finds the registration in the launcher' {
+        $script:RegistrationText | Should -Match 'gridIconColumn'
+        $script:RegistrationText | Should -Match 'gridIconApply'
+        $script:RegistrationText | Should -Match 'Add_LoadingRow'
+    }
+
+    It 'sets the icon of a row although the script variables and functions are not global' {
+        $box = @{}
+        Register-LoadingRowHandler -Box $box
+        $row = [pscustomobject]@{ Item = [pscustomobject]@{ Script = 'package-q241.ps1' } }
+        Invoke-LoadingRowHandler -Box $box -LoadingRowArgument ([pscustomobject]@{ Row = $row })
+        $box.Action | Should -Not -BeNullOrEmpty
+        { Invoke-LoadingRowCallback -Box $box } | Should -Not -Throw
+        $box.Image.Source | Should -Not -BeNullOrEmpty
+    }
+
+    It 'does not read the script variable of the column inside the callback' {
+        $script:RegistrationText | Should -Not -Match '\$colIcon\.GetCellContent'
+        $script:RegistrationText | Should -Match '\$column\.GetCellContent'
     }
 }
