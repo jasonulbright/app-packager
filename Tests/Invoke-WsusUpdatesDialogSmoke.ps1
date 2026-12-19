@@ -61,7 +61,7 @@ $assert = {
 $click = { param($Control) $Control.RaiseEvent((New-Object System.Windows.RoutedEventArgs([System.Windows.Controls.Primitives.ButtonBase]::ClickEvent))) }
 $settings = @{ ServerName = 'wsus01.contoso.com'; ApprovalGroup = 'Pilot' }
 
-Show-WsusPublishedUpdatesDialog -Owner $null -Settings $settings -Probe {
+Show-WsusPublishedUpdatesDialog -Owner ([pscustomobject]@{}) -Settings $settings -Probe {
     param($p)
     & $p.Load
     $headers = @($p.Grid.Columns | ForEach-Object { [string]$_.Header })
@@ -133,7 +133,7 @@ Show-WsusPublishedUpdatesDialog -Owner $null -Settings $settings -Probe {
 }
 
 # The edit dialog
-$edited = Show-WsusEditTextDialog -Owner $null -Title 'Tool 2.0' -Description 'Old text.' -Probe {
+$edited = Show-WsusEditTextDialog -Owner ([pscustomobject]@{}) -Title 'Tool 2.0' -Description 'Old text.' -Probe {
     param($p)
     & $assert ($p.Title.Text -eq 'Tool 2.0' -and $p.Description.Text -eq 'Old text.' -and $p.Ok.Content -eq 'Revise' -and $p.Cancel.Content -eq 'Cancel') 'the edit window starts with the current title and description'
     $p.Title.Text = '  '
