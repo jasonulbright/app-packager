@@ -146,9 +146,10 @@ try {
                     $copy.FontWeight = $label.FontWeight; $copy.TextWrapping = [System.Windows.TextWrapping]::Wrap
                     $copy.Measure((New-Object System.Windows.Size($label.ActualWidth, [double]::PositiveInfinity)))
                     & $assert ($copy.DesiredSize.Height -le ($label.ActualHeight + 1)) ($where + ' shows all of its text')
-                    $buttonName = $name -replace '^lbl(.+)Src$', 'btn$1Reset'
-                    $button = & $find $buttonName
-                    if ($button -and $button.ActualWidth -gt 0 -and $buttonName -ne $name) {
+                    $buttonName = @{ lblDisplayNameSrc = 'btnDisplayNameReset'; lblPublisherSrc = 'btnPublisherReset'; lblDescriptionSrc = 'btnDescriptionReset'
+                        lblTitleModeSrc = 'btnTitleModeReset'; lblInstallModeSrc = 'btnInstallReset'; lblDetectionSrc = 'btnDetectionReset' }[$name]
+                    $button = $(if ($buttonName) { & $find $buttonName })
+                    if ($button -and $button.ActualWidth -gt 0) {
                         $labelLeft = $label.TranslatePoint((New-Object System.Windows.Point(0, 0)), $window).X
                         $buttonLeft = $button.TranslatePoint((New-Object System.Windows.Point(0, 0)), $window).X
                         & $assert (($labelLeft + $label.ActualWidth) -le ($buttonLeft + 0.5)) ($where + ' ends before its Reset button')
