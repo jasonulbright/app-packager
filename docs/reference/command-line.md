@@ -70,6 +70,43 @@ The version rule Exact writes `IsEquals` to the version clause only when a value
 
 This guide did not run these commands. It ran the same actions through the window.
 
+### Manage the WSUS updates
+
+`Invoke-AppPackagerWsus.ps1` does what the **WSUS Updates** window does, except **Edit Title and Description**. Revise the text in the window, or with the module function `Update-WsusPublishedUpdateText`. The first word is the command.
+
+```powershell
+# List the updates, with the revision and the approvals
+.\Invoke-AppPackagerWsus.ps1 List -Server wsus01.contoso.com
+
+# Approve for a group with a deadline in UTC, or for removal (MSI updates only)
+.\Invoke-AppPackagerWsus.ps1 Approve -UpdateId 11111111-2222-3333-4444-555555555555 -Group Pilot -DeadlineUtc '2027-01-15 08:00'
+.\Invoke-AppPackagerWsus.ps1 ApproveRemoval -UpdateId 11111111-2222-3333-4444-555555555555 -Group Pilot
+
+# Decline, expire or remove
+.\Invoke-AppPackagerWsus.ps1 Decline -UpdateId 11111111-2222-3333-4444-555555555555
+.\Invoke-AppPackagerWsus.ps1 Expire -UpdateId 11111111-2222-3333-4444-555555555555 -Yes
+.\Invoke-AppPackagerWsus.ps1 Remove -UpdateId 11111111-2222-3333-4444-555555555555 -Yes
+
+# Expire every superseded update, clean up the server, export the list
+.\Invoke-AppPackagerWsus.ps1 ExpireSuperseded -Yes
+.\Invoke-AppPackagerWsus.ps1 CleanUp -WhatIf
+.\Invoke-AppPackagerWsus.ps1 Export -Path C:\Temp\wsus-updates.csv
+```
+
+| Parameter | Meaning |
+|---|---|
+| `-UpdateId` | One or more package IDs from `List`. |
+| `-Group` | The computer group for `Approve` and `ApproveRemoval`. |
+| `-DeadlineUtc` | The deadline of an approval. A value without a time zone is read as UTC. |
+| `-Server`, `-Port`, `-UseSsl` | The server. Without `-Server`, the script reads the WSUS section of the preferences file. |
+| `-OtherPublishers` | Includes the updates that other tools published. |
+| `-MinimumAgeMinutes` | `CleanUp`: a package folder younger than this stays. The default is 10. |
+| `-DeleteUnneededUpdateFiles` | `CleanUp`: also runs the WSUS option Delete unneeded update files. |
+| `-Yes` | Confirms `Expire`, `ExpireSuperseded`, `Remove` and `CleanUp`, which cannot be undone. Without it these commands stop with exit code 1 and change nothing. |
+| `-WhatIf` | Shows what a command would do. `CleanUp -WhatIf` lists the orphan package folders. |
+
+The exit code is 0 when every update succeeded and 1 when one failed. See [WSUS Updates](../core/wsus-updates.md).
+
 ## Options and settings of this page
 
 | Parameter of `Invoke-AppPackagerBuild.ps1` | Meaning |

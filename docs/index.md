@@ -12,6 +12,9 @@ AppPackager packages 317 enterprise applications for Configuration Manager, Intu
 - [Check Latest and Check ConfigMgr](core/versions.md): read the vendor version and the version that the site has.
 - [Stage and Publish to ConfigMgr](core/stage-publish.md): build the content locally, then create the application on the site.
 - [Publish to Intune and Publish to WSUS](core/publish-intune-wsus.md): the other two destinations.
+- [WSUS Updates](core/wsus-updates.md): approve, expire, remove, revise and clean up the updates that you published to WSUS.
+- [WSUS Signing Certificate and Client Trust](core/wsus-signing-certificate.md): set the certificate and make the server and the clients trust it.
+- [Set Up a Standalone WSUS Server](core/wsus-standalone.md): publish to a WSUS server that has no Configuration Manager site.
 - [Discover Unmanaged Software](core/discover.md): find software that clients run and the site does not manage.
 - [Check CVEs and the CVE report](core/cve.md): the vulnerabilities of the version on the site, and the ones that an update fixes.
 - [One Click](core/one-click.md): the unattended run of the apps that you track.

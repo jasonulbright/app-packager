@@ -1072,7 +1072,7 @@ Describe 'Publish-WsusSoftwareUpdate' {
         $plan.IsInstalled | Should -Match '^<bar:RegSzToVersion .*Comparison="GreaterThanOrEqualTo"'
         $plan.IsInstallable | Should -Match '^<lar:And><bar:RegValueExists .*<bar:RegSzToVersion .*Comparison="LessThan"'
         $plan.PSObject.Properties['PackageType'] | Should -BeNullOrEmpty
-        $plan.Description | Should -Match '; type Update; version 5\.4\.2\r?$'
+        $plan.Description | Should -Match '(?m); type Update; version 5\.4\.2\r?$'
         @($script:Plans[0].Files | Sort-Object) | Should -Be @('custom.mst', 'product.msi', 'setup.exe')
         Should -Invoke -ModuleName AppPackagerWsus Invoke-WsusPublisher -Times 1 -Exactly -ParameterFilter { $PackageId -eq $expectedId }
         Test-Path -LiteralPath (Split-Path -Parent $script:Published[0].SourceFolder) | Should -BeFalse
@@ -1132,6 +1132,39 @@ Describe 'Publish-WsusSoftwareUpdate' {
         Should -Invoke -ModuleName AppPackagerWsus New-WsusSoftwareDistributionPackageFile -Times 0 -Exactly
         $script:Approvals.ToArray() | Should -Be @('Pilot')
         $script:Declines.ToArray() | Should -Be @([string]$older)
+    }
+
+    It 'writes the plan digest line after the identity line' {
+        $result = Publish-WsusSoftwareUpdate -Manifest (New-HashedManifest) -ContentFolder $script:Content -Settings $script:Settings
+        $lines = @($script:Plans[-1].Plan.Description -split "`r?`n")
+        $lines[-2] | Should -Match '^AppPackager identity: '
+        $lines[-1] | Should -Match '^AppPackager plan: [0-9a-f]{16}$'
+        (Get-WsusUpdateIdentity -Description $script:Plans[-1].Plan.Description).Version | Should -Not -BeNullOrEmpty
+    }
+
+    It 'accepts a repeat publish of the same stage and refuses a changed stage with the same version' {
+        $first = Publish-WsusSoftwareUpdate -Manifest (New-HashedManifest) -ContentFolder $script:Content -Settings $script:Settings
+        $description = $script:Plans[-1].Plan.Description
+        $script:ServerUpdates = @(New-FakeUpdate -Id $first.PackageId -Title 'Contoso Tool' -Description $description)
+        $again = Publish-WsusSoftwareUpdate -Manifest (New-HashedManifest) -ContentFolder $script:Content -Settings $script:Settings
+        $again.Outcome | Should -Be 'AlreadyPublished'
+
+        $changed = New-HashedManifest -Overrides @{ InstallArgs = '/S /D=C:\Other' }
+        $thrown = $null
+        try { Publish-WsusSoftwareUpdate -Manifest $changed -ContentFolder $script:Content -Settings $script:Settings } catch { $thrown = $_ }
+        $thrown | Should -Not -BeNullOrEmpty
+        $thrown.Exception.Message | Should -Match 'this stage differs from it'
+        $thrown.Exception.Message | Should -Match 'Expire it in WSUS Updates, then publish again'
+        $thrown.Exception.Data['UserMessage'] | Should -Be '1'
+        Should -Invoke -ModuleName AppPackagerWsus Invoke-WsusPublisher -Times 1 -Exactly
+    }
+
+    It 'accepts an existing update that carries no digest line from an earlier release' {
+        $first = Publish-WsusSoftwareUpdate -Manifest (New-HashedManifest) -ContentFolder $script:Content -Settings $script:Settings
+        $old = ($script:Plans[-1].Plan.Description -split "`r?`n" | Where-Object { $_ -notmatch '^AppPackager plan:' }) -join "`r`n"
+        $script:ServerUpdates = @(New-FakeUpdate -Id $first.PackageId -Title 'Contoso Tool' -Description $old)
+        $changed = New-HashedManifest -Overrides @{ InstallArgs = '/S /D=C:\Other' }
+        (Publish-WsusSoftwareUpdate -Manifest $changed -ContentFolder $script:Content -Settings $script:Settings).Outcome | Should -Be 'AlreadyPublished'
     }
 
     It 'leaves an existing update that the server declined alone, with a warning' {
@@ -1574,6 +1607,510 @@ Describe 'Install wrapper that maps an exit code' {
         InModuleScope AppPackagerWsus -Parameters @{ Mapped = $mapped; Plain = $plain } {
             @(Get-WsusInstallScriptExtras -Path $Mapped) -join ';' | Should -Match 'exit code mapped to success'
             @(Get-WsusInstallScriptExtras -Path $Plain).Count | Should -Be 0
+        }
+    }
+}
+
+Describe 'Plan digest' {
+    BeforeAll {
+        $script:Codes = @(@{ Code = 0; Result = 'Succeeded'; Reboot = $false })
+        $script:Files = @([pscustomobject]@{ Path = 'setup.exe'; Hash = 'AA' })
+    }
+
+    It 'is 16 hexadecimal characters and does not change for the same input' {
+        $a = Get-WsusPlanDigest -CommandLine '/S' -InstallerType EXE -InstallerFile 'setup.exe' -IsInstalled 'i' -IsInstallable 'n' -ReturnCodes $script:Codes -PayloadFiles $script:Files
+        $b = Get-WsusPlanDigest -CommandLine '/S' -InstallerType EXE -InstallerFile 'setup.exe' -IsInstalled 'i' -IsInstallable 'n' -ReturnCodes $script:Codes -PayloadFiles $script:Files
+        $a | Should -Match '^[0-9a-f]{16}$'
+        $b | Should -Be $a
+    }
+
+    It 'changes when the command, the rules, a return code or a file hash changes' {
+        $base = Get-WsusPlanDigest -CommandLine '/S' -InstallerType EXE -InstallerFile 'setup.exe' -IsInstalled 'i' -IsInstallable 'n' -ReturnCodes $script:Codes -PayloadFiles $script:Files
+        (Get-WsusPlanDigest -CommandLine '/silent' -InstallerType EXE -InstallerFile 'setup.exe' -IsInstalled 'i' -IsInstallable 'n' -ReturnCodes $script:Codes -PayloadFiles $script:Files) | Should -Not -Be $base
+        (Get-WsusPlanDigest -CommandLine '/S' -InstallerType EXE -InstallerFile 'setup.exe' -IsInstalled 'i2' -IsInstallable 'n' -ReturnCodes $script:Codes -PayloadFiles $script:Files) | Should -Not -Be $base
+        (Get-WsusPlanDigest -CommandLine '/S' -InstallerType EXE -InstallerFile 'setup.exe' -IsInstalled 'i' -IsInstallable 'n' -ReturnCodes @(@{ Code = 0; Result = 'Succeeded'; Reboot = $true }) -PayloadFiles $script:Files) | Should -Not -Be $base
+        (Get-WsusPlanDigest -CommandLine '/S' -InstallerType EXE -InstallerFile 'setup.exe' -IsInstalled 'i' -IsInstallable 'n' -ReturnCodes $script:Codes -PayloadFiles @([pscustomobject]@{ Path = 'setup.exe'; Hash = 'BB' })) | Should -Not -Be $base
+    }
+
+    It 'uses the same hashed text as App Packager Desktop' {
+        $text = "command:/S`ntype:EXE`nfile:setup.exe`ninstalled:i`ninstallable:n`ncodes:0=Succeeded/none`nfiles:setup.exe=AA"
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        $expected = (($sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($text)) | ForEach-Object { $_.ToString('x2') }) -join '').Substring(0, 16)
+        Get-WsusPlanDigest -CommandLine '/S' -InstallerType EXE -InstallerFile 'setup.exe' -IsInstalled 'i' -IsInstallable 'n' -ReturnCodes $script:Codes -PayloadFiles $script:Files | Should -Be $expected
+    }
+
+    It 'reads the digest back from a description and returns nothing when there is none' {
+        InModuleScope AppPackagerWsus {
+            $line = Get-WsusPlanDigestLine -Digest '0123456789abcdef'
+            Get-WsusPlanDigestFromDescription -Description ("Text.`r`n`r`nAppPackager identity: x`r`n" + $line) | Should -Be '0123456789abcdef'
+            Get-WsusPlanDigestFromDescription -Description 'Text only' | Should -BeNullOrEmpty
+            Get-WsusPlanDigestFromDescription -Description $null | Should -BeNullOrEmpty
+        }
+    }
+
+    It 'hashes a script without its signature block' {
+        InModuleScope AppPackagerWsus {
+            $body = "Write-Output 'a'`r`n"
+            $signed = $body + "# SIG # Begin signature block`r`nMIIabc`r`n# SIG # End signature block`r`n"
+            $other = $body + "# SIG # Begin signature block`r`nMIIxyz`r`n# SIG # End signature block`r`n"
+            (Get-WsusScriptHash -Text $signed) | Should -Be (Get-WsusScriptHash -Text $other)
+            (Get-WsusScriptHash -Text $signed) | Should -Be (Get-WsusScriptHash -Text $body)
+            (Get-WsusScriptHash -Text ($body + 'x')) | Should -Not -Be (Get-WsusScriptHash -Text $body)
+        }
+    }
+}
+
+Describe 'Approvals with a deadline and for removal' {
+    BeforeAll { $script:Settings = @{ ServerName = 'wsus01.contoso.com' } }
+    BeforeEach {
+        Mock -ModuleName AppPackagerWsus Get-WsusServerConnection { [pscustomobject]@{ Name = 'wsus01.contoso.com' } }
+        Mock -ModuleName AppPackagerWsus Get-WsusUserRoleName { 'Administrator' }
+        $script:Approved = New-Object System.Collections.Generic.List[object]
+        Mock -ModuleName AppPackagerWsus Invoke-WsusUpdateApproval { $script:Approved.Add([pscustomobject]@{ Group = $GroupName; Action = $ApprovalAction; Deadline = $DeadlineUtc }) }
+    }
+
+    It 'passes a UTC deadline to the approval' {
+        Mock -ModuleName AppPackagerWsus Get-WsusUpdateObject { [pscustomobject]@{ Title = 'Tool'; IsDeclined = $false } }
+        $deadline = [datetime]::SpecifyKind([datetime]'2027-01-15 08:00', [System.DateTimeKind]::Utc)
+        $result = @(Set-WsusPublishedUpdateState -Settings $script:Settings -PackageId ([guid]::NewGuid()) -Action Approve -GroupName 'Pilot' -DeadlineUtc $deadline)[0]
+        $result.Ok | Should -BeTrue
+        $script:Approved[0].Action | Should -Be 'Install'
+        $script:Approved[0].Deadline | Should -Be $deadline
+    }
+
+    It 'approves for removal only when the update supports it' {
+        $idA = [guid]'cccccccc-0000-0000-0000-00000000000a'
+        $idB = [guid]'cccccccc-0000-0000-0000-00000000000b'
+        $script:ById = @{
+            ([string]$idA) = [pscustomobject]@{ Title = 'Msi Tool'; IsDeclined = $false; UninstallationBehavior = [pscustomobject]@{ IsSupported = $true } }
+            ([string]$idB) = [pscustomobject]@{ Title = 'Exe Tool'; IsDeclined = $false; UninstallationBehavior = [pscustomobject]@{ IsSupported = $false } }
+        }
+        Mock -ModuleName AppPackagerWsus Get-WsusUpdateObject { $script:ById[[string]$PackageId] }
+        $results = @(Set-WsusPublishedUpdateState -Settings $script:Settings -PackageId @($idA, $idB) -Action ApproveRemoval -GroupName 'Pilot')
+        ($results | Where-Object { $_.PackageId -eq $idA }).Ok | Should -BeTrue
+        $refused = $results | Where-Object { $_.PackageId -eq $idB }
+        $refused.Ok | Should -BeFalse
+        $refused.Message | Should -Match 'does not support removal'
+        $script:Approved.Count | Should -Be 1
+        $script:Approved[0].Action | Should -Be 'Uninstall'
+    }
+
+    It 'treats a missing uninstall behavior as not supported' {
+        InModuleScope AppPackagerWsus {
+            Get-WsusUninstallSupported -Update ([pscustomobject]@{ Title = 'x' }) | Should -BeFalse
+            Get-WsusUninstallSupported -Update ([pscustomobject]@{ UninstallationBehavior = $null }) | Should -BeFalse
+            Get-WsusUninstallSupported -Update ([pscustomobject]@{ UninstallationBehavior = [pscustomobject]@{ IsSupported = $true } }) | Should -BeTrue
+        }
+    }
+
+    It 'refuses to approve an expired update for install' {
+        Mock -ModuleName AppPackagerWsus Get-WsusUpdateObject { [pscustomobject]@{ Title = 'Old'; IsDeclined = $true; PublicationState = 'Expired' } }
+        $result = @(Set-WsusPublishedUpdateState -Settings $script:Settings -PackageId ([guid]::NewGuid()) -Action Approve -GroupName 'Pilot')[0]
+        $result.Ok | Should -BeFalse
+        $result.Message | Should -Match 'expired'
+        $script:Approved.Count | Should -Be 0
+    }
+
+    It 'refuses a deadline on an action that is not an approval, and an approval with no group' {
+        { Set-WsusPublishedUpdateState -Settings $script:Settings -PackageId ([guid]::NewGuid()) -Action Decline -DeadlineUtc ([datetime]::UtcNow) } | Should -Throw '*approval only*'
+        { Set-WsusPublishedUpdateState -Settings $script:Settings -PackageId ([guid]::NewGuid()) -Action ApproveRemoval } | Should -Throw '*needs a computer group*'
+    }
+
+    It 'shows the group, the removal and the deadline in the update row' {
+        InModuleScope AppPackagerWsus {
+            $update = [pscustomobject]@{
+                Id = [pscustomobject]@{ UpdateId = [guid]::NewGuid(); RevisionNumber = 4 }; Title = 'Tool'; IsDeclined = $false; IsSuperseded = $false
+                Description = (Get-WsusIdentityLine -IdentityTag 'AppPackager:catalog:tool/default' -PackageType Update -Version '1.0'); CreationDate = [datetime]'2026-09-20'
+            }
+            $update | Add-Member -MemberType ScriptMethod -Name GetUpdateApprovals -Value {
+                @(
+                    [pscustomobject]@{ Action = 'Install'; ComputerTargetGroupId = [guid]'11111111-2222-3333-4444-555555555555'; Deadline = [datetime]::SpecifyKind([datetime]'2027-01-15 08:00', 'Utc') },
+                    [pscustomobject]@{ Action = 'Uninstall'; ComputerTargetGroupId = [guid]'99999999-2222-3333-4444-555555555555'; Deadline = [datetime]::MaxValue },
+                    [pscustomobject]@{ Action = 'NotApproved'; ComputerTargetGroupId = [guid]'99999999-2222-3333-4444-555555555555'; Deadline = [datetime]::MaxValue }
+                )
+            }
+            $row = ConvertTo-WsusUpdateRow -Update $update -GroupNames @{ '11111111-2222-3333-4444-555555555555' = 'Pilot'; '99999999-2222-3333-4444-555555555555' = 'Test' }
+            $row.Revision | Should -Be 4
+            $row.ApprovedGroups | Should -Be 'Pilot'
+            $row.RemovalGroups | Should -Be 'Test'
+            $row.ApprovedFor | Should -Be 'Pilot (deadline 2027-01-15 08:00 UTC); Test (remove)'
+        }
+    }
+}
+
+Describe 'Expire superseded updates' {
+    BeforeAll { $script:Settings = @{ ServerName = 'wsus01.contoso.com' } }
+
+    It 'expires only the updates that are superseded and not expired' {
+        Mock -ModuleName AppPackagerWsus Get-WsusPublishedUpdates {
+            @(
+                [pscustomobject]@{ PackageId = 'dddddddd-0000-0000-0000-00000000000a'; Superseded = $true; Expired = $false }
+                [pscustomobject]@{ PackageId = 'dddddddd-0000-0000-0000-00000000000b'; Superseded = $true; Expired = $true }
+                [pscustomobject]@{ PackageId = 'dddddddd-0000-0000-0000-00000000000c'; Superseded = $false; Expired = $false }
+                [pscustomobject]@{ PackageId = 'dddddddd-0000-0000-0000-00000000000d'; Superseded = $true; Expired = $false }
+            )
+        }
+        Mock -ModuleName AppPackagerWsus Set-WsusPublishedUpdateState { @($PackageId | ForEach-Object { [pscustomobject]@{ PackageId = $_; Title = 't'; Ok = $true; Message = '' } }) }
+        $results = @(Invoke-WsusExpireSuperseded -Settings $script:Settings)
+        $results.Count | Should -Be 2
+        Should -Invoke -ModuleName AppPackagerWsus Set-WsusPublishedUpdateState -Times 1 -Exactly -ParameterFilter { $Action -eq 'Expire' -and @($PackageId).Count -eq 2 }
+    }
+
+    It 'expires only the confirmed updates when a package ID list is given' {
+        Mock -ModuleName AppPackagerWsus Get-WsusPublishedUpdates {
+            @(
+                [pscustomobject]@{ PackageId = 'dddddddd-0000-0000-0000-00000000000a'; Superseded = $true; Expired = $false }
+                [pscustomobject]@{ PackageId = 'dddddddd-0000-0000-0000-00000000000d'; Superseded = $true; Expired = $false }
+                [pscustomobject]@{ PackageId = 'dddddddd-0000-0000-0000-00000000000e'; Superseded = $false; Expired = $false }
+            )
+        }
+        Mock -ModuleName AppPackagerWsus Set-WsusPublishedUpdateState { @($PackageId | ForEach-Object { [pscustomobject]@{ PackageId = $_; Title = 't'; Ok = $true; Message = '' } }) }
+        $confirmed = [guid[]]@('dddddddd-0000-0000-0000-00000000000a', 'dddddddd-0000-0000-0000-00000000000e')
+        $results = @(Invoke-WsusExpireSuperseded -Settings $script:Settings -PackageId $confirmed)
+        $results.Count | Should -Be 1
+        Should -Invoke -ModuleName AppPackagerWsus Set-WsusPublishedUpdateState -Times 1 -Exactly -ParameterFilter { @($PackageId).Count -eq 1 -and [string]@($PackageId)[0] -eq 'dddddddd-0000-0000-0000-00000000000a' }
+    }
+
+    It 'does nothing when no update qualifies' {
+        Mock -ModuleName AppPackagerWsus Get-WsusPublishedUpdates { @([pscustomobject]@{ PackageId = [string][guid]::NewGuid(); Superseded = $false; Expired = $false }) }
+        Mock -ModuleName AppPackagerWsus Set-WsusPublishedUpdateState { throw 'must not run' }
+        @(Invoke-WsusExpireSuperseded -Settings $script:Settings).Count | Should -Be 0
+    }
+
+    It 'passes the other-publishers switch to the list' {
+        Mock -ModuleName AppPackagerWsus Get-WsusPublishedUpdates { @() }
+        Invoke-WsusExpireSuperseded -Settings $script:Settings -IncludeOtherPublishers | Out-Null
+        Should -Invoke -ModuleName AppPackagerWsus Get-WsusPublishedUpdates -Times 1 -Exactly -ParameterFilter { $IncludeOtherPublishers }
+    }
+}
+
+Describe 'Revise title and description' {
+    BeforeAll {
+        $script:Settings = @{ ServerName = 'wsus01.contoso.com' }
+        $script:Id = [guid]'eeeeeeee-0000-0000-0000-000000000001'
+    }
+    BeforeEach {
+        Mock -ModuleName AppPackagerWsus Get-WsusServerConnection { [pscustomobject]@{ Name = 'wsus01.contoso.com' } }
+        Mock -ModuleName AppPackagerWsus Get-WsusUserRoleName { 'Administrator' }
+        $script:Revisions = New-Object System.Collections.Generic.List[object]
+        $script:Rev = 1
+        Mock -ModuleName AppPackagerWsus Invoke-WsusPackageRevision { $script:Revisions.Add([pscustomobject]@{ Title = $Title; Description = $Description }); $script:Rev = 2 }
+        Mock -ModuleName AppPackagerWsus Get-WsusUpdateObject {
+            [pscustomobject]@{
+                Id = [pscustomobject]@{ UpdateId = $script:Id; RevisionNumber = $script:Rev }; Title = 'Tool 1.0'; PublicationState = 'Published'
+                Description = "Old text.`r`n`r`nAppPackager identity: AppPackager:catalog:tool/default; type Update; version 1.0`r`nAppPackager plan: 0123456789abcdef"
+            }
+        }
+    }
+
+    It 'revises the title and the description and keeps the identity and plan lines' {
+        $result = Update-WsusPublishedUpdateText -Settings $script:Settings -PackageId $script:Id -Title 'Tool One' -Description "New text.`r`nSecond line."
+        $result.Ok | Should -BeTrue
+        $result.OldRevision | Should -Be 1
+        $result.NewRevision | Should -Be 2
+        $script:Revisions[0].Title | Should -Be 'Tool One'
+        $lines = @($script:Revisions[0].Description -split "`r`n")
+        $lines[0] | Should -Be 'New text.'
+        $lines[-2] | Should -Be 'AppPackager identity: AppPackager:catalog:tool/default; type Update; version 1.0'
+        $lines[-1] | Should -Be 'AppPackager plan: 0123456789abcdef'
+        (Get-WsusUpdateIdentity -Description $script:Revisions[0].Description).Version | Should -Be '1.0'
+    }
+
+    It 'drops an identity or plan line that the new text carries' {
+        $null = Update-WsusPublishedUpdateText -Settings $script:Settings -PackageId $script:Id -Title 'Tool One' -Description "Text.`r`nAppPackager identity: AppPackager:evil/x; type Update; version 9`r`nAppPackager plan: ffffffffffffffff"
+        $script:Revisions[0].Description | Should -Not -Match 'evil'
+        $script:Revisions[0].Description | Should -Not -Match 'ffffffffffffffff'
+    }
+
+    It 'refuses an empty title' {
+        { Update-WsusPublishedUpdateText -Settings $script:Settings -PackageId $script:Id -Title '  ' -Description 'x' } | Should -Throw '*title cannot be empty*'
+    }
+
+    It 'does nothing when the text is the same as on the server' {
+        $result = Update-WsusPublishedUpdateText -Settings $script:Settings -PackageId $script:Id -Title 'Tool 1.0' -Description 'Old text.'
+        $result.Ok | Should -BeFalse
+        $result.Message | Should -Match 'nothing to revise'
+        $script:Revisions.Count | Should -Be 0
+    }
+
+    It 'refuses an expired update, an update from another publisher and a missing update' {
+        Mock -ModuleName AppPackagerWsus Get-WsusUpdateObject { [pscustomobject]@{ Id = [pscustomobject]@{ UpdateId = $script:Id; RevisionNumber = 2 }; Title = 'Old'; PublicationState = 'Expired'; Description = 'AppPackager identity: AppPackager:catalog:tool/default; type Update; version 1.0' } }
+        (Update-WsusPublishedUpdateText -Settings $script:Settings -PackageId $script:Id -Title 'New' -Description 'x').Message | Should -Match 'expired'
+        Mock -ModuleName AppPackagerWsus Get-WsusUpdateObject { [pscustomobject]@{ Id = [pscustomobject]@{ UpdateId = $script:Id; RevisionNumber = 1 }; Title = 'Foreign'; PublicationState = 'Published'; Description = 'Other publisher' } }
+        (Update-WsusPublishedUpdateText -Settings $script:Settings -PackageId $script:Id -Title 'New' -Description 'x').Message | Should -Match 'not published by AppPackager'
+        Mock -ModuleName AppPackagerWsus Get-WsusUpdateObject { $null }
+        (Update-WsusPublishedUpdateText -Settings $script:Settings -PackageId $script:Id -Title 'New' -Description 'x').Message | Should -Match 'no update with id'
+        $script:Revisions.Count | Should -Be 0
+    }
+
+    It 'reports a WSUS refusal as a failed result' {
+        Mock -ModuleName AppPackagerWsus Invoke-WsusPackageRevision { throw 'The package cannot be revised.' }
+        $result = Update-WsusPublishedUpdateText -Settings $script:Settings -PackageId $script:Id -Title 'New' -Description 'x'
+        $result.Ok | Should -BeFalse
+        $result.Message | Should -Match 'WSUS did not revise the update: The package cannot be revised'
+    }
+}
+
+Describe 'Orphan package folders and server clean up' {
+    BeforeAll {
+        $script:Settings = @{ ServerName = 'wsus01.contoso.com' }
+        $script:Known = [guid]'ffffffff-0000-0000-0000-000000000001'
+        $script:Orphan = [guid]'ffffffff-0000-0000-0000-000000000002'
+        $script:OldStyle = [guid]'ffffffff-0000-0000-0000-000000000003'
+        $script:Young = [guid]'ffffffff-0000-0000-0000-000000000004'
+    }
+    BeforeEach {
+        Mock -ModuleName AppPackagerWsus Get-WsusServerConnection { [pscustomobject]@{ Name = 'wsus01.contoso.com' } }
+        Mock -ModuleName AppPackagerWsus Get-WsusUserRoleName { 'Administrator' }
+        Mock -ModuleName AppPackagerWsus Get-WsusLocallyPublishedUpdateObjects { @([pscustomobject]@{ Id = [pscustomobject]@{ UpdateId = $script:Known } }) }
+        Mock -ModuleName AppPackagerWsus Get-WsusPackageFolderEntries {
+            $old = (Get-Date).AddDays(-2)
+            @(
+                [pscustomobject]@{ Name = [string]$script:Known; FullName = ('\\wsus01\UpdateServicesPackages\' + $script:Known); LastWriteTime = $old; SizeBytes = 100L }
+                [pscustomobject]@{ Name = [string]$script:Orphan; FullName = ('\\wsus01\UpdateServicesPackages\' + $script:Orphan); LastWriteTime = $old; SizeBytes = 2048L }
+                [pscustomobject]@{ Name = ('Contoso Tool 1.0_' + $script:OldStyle); FullName = ('\\wsus01\UpdateServicesPackages\Contoso Tool 1.0_' + $script:OldStyle); LastWriteTime = $old; SizeBytes = 1024L }
+                [pscustomobject]@{ Name = [string]$script:Young; FullName = ('\\wsus01\UpdateServicesPackages\' + $script:Young); LastWriteTime = (Get-Date).AddMinutes(-1); SizeBytes = 10L }
+                [pscustomobject]@{ Name = 'Scratch'; FullName = '\\wsus01\UpdateServicesPackages\Scratch'; LastWriteTime = $old; SizeBytes = 5L }
+            )
+        }
+        $script:Deleted = New-Object System.Collections.Generic.List[string]
+        Mock -ModuleName AppPackagerWsus Remove-WsusFolderWithRetry { $script:Deleted.Add($Path) }
+        Mock -ModuleName AppPackagerWsus Invoke-WsusCleanupCall { [pscustomobject]@{ ExpiredUpdatesDeclined = 2; DiskSpaceFreed = 4096L } }
+    }
+
+    It 'lists orphan folders, including the Title_PackageId layout, and ignores known and unrelated folders' {
+        $orphans = @(Get-WsusOrphanPackageFolders -Settings $script:Settings)
+        @($orphans | ForEach-Object PackageId | Sort-Object) | Should -Be @([string]$script:Orphan, [string]$script:OldStyle, [string]$script:Young)
+        ($orphans | Where-Object { $_.PackageId -eq [string]$script:Orphan }).Layout | Should -Be 'PackageId'
+        ($orphans | Where-Object { $_.PackageId -eq [string]$script:OldStyle }).Layout | Should -Be 'TitlePackageId'
+        ($orphans | Where-Object { $_.PackageId -eq [string]$script:Young }).Recent | Should -BeTrue
+        ($orphans | Where-Object { $_.PackageId -eq [string]$script:Orphan }).Recent | Should -BeFalse
+        $script:Deleted.Count | Should -Be 0
+    }
+
+    It 'treats nothing as recent when the age limit is zero' {
+        @(Get-WsusOrphanPackageFolders -Settings $script:Settings -MinimumAgeMinutes 0 | Where-Object Recent).Count | Should -Be 0
+    }
+
+    It 'runs the WSUS cleanup with its two options and deletes the orphans that are old enough' {
+        $result = Invoke-WsusServerCleanup -Settings $script:Settings
+        $result.Ok | Should -BeTrue
+        $result.OrphansFound | Should -Be 3
+        $result.OrphansRemoved | Should -Be 2
+        $result.OrphansSkipped | Should -Be 1
+        $result.OrphansFailed | Should -Be 0
+        $result.BytesFreed | Should -Be 3072
+        $result.ExpiredUpdatesDeclined | Should -Be 2
+        $script:Deleted.Count | Should -Be 2
+        $script:Deleted | Should -Not -Contain ('\\wsus01\UpdateServicesPackages\' + $script:Known)
+        Should -Invoke -ModuleName AppPackagerWsus Invoke-WsusCleanupCall -Times 1 -Exactly -ParameterFilter { -not $DeleteUnneededUpdateFiles }
+        $result.Message | Should -Match '3 orphan folder\(s\) found, 2 removed'
+    }
+
+    It 'passes the unneeded update files option to the cleanup only when asked' {
+        Invoke-WsusServerCleanup -Settings $script:Settings -DeleteUnneededUpdateFiles | Out-Null
+        Should -Invoke -ModuleName AppPackagerWsus Invoke-WsusCleanupCall -Times 1 -Exactly -ParameterFilter { $DeleteUnneededUpdateFiles }
+    }
+
+    It 'reports a folder that cannot be deleted and still removes the others' {
+        Mock -ModuleName AppPackagerWsus Remove-WsusFolderWithRetry {
+            if ($Path -like '*0002') { throw 'The folder could not be deleted after 3 attempts: in use.' }
+            $script:Deleted.Add($Path)
+        }
+        $result = Invoke-WsusServerCleanup -Settings $script:Settings
+        $result.Ok | Should -BeFalse
+        $result.OrphansFailed | Should -Be 1
+        $result.OrphansRemoved | Should -Be 1
+        ($result.Folders | Where-Object { -not $_.Removed -and -not $_.Skipped }).Message | Should -Match 'in use'
+        $result.Message | Should -Match 'could not be deleted'
+    }
+
+    It 'still deletes the orphans when the WSUS cleanup fails, and says so' {
+        Mock -ModuleName AppPackagerWsus Invoke-WsusCleanupCall { throw 'The cleanup service is busy.' }
+        $result = Invoke-WsusServerCleanup -Settings $script:Settings
+        $result.ServerCleanupOk | Should -BeFalse
+        $result.Ok | Should -BeFalse
+        $result.OrphansRemoved | Should -Be 2
+        $result.Message | Should -Match 'The WSUS cleanup failed: The cleanup service is busy'
+    }
+
+    It 'deletes nothing when the update list cannot be read' {
+        Mock -ModuleName AppPackagerWsus Get-WsusLocallyPublishedUpdateObjects { throw 'The server did not answer.' }
+        { Invoke-WsusServerCleanup -Settings $script:Settings } | Should -Throw '*did not answer*'
+        $script:Deleted.Count | Should -Be 0
+        Should -Invoke -ModuleName AppPackagerWsus Invoke-WsusCleanupCall -Times 0 -Exactly
+    }
+
+    It 'reads the package id from a folder name' {
+        InModuleScope AppPackagerWsus {
+            ConvertTo-WsusPackageFolderId -Name 'ffffffff-0000-0000-0000-000000000001' | Should -Be ([guid]'ffffffff-0000-0000-0000-000000000001')
+            ConvertTo-WsusPackageFolderId -Name 'Tool 1.0_ffffffff-0000-0000-0000-000000000001' | Should -Be ([guid]'ffffffff-0000-0000-0000-000000000001')
+            ConvertTo-WsusPackageFolderId -Name 'Scratch' | Should -BeNullOrEmpty
+            ConvertTo-WsusPackageFolderId -Name 'ffffffff-0000-0000-0000-000000000001-copy' | Should -BeNullOrEmpty
+        }
+    }
+
+    It 'removes the folders of one package in both name layouts' {
+        Mock -ModuleName AppPackagerWsus Get-WsusPackageFolderEntries {
+            @(
+                [pscustomobject]@{ Name = 'ffffffff-0000-0000-0000-000000000001'; FullName = 'S\a' }
+                [pscustomobject]@{ Name = 'Old Title_ffffffff-0000-0000-0000-000000000001'; FullName = 'S\b' }
+                [pscustomobject]@{ Name = 'ffffffff-0000-0000-0000-000000000002'; FullName = 'S\c' }
+            )
+        }
+        $removed = InModuleScope AppPackagerWsus { Remove-WsusPackageFolder -Server ([pscustomobject]@{ Name = 'x' }) -PackageId ([guid]'ffffffff-0000-0000-0000-000000000001') }
+        $removed | Should -BeTrue
+        $script:Deleted.ToArray() | Should -Be @('S\a', 'S\b')
+    }
+
+    It 'returns false when the package has no folder' {
+        Mock -ModuleName AppPackagerWsus Get-WsusPackageFolderEntries { @() }
+        $removed = InModuleScope AppPackagerWsus { Remove-WsusPackageFolder -Server ([pscustomobject]@{ Name = 'x' }) -PackageId ([guid]::NewGuid()) }
+        $removed | Should -BeFalse
+    }
+}
+
+Describe 'Remove with a retry' {
+    It 'tries the delete again and succeeds when the folder frees up' {
+        $script:Tries = 0
+        Mock -ModuleName AppPackagerWsus Wait-WsusRetry { }
+        Mock -ModuleName AppPackagerWsus Remove-Item { $script:Tries++; if ($script:Tries -lt 3) { throw 'The process cannot access the file.' } }
+        Mock -ModuleName AppPackagerWsus Test-Path { $false }
+        InModuleScope AppPackagerWsus { Remove-WsusFolderWithRetry -Path '\\wsus01\UpdateServicesPackages\x' }
+        $script:Tries | Should -Be 3
+    }
+
+    It 'throws a clear message after the last attempt' {
+        Mock -ModuleName AppPackagerWsus Wait-WsusRetry { }
+        Mock -ModuleName AppPackagerWsus Remove-Item { throw 'The process cannot access the file.' }
+        { InModuleScope AppPackagerWsus { Remove-WsusFolderWithRetry -Path '\\wsus01\UpdateServicesPackages\x' } } | Should -Throw '*could not be deleted after 3 attempts*cannot access the file*'
+        Should -Invoke -ModuleName AppPackagerWsus Wait-WsusRetry -Times 2 -Exactly
+    }
+
+    It 'names the clean up button in a failed remove result' {
+        Mock -ModuleName AppPackagerWsus Get-WsusServerConnection { [pscustomobject]@{ Name = 'wsus01' } }
+        Mock -ModuleName AppPackagerWsus Get-WsusUserRoleName { 'Administrator' }
+        Mock -ModuleName AppPackagerWsus Get-WsusUpdateObject { [pscustomobject]@{ Title = 'Tool'; IsDeclined = $true } }
+        Mock -ModuleName AppPackagerWsus Invoke-WsusUpdateDeletion { }
+        Mock -ModuleName AppPackagerWsus Remove-WsusPackageFolder { throw 'in use' }
+        $result = @(Set-WsusPublishedUpdateState -Settings @{ ServerName = 'wsus01' } -PackageId ([guid]::NewGuid()) -Action Remove)[0]
+        $result.Ok | Should -BeTrue
+        $result.Message | Should -Match 'Clean Up Server removes the folder later'
+    }
+}
+
+Describe 'Export the update list' {
+    BeforeAll {
+        $script:Csv = Join-Path ([System.IO.Path]::GetTempPath()) ('apwsus-csv-' + [guid]::NewGuid().ToString('N') + '.csv')
+    }
+    AfterAll { Remove-Item -LiteralPath $script:Csv -Force -ErrorAction SilentlyContinue }
+
+    It 'writes a header and one line per row, with a byte order mark' {
+        $rows = @(
+            [pscustomobject]@{ Title = 'Tool 2'; PackageType = 'Update'; Version = '2.0'; Revision = 3; Created = [datetime]'2026-10-02 09:30'; ApprovedFor = 'Pilot (deadline 2027-01-15 08:00 UTC)'; Declined = $false; Superseded = $false; Expired = $false; PackageId = 'aaaaaaaa-0000-0000-0000-000000000001'; IdentityTag = 'AppPackager:catalog:tool/default' }
+            [pscustomobject]@{ Title = '=HYPERLINK("http://x")'; PackageType = 'Update'; Version = '1.0'; Revision = 1; Created = [datetime]'2026-09-02 09:30'; ApprovedFor = ''; Declined = $true; Superseded = $true; Expired = $true; PackageId = 'aaaaaaaa-0000-0000-0000-000000000002'; IdentityTag = 'AppPackager:catalog:tool/default' }
+        )
+        Export-WsusPublishedUpdateList -Updates $rows -Path $script:Csv | Should -Be $script:Csv
+        $bytes = [System.IO.File]::ReadAllBytes($script:Csv)
+        $bytes[0..2] | Should -Be @(0xEF, 0xBB, 0xBF)
+        $parsed = @(Import-Csv -LiteralPath $script:Csv)
+        $parsed.Count | Should -Be 2
+        $parsed[0].'Approved For' | Should -Be 'Pilot (deadline 2027-01-15 08:00 UTC)'
+        $parsed[0].Revision | Should -Be '3'
+        $parsed[0].Created | Should -Be '2026-10-02 09:30'
+        $parsed[1].Title | Should -Be "'=HYPERLINK(""http://x"")"
+        $parsed[1].Expired | Should -Be 'True'
+    }
+
+    It 'writes a relative path in the PowerShell location, not in the process directory' {
+        $folder = Join-Path ([System.IO.Path]::GetTempPath()) ('apwsus-rel-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $folder | Out-Null
+        Push-Location -LiteralPath $folder
+        try {
+            $written = Export-WsusPublishedUpdateList -Updates @() -Path '.\list.csv'
+            Test-Path -LiteralPath (Join-Path $folder 'list.csv') | Should -BeTrue
+            $written | Should -Be (Join-Path $folder 'list.csv')
+        }
+        finally { Pop-Location; Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+
+    It 'writes only the header for an empty list' {
+        Export-WsusPublishedUpdateList -Updates @() -Path $script:Csv | Out-Null
+        @(Get-Content -LiteralPath $script:Csv).Count | Should -Be 1
+        (Get-Content -LiteralPath $script:Csv -TotalCount 1) | Should -Match 'Title.*Revision.*Package ID'
+    }
+
+    It 'refuses a folder that does not exist' {
+        { Export-WsusPublishedUpdateList -Updates @() -Path (Join-Path ([System.IO.Path]::GetTempPath()) 'no-such-folder-q243\x.csv') } | Should -Throw '*does not exist*'
+    }
+}
+
+Describe 'Invoke-WsusUpdateCommand' {
+    BeforeAll {
+        $script:Settings = @{ ServerName = 'wsus01.contoso.com' }
+        $script:Id = [guid]'abababab-0000-0000-0000-000000000001'
+    }
+    BeforeEach {
+        $script:State = New-Object System.Collections.Generic.List[object]
+        Mock -ModuleName AppPackagerWsus Get-WsusPublishedUpdates { @([pscustomobject]@{ PackageId = 'x'; Title = 'Tool' }) }
+        Mock -ModuleName AppPackagerWsus Set-WsusPublishedUpdateState {
+            $script:State.Add([pscustomobject]@{ Action = $Action; Group = $GroupName; Deadline = $DeadlineUtc; Ids = @($PackageId) })
+            @($PackageId | ForEach-Object { [pscustomobject]@{ PackageId = $_; Title = 't'; Ok = $true; Message = '' } })
+        }
+        Mock -ModuleName AppPackagerWsus Invoke-WsusExpireSuperseded { @([pscustomobject]@{ PackageId = [guid]::NewGuid(); Title = 't'; Ok = $true; Message = '' }) }
+        Mock -ModuleName AppPackagerWsus Invoke-WsusServerCleanup { [pscustomobject]@{ Ok = $true; Message = 'done' } }
+        Mock -ModuleName AppPackagerWsus Export-WsusPublishedUpdateList { $Path }
+    }
+
+    It 'lists the updates' {
+        $result = Invoke-WsusUpdateCommand -Settings $script:Settings -Command List
+        $result.Ok | Should -BeTrue
+        @($result.Rows).Count | Should -Be 1
+    }
+
+    It 'approves with a group and a deadline' {
+        $deadline = [datetime]::SpecifyKind([datetime]'2027-01-15 08:00', [System.DateTimeKind]::Utc)
+        $result = Invoke-WsusUpdateCommand -Settings $script:Settings -Command Approve -UpdateId $script:Id -Group 'Pilot' -DeadlineUtc $deadline
+        $result.Ok | Should -BeTrue
+        $script:State[0].Action | Should -Be 'Approve'
+        $script:State[0].Group | Should -Be 'Pilot'
+        $script:State[0].Deadline | Should -Be $deadline
+    }
+
+    It 'passes decline, expire, remove and approve for removal to the state function' {
+        foreach ($command in 'Decline', 'Expire', 'Remove') { (Invoke-WsusUpdateCommand -Settings $script:Settings -Command $command -UpdateId $script:Id).Ok | Should -BeTrue }
+        (Invoke-WsusUpdateCommand -Settings $script:Settings -Command ApproveRemoval -UpdateId $script:Id -Group 'Pilot').Ok | Should -BeTrue
+        @($script:State | ForEach-Object Action) | Should -Be @('Decline', 'Expire', 'Remove', 'ApproveRemoval')
+    }
+
+    It 'reports a failed update as not Ok' {
+        Mock -ModuleName AppPackagerWsus Set-WsusPublishedUpdateState { @([pscustomobject]@{ PackageId = $script:Id; Title = 't'; Ok = $false; Message = 'refused' }) }
+        (Invoke-WsusUpdateCommand -Settings $script:Settings -Command Expire -UpdateId $script:Id).Ok | Should -BeFalse
+    }
+
+    It 'runs the expire superseded, clean up and export commands' {
+        (Invoke-WsusUpdateCommand -Settings $script:Settings -Command ExpireSuperseded).Ok | Should -BeTrue
+        (Invoke-WsusUpdateCommand -Settings $script:Settings -Command CleanUp -MinimumAgeMinutes 0).Ok | Should -BeTrue
+        $export = Invoke-WsusUpdateCommand -Settings $script:Settings -Command Export -Path 'C:\Temp\x.csv'
+        $export.Rows[0].Count | Should -Be 1
+        Should -Invoke -ModuleName AppPackagerWsus Invoke-WsusServerCleanup -Times 1 -Exactly -ParameterFilter { $MinimumAgeMinutes -eq 0 }
+        Should -Invoke -ModuleName AppPackagerWsus Export-WsusPublishedUpdateList -Times 1 -Exactly -ParameterFilter { $Path -eq 'C:\Temp\x.csv' }
+    }
+
+    It 'refuses a command with a missing input' {
+        { Invoke-WsusUpdateCommand -Settings $script:Settings -Command Expire } | Should -Throw '*needs an update ID*'
+        { Invoke-WsusUpdateCommand -Settings $script:Settings -Command Approve -UpdateId $script:Id } | Should -Throw '*needs a computer group*'
+        { Invoke-WsusUpdateCommand -Settings $script:Settings -Command Export } | Should -Throw '*needs -Path*'
+        { Invoke-WsusUpdateCommand -Settings $script:Settings -Command Decline -UpdateId $script:Id -DeadlineUtc ([datetime]::UtcNow) } | Should -Throw '*Approve and ApproveRemoval only*'
+    }
+}
+
+Describe 'Update text for the revise dialog' {
+    It 'returns the description without the identity and plan lines' {
+        InModuleScope AppPackagerWsus {
+            $text = "Tool 1.0 from Contoso.`r`n`r`nAppPackager identity: AppPackager:catalog:tool/default; type Update; version 1.0`r`nAppPackager plan: 0123456789abcdef"
+            Get-WsusDescriptionText -Description $text | Should -Be 'Tool 1.0 from Contoso.'
+            Get-WsusDescriptionText -Description '' | Should -Be ''
         }
     }
 }

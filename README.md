@@ -61,7 +61,7 @@ For an NSIS installer the analysis reads the compiled script inside the file rat
 
 **Script Signing** - sign the detection, requirement and install/uninstall scripts AppPackager stages with your own certificate, and refuse to publish anything that fails verification. See [Script Signing](#options-window) and [Code Signing Certificates](#code-signing-certificates).
 
-**WSUS publishing** - publish the vendor installer to WSUS as a locally published update for computers that have an older version, with applicability rules mapped from its detection; approve, decline, expire or remove published updates; and import Microsoft Update Catalog updates by ID. See [WSUS Publishing](#wsus-publishing).
+**WSUS publishing** - publish the vendor installer to WSUS as a locally published update for computers that have an older version, with applicability rules mapped from its detection; approve (with a deadline), approve for removal, decline, expire, remove, revise or export published updates, and clean up the server; and import Microsoft Update Catalog updates by ID. See [WSUS Publishing](#wsus-publishing).
 
 ![AppPackager](screenshots/main-dark.png)
 
@@ -167,7 +167,7 @@ The sidebar has the workflow actions at the top, an **Add Installer...** button 
 - **Publish to ConfigMgr** - reads manifests, copies content to network share, creates ConfigMgr applications
 - **Publish to Intune** - stages each checked app, builds its `.intunewin`, and publishes a Win32 app through Microsoft Graph
 - **Publish to WSUS** - stages each checked app and publishes its installer to WSUS as an update for computers that have an older version
-- **WSUS Updates** - lists the updates AppPackager published to WSUS; approve, decline, expire or remove them, or import from the Microsoft Update Catalog
+- **WSUS Updates** - lists the updates AppPackager published to WSUS; approve, approve for removal, decline, expire, remove, revise or export them, clean up the server, or import from the Microsoft Update Catalog
 - **Convert ConfigMgr App to Intune** - converts an existing ConfigMgr application to Intune Win32 apps, one app for each deployment type. See [Convert a ConfigMgr application to Intune](#convert-a-configmgr-application-to-intune)
 
 Each publish button sends the checked apps to its own destination, so the destination is chosen per run. A button whose system is not in use (Systems in Use, set in Setup or Options) or not configured is disabled, and its tooltip says what to set: the ConfigMgr console and a site code for ConfigMgr, Tenant ID, Client ID and Client Secret for Intune, and a WSUS server for WSUS.
@@ -310,7 +310,7 @@ A publish runs these steps:
    - For an MSI installer, the Add/Remove Programs entry that the MSI registers: its name, publisher, version, and the Windows Installer flag, so that a copy of the product installed by another installer does not match. The `WSUS publish:` line in the log names this entry.
 
    When no source applies, the publish stops. Examples: an EXE whose detection only checks that a file or key exists, compares text, reads a per-version Windows Installer product key, runs a script, or reads a per-user location.
-5. Each new update gets its own ID. A repeat publish of the same version finds the existing update by its identity line (application, profile, version), unless that update is expired. It then applies the approval and the decline of earlier versions again, unless the update is declined on the server.
+5. Each new update gets its own ID. A repeat publish of the same version finds the existing update by its identity line (application, profile, version), unless that update is expired. It stops when the stage differs from that update (see the plan digest below). Otherwise it applies the approval and the decline of earlier versions again, unless the update is declined on the server.
 6. It lists the AppPackager updates of the same application that have a lower version as superseded. An update with a higher version stays as it is.
 7. A failed approval or decline does not undo the publish. The row shows **Published, warning** (**Packaged, WSUS warning** after a One Click ConfigMgr + WSUS run), and the log names the failure.
 
@@ -324,23 +324,34 @@ Every update goes under the vendor **AppPackager** and the product **AppPackager
 
 | Action | Effect |
 |---|---|
-| Approve for Group | Approves the update for installation by one computer group. |
+| Approve for Group | Approves the update for installation by one computer group. An optional deadline in UTC makes clients install by that time. A past deadline means now. One approval exists for each group, so a new approval replaces the old one. |
+| Approve for Removal | Approves the update for removal by one computer group. WSUS accepts this only for an update that supports removal. An MSI update does. An EXE update carries no uninstall command, and WSUS refuses it. |
 | Decline | Removes all approvals; clients are no longer offered the update. Approving again reverses it. |
-| Expire | Marks the update expired. Clients stop seeing it, and it cannot be approved again. It cannot be undone. |
-| Remove | Declines the update and deletes it from the WSUS database. It cannot be undone. Computers that installed the update keep the software. |
+| Expire | Marks the update expired and declines it. Clients stop seeing it, and it cannot be approved for install again. It cannot be undone. |
+| Expire Superseded | Expires every listed update that a newer version replaces and that is not expired. |
+| Remove | Declines the update, deletes it from the WSUS database and deletes its package folder on the server. It cannot be undone. Computers that installed the update keep the software. |
+| Edit Title and Description | Revises the title and the description of one update. WSUS keeps the approvals and raises the revision. The files, the rules and the install command cannot change. |
+| Clean Up Server | Runs the WSUS cleanup (Delete unneeded local published content files, Decline expired updates) and deletes the package folders in `UpdateServicesPackages` that no update owns, also the older `Title_PackageId` folders. A folder younger than 10 minutes stays. |
+| Export CSV | Saves the listed updates, with the revision and the approvals, to a CSV file. |
 
-The same actions run from Windows PowerShell 5.1, for example to retire every superseded AppPackager update:
+The **Revision** column shows the revision number of each update, and **Approved For** shows each group with its deadline and an approval for removal.
+
+The same actions, except **Edit Title and Description**, run from the command line with `Invoke-AppPackagerWsus.ps1`. Its first word is the command: `List`, `Approve`, `ApproveRemoval`, `Decline`, `Expire`, `ExpireSuperseded`, `Remove`, `CleanUp` or `Export`.
 
 ```powershell
-Import-Module .\Packagers\AppPackagerWsus.psd1
-$wsus = @{ ServerName = 'wsus01.contoso.com'; PortNumber = 8531; UseSsl = $true }
-$ids = Get-WsusPublishedUpdates -Settings $wsus | Where-Object { $_.Superseded -and -not $_.Expired } | ForEach-Object { [guid]$_.PackageId }
-Set-WsusPublishedUpdateState -Settings $wsus -PackageId $ids -Action Expire
+.\Invoke-AppPackagerWsus.ps1 List -Server wsus01.contoso.com
+.\Invoke-AppPackagerWsus.ps1 Approve -UpdateId 11111111-2222-3333-4444-555555555555 -Group Pilot -DeadlineUtc '2027-01-15 08:00'
+.\Invoke-AppPackagerWsus.ps1 ExpireSuperseded -Yes
+.\Invoke-AppPackagerWsus.ps1 CleanUp -WhatIf
 ```
 
-Each call returns one result per update, with `Ok` and `Message`.
+`Expire`, `ExpireSuperseded`, `Remove` and `CleanUp` cannot be undone. They run only with `-Yes`. Without it the script stops with exit code 1 and changes nothing. `-WhatIf` needs no `-Yes`.
 
-To retire an update, expire it. To clean up, remove it after that. To publish the same version again, for example after a rules change, expire its update first: the next publish creates a new update with a new ID. With Configuration Manager, let the software update point synchronize between the two steps, so that Configuration Manager also shows the update as expired. WSUS refuses to remove an update that another update still references. Expire such an update instead. After removals, the WSUS Server Cleanup Wizard deletes the update files that are no longer needed.
+The exit code is 0 when every update succeeded and 1 when one failed. The same functions run from Windows PowerShell 5.1 or PowerShell 7 through the module `Packagers\AppPackagerWsus.psd1`: `Get-WsusPublishedUpdates`, `Set-WsusPublishedUpdateState`, `Invoke-WsusExpireSuperseded`, `Update-WsusPublishedUpdateText`, `Invoke-WsusServerCleanup` and `Export-WsusPublishedUpdateList`. `Set-WsusPublishedUpdateState`, `Invoke-WsusExpireSuperseded` and `Update-WsusPublishedUpdateText` return a result with `Ok` and `Message` for each update. `Get-WsusPublishedUpdates` returns the update rows. `Invoke-WsusServerCleanup` returns one result for the whole server. `Export-WsusPublishedUpdateList` returns the path of the file.
+
+To retire an update, expire it. To clean up, remove it after that. A repeat publish of the same version finds the update on the server and compares a plan digest that is stored in its description: the install command, the installer, the rules, the return codes and the hashes of the files. When the stage is the same, the publish reports the update as already published. When it differs, WSUS cannot change the update, so the publish stops and tells you to expire the update first. The next publish then creates a new update with a new ID. An update that an earlier release published has no digest and is accepted. With Configuration Manager, let the software update point synchronize between the two steps, so that Configuration Manager also shows the update as expired. WSUS refuses to remove an update that another update still references. Expire such an update instead. Select **Clean Up Server** after removals: the WSUS cleanup does not delete the package folders of removed updates.
+
+For the signing certificate and the client trust, see [WSUS Signing Certificate and Client Trust](docs/core/wsus-signing-certificate.md). For the whole life of an update, see [WSUS Updates](docs/core/wsus-updates.md). For a server with no Configuration Manager site, see [Set Up a Standalone WSUS Server](docs/core/wsus-standalone.md).
 
 **Catalog Import**, a button in the WSUS Updates window, imports Microsoft updates that do not synchronize automatically, from update IDs or catalog links. The WSUS server downloads the metadata itself, so it needs internet access.
 
