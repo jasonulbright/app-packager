@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [2026.12.20.0189] - 2026-12-20
+
+## WSUS update lifecycle
+
 ### Added
 
 - Delete package folders that no WSUS update owns with Clean Up Server.

@@ -39,7 +39,7 @@
     ScriptName : install.ps1
     Purpose    : Bootstrap install / update for AppPackager
     Owner      : CM Engineering
-    Version    : 2026.12.19.0188
+    Version    : 2026.12.20.0189
 #>
 
 [CmdletBinding()]
