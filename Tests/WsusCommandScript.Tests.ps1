@@ -37,6 +37,26 @@ Describe 'Invoke-AppPackagerWsus.ps1' {
         $r.Text | Should -Match 'needs -UpdateId'
     }
 
+    It 'refuses a command that cannot be undone without -Yes' {
+        foreach ($case in @(@('Expire', '-UpdateId', '11111111-2222-3333-4444-555555555555'), @('Remove', '-UpdateId', '11111111-2222-3333-4444-555555555555'), @('ExpireSuperseded'), @('CleanUp'))) {
+            $r = Invoke-WsusScript -Arguments (@($case) + @('-Server', 'wsus01.contoso.com'))
+            $r.ExitCode | Should -Be 1
+            $r.Text | Should -Match ($case[0] + ' cannot be undone: add -Yes to run it')
+        }
+    }
+
+    It 'goes past the -Yes check when -Yes is given' {
+        $r = Invoke-WsusScript -Arguments @('ExpireSuperseded', '-Yes')
+        $r.Text | Should -Not -Match 'cannot be undone'
+        $r.Text | Should -Match 'No WSUS server'
+    }
+
+    It 'needs no -Yes with -WhatIf, so a preview changes nothing' {
+        $r = Invoke-WsusScript -Arguments @('Remove', '-UpdateId', '11111111-2222-3333-4444-555555555555', '-WhatIf')
+        $r.Text | Should -Not -Match 'cannot be undone'
+        $r.Text | Should -Match 'No WSUS server'
+    }
+
     It 'stops when an approval has no group' {
         $r = Invoke-WsusScript -Arguments @('Approve', '-UpdateId', '11111111-2222-3333-4444-555555555555')
         $r.ExitCode | Should -Be 1

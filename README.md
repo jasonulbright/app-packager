@@ -341,9 +341,11 @@ The same actions, except **Edit Title and Description**, run from the command li
 ```powershell
 .\Invoke-AppPackagerWsus.ps1 List -Server wsus01.contoso.com
 .\Invoke-AppPackagerWsus.ps1 Approve -UpdateId 11111111-2222-3333-4444-555555555555 -Group Pilot -DeadlineUtc '2027-01-15 08:00'
-.\Invoke-AppPackagerWsus.ps1 ExpireSuperseded
+.\Invoke-AppPackagerWsus.ps1 ExpireSuperseded -Yes
 .\Invoke-AppPackagerWsus.ps1 CleanUp -WhatIf
 ```
+
+`Expire`, `ExpireSuperseded`, `Remove` and `CleanUp` cannot be undone. They run only with `-Yes`. Without it the script stops with exit code 1 and changes nothing. `-WhatIf` needs no `-Yes`.
 
 The exit code is 0 when every update succeeded and 1 when one failed. The same functions run from Windows PowerShell 5.1 or PowerShell 7 through the module `Packagers\AppPackagerWsus.psd1`: `Get-WsusPublishedUpdates`, `Set-WsusPublishedUpdateState`, `Invoke-WsusExpireSuperseded`, `Update-WsusPublishedUpdateText`, `Invoke-WsusServerCleanup` and `Export-WsusPublishedUpdateList`. `Set-WsusPublishedUpdateState`, `Invoke-WsusExpireSuperseded` and `Update-WsusPublishedUpdateText` return a result with `Ok` and `Message` for each update. `Get-WsusPublishedUpdates` returns the update rows. `Invoke-WsusServerCleanup` returns one result for the whole server. `Export-WsusPublishedUpdateList` returns the path of the file.
 

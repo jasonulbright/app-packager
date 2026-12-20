@@ -29,6 +29,10 @@
                         no update owns.
       Export            Writes the listed updates to the CSV file in -Path.
 
+    Expire, ExpireSuperseded, Remove and CleanUp cannot be undone. They run
+    only with -Yes. Without -Yes the script stops with exit code 1 and changes
+    nothing. -WhatIf shows what the command would do and needs no -Yes.
+
     -UpdateId takes the package IDs from List. -DeadlineUtc applies to Approve
     and ApproveRemoval; a value without a time zone is read as UTC, and a
     date in the past means as soon as the client next checks in.
@@ -45,6 +49,9 @@
 
 .EXAMPLE
     .\Invoke-AppPackagerWsus.ps1 ExpireSuperseded -Server wsus01.contoso.com -WhatIf
+
+.EXAMPLE
+    .\Invoke-AppPackagerWsus.ps1 ExpireSuperseded -Server wsus01.contoso.com -Yes
 
 .EXAMPLE
     .\Invoke-AppPackagerWsus.ps1 Export -Path C:\Temp\wsus-updates.csv
@@ -70,6 +77,9 @@ param(
     [int]$Port,
 
     [switch]$UseSsl,
+
+    # Confirms Expire, ExpireSuperseded, Remove and CleanUp, which cannot be undone.
+    [switch]$Yes,
 
     # Includes the locally published updates that other tools published.
     [switch]$OtherPublishers,
@@ -131,6 +141,7 @@ try {
     $needsIds = $Command -in @('Approve', 'ApproveRemoval', 'Decline', 'Expire', 'Remove')
     if ($needsIds -and ($null -eq $UpdateId -or $UpdateId.Count -eq 0)) { throw "The command $Command needs -UpdateId. Run List to see the package IDs." }
     if ($Command -in @('Approve', 'ApproveRemoval') -and [string]::IsNullOrWhiteSpace($Group)) { throw "The command $Command needs -Group." }
+    if ($Command -in @('Expire', 'ExpireSuperseded', 'Remove', 'CleanUp') -and -not $Yes -and -not $WhatIfPreference) { throw "$Command cannot be undone: add -Yes to run it." }
     if ($Command -eq 'Export' -and [string]::IsNullOrWhiteSpace($Path)) { throw 'The command Export needs -Path.' }
     if ($null -ne $DeadlineUtc -and $Command -notin @('Approve', 'ApproveRemoval')) { throw '-DeadlineUtc applies to Approve and ApproveRemoval only.' }
 

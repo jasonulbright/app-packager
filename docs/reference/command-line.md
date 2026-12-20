@@ -84,11 +84,11 @@ This guide did not run these commands. It ran the same actions through the windo
 
 # Decline, expire or remove
 .\Invoke-AppPackagerWsus.ps1 Decline -UpdateId 11111111-2222-3333-4444-555555555555
-.\Invoke-AppPackagerWsus.ps1 Expire -UpdateId 11111111-2222-3333-4444-555555555555
-.\Invoke-AppPackagerWsus.ps1 Remove -UpdateId 11111111-2222-3333-4444-555555555555
+.\Invoke-AppPackagerWsus.ps1 Expire -UpdateId 11111111-2222-3333-4444-555555555555 -Yes
+.\Invoke-AppPackagerWsus.ps1 Remove -UpdateId 11111111-2222-3333-4444-555555555555 -Yes
 
 # Expire every superseded update, clean up the server, export the list
-.\Invoke-AppPackagerWsus.ps1 ExpireSuperseded
+.\Invoke-AppPackagerWsus.ps1 ExpireSuperseded -Yes
 .\Invoke-AppPackagerWsus.ps1 CleanUp -WhatIf
 .\Invoke-AppPackagerWsus.ps1 Export -Path C:\Temp\wsus-updates.csv
 ```
@@ -102,6 +102,7 @@ This guide did not run these commands. It ran the same actions through the windo
 | `-OtherPublishers` | Includes the updates that other tools published. |
 | `-MinimumAgeMinutes` | `CleanUp`: a package folder younger than this stays. The default is 10. |
 | `-DeleteUnneededUpdateFiles` | `CleanUp`: also runs the WSUS option Delete unneeded update files. |
+| `-Yes` | Confirms `Expire`, `ExpireSuperseded`, `Remove` and `CleanUp`, which cannot be undone. Without it these commands stop with exit code 1 and change nothing. |
 | `-WhatIf` | Shows what a command would do. `CleanUp -WhatIf` lists the orphan package folders. |
 
 The exit code is 0 when every update succeeded and 1 when one failed. See [WSUS Updates](../core/wsus-updates.md).
