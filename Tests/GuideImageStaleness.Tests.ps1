@@ -140,6 +140,16 @@ Describe 'The staleness script compares the last commit of an image with the las
         (script:Invoke-Script $copy (Join-Path $copy 'map.json') -FailOnStale).Exit | Should -Be 0
     }
 
+    It 'takes the root two folders above the script when -Root is omitted' {
+        $repo = script:New-Fixture
+        script:Add-Commit $repo 'map and images' @{ 'tools/guide-capture/GuideImages.sources.json' = $script:MapText; 'docs/images/alpha-one.png' = '1'; 'docs/images/beta.png' = '1' }
+        Copy-Item -LiteralPath $script:Script -Destination (Join-Path $repo 'tools/guide-capture/Get-StaleGuideImages.ps1')
+        $text = (& $script:PwshPath -NoProfile -File (Join-Path $repo 'tools/guide-capture/Get-StaleGuideImages.ps1') -Format Json -All 2>&1 | Out-String)
+        $report = $text | ConvertFrom-Json
+        @($report.Images | ForEach-Object Id) | Should -Be @('alpha-one', 'beta') -Because $text
+        @($report.Images | ForEach-Object Status | Sort-Object -Unique) | Should -Be @('Fresh')
+    }
+
     It 'exits with 1 under -FailOnStale only for a stale or unmapped image' {
         $repo = script:New-Fixture
         script:Add-Commit $repo 'images' @{ 'docs/images/alpha-one.png' = '1'; 'docs/images/beta.png' = '1' }

@@ -53,12 +53,9 @@ function Get-LastCommit {
     return [pscustomobject]@{ Sha = $parts[0]; Time = [DateTimeOffset]::FromUnixTimeSeconds([long]$parts[1]); Subject = $parts[2] }
 }
 
-if (-not $Root) {
-    # A copy of the tree with no .git folder has no repository to ask: the root is two folders above this script.
-    $Root = [string](& git -C $PSScriptRoot rev-parse --show-toplevel 2>$null)
-    if ([string]::IsNullOrWhiteSpace($Root)) { $Root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path }
-    $Root = $Root.Trim()
-}
+# The script sits in tools/guide-capture, so the root is two folders above it. No git call decides the root: a copy of the tree with no
+# .git folder, nested inside another repository, would otherwise take the root of that repository.
+if (-not $Root) { $Root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path }
 if (-not $MapPath) { $MapPath = Join-Path $Root 'tools/guide-capture/GuideImages.sources.json' }
 
 $map = Get-Content -LiteralPath $MapPath -Raw | ConvertFrom-Json
