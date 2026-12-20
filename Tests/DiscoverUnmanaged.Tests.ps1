@@ -13,7 +13,13 @@ BeforeAll {
     # Save-Preferences resolves Packagers\ from $PSScriptRoot, so it runs from
     # a file under TestDrive and writes nothing into the repository.
     $saveFile = Join-Path $TestDrive 'save-preferences.ps1'
-    $saveText = foreach ($name in 'Save-Preferences', 'Set-DeploymentTypeContentEnvironment') {
+    # Save-Preferences reads the active site (Get-AppSiteName, ConvertFrom-SuiteSiteFolderName) and writes through Write-PreferenceFile,
+    # which saves the site settings (Save-AppSiteSettings). The two modules give those, and the single-site layout is the one under test.
+    $script:SiteBefore = $env:APP_PACKAGER_SITE
+    $env:APP_PACKAGER_SITE = $null
+    Import-Module (Join-Path $PSScriptRoot '..\Lib\SuiteCommon\SuiteCommon.psd1') -Force -DisableNameChecking
+    Import-Module (Join-Path $PSScriptRoot '..\Packagers\AppPackagerCommon.psd1') -Force -DisableNameChecking
+    $saveText = foreach ($name in 'Save-Preferences', 'Write-PreferenceFile', 'Get-PackagerPreferenceMirror', 'Set-DeploymentTypeContentEnvironment') {
         $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $false).Extent.Text
     }
     Set-Content -LiteralPath $saveFile -Value ($saveText -join [Environment]::NewLine) -Encoding UTF8
@@ -34,6 +40,10 @@ BeforeAll {
             [pscustomobject]@{ Script = 'package-git.ps1'; Vendor = 'Git'; App = 'Git'; CMName = 'Git'; ArpName = 'Git' }
         )
     }
+}
+
+AfterAll {
+    $env:APP_PACKAGER_SITE = $script:SiteBefore
 }
 
 Describe 'Get-DiscoveryPromptText' {

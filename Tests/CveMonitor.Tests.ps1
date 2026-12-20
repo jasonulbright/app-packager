@@ -23,7 +23,7 @@ BeforeAll {
     $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:RepoRoot 'start-apppackager.ps1'), [ref]$tokens, [ref]$errors)
     if ($errors) { throw ($errors.Message -join '; ') }
     $script:Ast = $ast
-    foreach ($name in 'Invoke-CveMonitor', 'Get-CveGridCells', 'Get-CveCachedResult', 'Find-CveSessionResult', 'Get-CveReportRows', 'Compare-SemVer', 'Remove-ExpiredCveReports', 'ConvertTo-CveVersionKey', 'ConvertTo-CvePairKey', 'Clear-StaleCveCells', 'Set-CveCellsPair', 'Get-CveSkipReason') {
+    foreach ($name in 'Invoke-CveMonitor', 'Get-CveGridCells', 'Get-CveCachedResult', 'Find-CveSessionResult', 'Get-CveReportRows', 'Compare-SemVer', 'Remove-ExpiredCveReports', 'ConvertTo-CveVersionKey', 'ConvertTo-CvePairKey', 'Clear-StaleCveCells', 'Set-CveCellsPair', 'Get-CveSkipReason', 'ConvertTo-InstallerTypeValue', 'Get-RowArpName', 'Get-UserErrorText') {
         $fn = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }.GetNewClosure(), $false)
         if (-not $fn) { throw "function $name not found" }
         . ([scriptblock]::Create($fn.Extent.Text))

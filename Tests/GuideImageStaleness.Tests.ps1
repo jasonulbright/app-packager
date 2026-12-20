@@ -2,7 +2,8 @@
 # H-5: a guide image can be older than the last commit that changed the screen it shows. The map tools\guide-capture\GuideImages.sources.json names the
 # sources of each image; tools\guide-capture\Get-StaleGuideImages.ps1 compares the last commit of the image with the last commit of its sources.
 # The repository test reports the stale images as a warning and as a CI step summary and does not fail, unless GUIDE_STALE_MODE is 'fail'
-# (GUIDE_STALE_MAX images may then be stale; default 0). A shallow clone cannot answer the question: the test reports that and passes.
+# (GUIDE_STALE_MAX images may then be stale; default 0). A shallow clone, or a copy of the tree that has no .git folder (git archive), cannot answer the question:
+# the script reports Unknown with that reason, the test reports it as a warning and passes, and GUIDE_STALE_MODE 'fail' still fails on it.
 # The fixture tests run the script against small git repositories.
 
 BeforeAll {
@@ -123,6 +124,20 @@ Describe 'The staleness script compares the last commit of an image with the las
         $result = script:Invoke-Script $clone (Join-Path $clone 'map.json')
         @($result.Report.Images | ForEach-Object Status | Sort-Object -Unique) | Should -Be @('Unknown')
         (script:Get-Row $result 'beta').Reason | Should -Match 'Shallow'
+    }
+
+    It 'reports Unknown, not Stale or Fresh, for a copy of the tree that has no .git folder' {
+        $repo = script:New-Fixture
+        script:Add-Commit $repo 'images' @{ 'docs/images/alpha-one.png' = '1'; 'docs/images/beta.png' = '1' }
+        script:Add-Commit $repo 'change' @{ 'Beta.ps1' = 'b2' }
+        $copy = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        Copy-Item -LiteralPath $repo -Destination $copy -Recurse
+        Remove-Item -LiteralPath (Join-Path $copy '.git') -Recurse -Force
+        $result = script:Invoke-Script $copy (Join-Path $copy 'map.json')
+        $result.Report | Should -Not -BeNullOrEmpty -Because $result.Text
+        @($result.Report.Images | ForEach-Object Status | Sort-Object -Unique) | Should -Be @('Unknown')
+        (script:Get-Row $result 'beta').Reason | Should -Match 'no \.git folder'
+        (script:Invoke-Script $copy (Join-Path $copy 'map.json') -FailOnStale).Exit | Should -Be 0
     }
 
     It 'exits with 1 under -FailOnStale only for a stale or unmapped image' {
