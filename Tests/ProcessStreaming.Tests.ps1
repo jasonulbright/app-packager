@@ -6,6 +6,12 @@ BeforeAll {
     if ($e) { throw ($e.Message -join '; ') }
     $fn = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-ProcessWithStreaming' }, $false)
     . ([scriptblock]::Create($fn.Extent.Text))
+    # The function registers the child with the run registry of the common module, and it pumps the window queue each pass.
+    # The test loads both itself, so the file runs alone as it does in a group.
+    Import-Module (Join-Path $PSScriptRoot '..\Packagers\AppPackagerCommon.psd1') -Force -DisableNameChecking
+    $pump = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Invoke-UiPump' }, $false)
+    if (-not $pump) { throw 'function Invoke-UiPump not found' }
+    . ([scriptblock]::Create($pump.Extent.Text))
 
     function New-ChildStartInfo {
         param([Parameter(Mandatory)][string]$Command)

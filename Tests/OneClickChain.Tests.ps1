@@ -13,7 +13,7 @@ BeforeAll {
     $script:Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
     $script:Shell = Get-Content -LiteralPath (Join-Path $script:Root 'start-apppackager.ps1') -Raw
     $script:Ast = [System.Management.Automation.Language.Parser]::ParseInput($script:Shell, [ref]$null, [ref]$null)
-    foreach ($name in 'Invoke-OneClickCveStep', 'Get-CveSkipReason', 'ConvertTo-CvePairKey', 'ConvertTo-CveVersionKey', 'Set-CveCellsPair') {
+    foreach ($name in 'Invoke-OneClickCveStep', 'Get-CveSkipReason', 'ConvertTo-CvePairKey', 'ConvertTo-CveVersionKey', 'Set-CveCellsPair', 'Get-UserErrorText') {
         $fn = $script:Ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $false)
         $fn | Should -Not -BeNullOrEmpty -Because "function $name must exist"
         Set-Item -Path ('function:global:' + $name) -Value ([scriptblock]::Create($fn.Body.Extent.Text.Trim().TrimStart('{').TrimEnd('}')))
@@ -21,7 +21,7 @@ BeforeAll {
 }
 
 AfterAll {
-    foreach ($name in 'Invoke-OneClickCveStep', 'Get-CveSkipReason', 'ConvertTo-CvePairKey', 'ConvertTo-CveVersionKey', 'Set-CveCellsPair', 'Get-ProductVulnerabilities', 'Get-VulnerabilitySummary', 'Get-CveGridCells', 'ConvertTo-VulnerabilityResultText', 'Update-PackagerHistory', 'Get-KevCatalog') {
+    foreach ($name in 'Invoke-OneClickCveStep', 'Get-CveSkipReason', 'ConvertTo-CvePairKey', 'ConvertTo-CveVersionKey', 'Set-CveCellsPair', 'Get-UserErrorText', 'Get-ProductVulnerabilities', 'Get-VulnerabilitySummary', 'Get-CveGridCells', 'ConvertTo-VulnerabilityResultText', 'Update-PackagerHistory', 'Get-KevCatalog') {
         Remove-Item -Path ('function:global:' + $name) -ErrorAction SilentlyContinue
     }
 }

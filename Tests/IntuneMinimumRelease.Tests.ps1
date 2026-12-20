@@ -11,6 +11,9 @@
 
 BeforeAll {
     $script:RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+    # Read-Preferences and the target tests map the saved target through the workbench module (ConvertTo-CurrentDeploymentTarget,
+    # Get-DeploymentTargetDestinations). Without it the read falls back to the defaults.
+    Import-Module (Join-Path $script:RepoRoot 'Packagers\AppPackagerWorkbench.psd1') -Force -DisableNameChecking
     $script:Ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $script:RepoRoot 'start-apppackager.ps1'), [ref]$null, [ref]$null)
     function Get-LauncherFunction {
         param([string]$Name)

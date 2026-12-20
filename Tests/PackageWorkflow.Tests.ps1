@@ -9,6 +9,8 @@ BeforeAll {
         $fn = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $false)
         . ([scriptblock]::Create($fn.Extent.Text))
     }
+    # Supersedence is off in these cases: the run answer asks nobody. Tests/SupersedenceRemember.Tests.ps1 covers the real function.
+    function Get-SupersedenceRunAnswer { param($State, $AppLabel, $PackageArgs, $Identity) [pscustomobject]@{ Answer = ''; Cancel = $false } }
     function Invoke-PackagerPackage { param($Preflight, $OnExisting, $DeploymentTarget, $TitleMode, $SiteCode, $ProviderMachineName) }
     function Get-MecmCurrentVersionByCMName { param($SiteCode, $ProviderMachineName, $CMName, [switch]$ExactMatch) }
     function Invoke-PackagerWsusPostStep { param($Result, $PackagerPath, $DownloadRoot, $Config, $SelectedManifestPath, [switch]$SkipsSite) }
@@ -206,7 +208,7 @@ Describe 'WSUS refusal note' {
     BeforeAll {
         $t2 = $null; $e2 = $null
         $scriptAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot '..\start-apppackager.ps1'), [ref]$t2, [ref]$e2)
-        foreach ($name in @('Invoke-PackagerWsusPostStep', 'Get-PackagerLoggedPath')) {
+        foreach ($name in @('Invoke-PackagerWsusPostStep', 'Get-PackagerLoggedPath', 'Get-UserErrorText')) {
             $fn = $scriptAst.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $false)
             . ([scriptblock]::Create($fn.Extent.Text))
         }

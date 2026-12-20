@@ -7,7 +7,8 @@
     the last commit that touched docs/images/<id>.png and the last commit that touched one of the sources of the image. An image is Stale
     when the source commit is newer. Use the list to pick the images of a capture run instead of retaking all of them.
     A commit whose subject matches a regular expression of 'ignoreSubjects' in the map (for example a release commit) never makes an image stale.
-    Status values: Fresh, Stale, Unknown (a shallow clone, or an image that has no commit) and Unmapped (no rule of the map matches the id).
+    Status values: Fresh, Stale, Unknown (a shallow clone, a tree with no .git folder such as a copy made with git archive, or an image that has no commit)
+    and Unmapped (no rule of the map matches the id). A tree with no history never reports Fresh or Stale: it reports Unknown with that reason.
     The script reports. It exits 1 only with -FailOnStale and at least one Stale or Unmapped image.
 
 .EXAMPLE
@@ -52,11 +53,15 @@ function Get-LastCommit {
     return [pscustomobject]@{ Sha = $parts[0]; Time = [DateTimeOffset]::FromUnixTimeSeconds([long]$parts[1]); Subject = $parts[2] }
 }
 
-if (-not $Root) { $Root = (& git -C $PSScriptRoot rev-parse --show-toplevel).Trim() }
+# The script sits in tools/guide-capture, so the root is two folders above it. No git call decides the root: a copy of the tree with no
+# .git folder, nested inside another repository, would otherwise take the root of that repository.
+if (-not $Root) { $Root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path }
 if (-not $MapPath) { $MapPath = Join-Path $Root 'tools/guide-capture/GuideImages.sources.json' }
 
 $map = Get-Content -LiteralPath $MapPath -Raw | ConvertFrom-Json
-$shallow = ((Invoke-Git $Root @('rev-parse', '--is-shallow-repository')) -join '').Trim() -eq 'true'
+# The root itself must hold the .git folder (or the .git file of a worktree). A parent folder that is a repository says nothing about this tree.
+$noHistory = -not (Test-Path -LiteralPath (Join-Path $Root '.git'))
+$shallow = (-not $noHistory) -and (((Invoke-Git $Root @('rev-parse', '--is-shallow-repository')) -join '').Trim() -eq 'true')
 $ids = Get-ChildItem -LiteralPath (Join-Path $Root $ImagesDir) -Filter '*.png' | ForEach-Object { $_.BaseName } | Sort-Object
 
 $results = foreach ($id in $ids) {
@@ -73,6 +78,9 @@ $results = foreach ($id in $ids) {
     $row = [ordered]@{ Id = $id; Status = 'Fresh'; ImageCommit = $null; ImageDate = $null; SourceCommit = $null; SourceDate = $null; ChangedFiles = @(); Reason = '' }
     if (-not $matched) {
         $row.Status = 'Unmapped'; $row.Reason = 'No rule of the map matches this id.'
+    }
+    elseif ($noHistory) {
+        $row.Status = 'Unknown'; $row.Reason = 'No git history: this tree has no .git folder (a copy made with git archive). Run the check in a clone.'
     }
     elseif ($shallow) {
         $row.Status = 'Unknown'; $row.Reason = 'Shallow clone: the history is incomplete. Fetch the full history (git fetch --unshallow).'
