@@ -18590,7 +18590,7 @@ function Show-WsusPublishedUpdatesDialog {
                 <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="*" MinWidth="280"/>
                 <DataGridTextColumn MinWidth="71" Header="Type" Binding="{Binding PackageType}" Width="71"/>
                 <DataGridTextColumn MinWidth="97" Header="Created" Binding="{Binding CreatedText}" Width="125"/>
-                <DataGridTextColumn MinWidth="60" Header="Revision" Binding="{Binding Revision}" Width="71"/>
+                <DataGridTextColumn MinWidth="100" Header="Revision" Binding="{Binding Revision}" Width="100"/>
                 <DataGridTextColumn MinWidth="138" Header="Approved For" Binding="{Binding ApprovedFor}" Width="220"/>
                 <DataGridTextColumn MinWidth="103" Header="Declined" Binding="{Binding Declined}" Width="103"/>
                 <DataGridTextColumn MinWidth="121" Header="Superseded" Binding="{Binding Superseded}" Width="121"/>
