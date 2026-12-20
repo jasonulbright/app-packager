@@ -336,7 +336,7 @@ Every update goes under the vendor **AppPackager** and the product **AppPackager
 
 The **Revision** column shows the revision number of each update, and **Approved For** shows each group with its deadline and an approval for removal.
 
-The same actions run from the command line with `Invoke-AppPackagerWsus.ps1`. Its first word is the command: `List`, `Approve`, `ApproveRemoval`, `Decline`, `Expire`, `ExpireSuperseded`, `Remove`, `CleanUp` or `Export`.
+The same actions, except **Edit Title and Description**, run from the command line with `Invoke-AppPackagerWsus.ps1`. Its first word is the command: `List`, `Approve`, `ApproveRemoval`, `Decline`, `Expire`, `ExpireSuperseded`, `Remove`, `CleanUp` or `Export`.
 
 ```powershell
 .\Invoke-AppPackagerWsus.ps1 List -Server wsus01.contoso.com
@@ -345,7 +345,7 @@ The same actions run from the command line with `Invoke-AppPackagerWsus.ps1`. It
 .\Invoke-AppPackagerWsus.ps1 CleanUp -WhatIf
 ```
 
-The exit code is 0 when every update succeeded and 1 when one failed. The same functions run from Windows PowerShell 5.1 or PowerShell 7 through the module `Packagers\AppPackagerWsus.psd1`: `Get-WsusPublishedUpdates`, `Set-WsusPublishedUpdateState`, `Invoke-WsusExpireSuperseded`, `Update-WsusPublishedUpdateText`, `Invoke-WsusServerCleanup` and `Export-WsusPublishedUpdateList`. Each call returns one result per update, with `Ok` and `Message`.
+The exit code is 0 when every update succeeded and 1 when one failed. The same functions run from Windows PowerShell 5.1 or PowerShell 7 through the module `Packagers\AppPackagerWsus.psd1`: `Get-WsusPublishedUpdates`, `Set-WsusPublishedUpdateState`, `Invoke-WsusExpireSuperseded`, `Update-WsusPublishedUpdateText`, `Invoke-WsusServerCleanup` and `Export-WsusPublishedUpdateList`. `Set-WsusPublishedUpdateState`, `Invoke-WsusExpireSuperseded` and `Update-WsusPublishedUpdateText` return a result with `Ok` and `Message` for each update. `Get-WsusPublishedUpdates` returns the update rows. `Invoke-WsusServerCleanup` returns one result for the whole server. `Export-WsusPublishedUpdateList` returns the path of the file.
 
 To retire an update, expire it. To clean up, remove it after that. A repeat publish of the same version finds the update on the server and compares a plan digest that is stored in its description: the install command, the installer, the rules, the return codes and the hashes of the files. When the stage is the same, the publish reports the update as already published. When it differs, WSUS cannot change the update, so the publish stops and tells you to expire the update first. The next publish then creates a new update with a new ID. An update that an earlier release published has no digest and is accepted. With Configuration Manager, let the software update point synchronize between the two steps, so that Configuration Manager also shows the update as expired. WSUS refuses to remove an update that another update still references. Expire such an update instead. Select **Clean Up Server** after removals: the WSUS cleanup does not delete the package folders of removed updates.
 

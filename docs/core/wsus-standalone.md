@@ -29,7 +29,7 @@ Use it when you update installed applications and you have no Configuration Mana
 
 ![The WSUS section](../images/options-wsus.png)
 
-When the version of an application changes, publish again. The new update replaces the old one. Select **Expire Superseded** to expire the old versions, and **Clean Up Server** to delete what they leave on the server.
+When the version of an application changes, publish again. The new update replaces the old one. Select **Expire Superseded** to expire the old versions. An expired update stays on the server with its package folder. Remove the expired update when WSUS permits it, then select **Clean Up Server** to delete the folders that no update owns.
 
 ## Options and settings of this page
 

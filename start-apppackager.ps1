@@ -18560,7 +18560,7 @@ function Show-WsusPublishedUpdatesDialog {
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:Controls="clr-namespace:MahApps.Metro.Controls;assembly=MahApps.Metro"
-    Title="WSUS Updates" Width="1320" Height="640" MinWidth="1180" MinHeight="440"
+    Title="WSUS Updates" Width="1400" Height="640" MinWidth="1180" MinHeight="440"
     WindowStartupLocation="CenterOwner" TitleCharacterCasing="Normal"
     ShowIconOnTitleBar="False" GlowBrush="{DynamicResource MahApps.Brushes.Accent}" BorderThickness="1">
     <Window.Resources>
@@ -18662,7 +18662,11 @@ function Show-WsusPublishedUpdatesDialog {
     $cboGroup.Text = [string]$Settings.ApprovalGroup
     $txtDeadline = $dlg.FindName('txtDeadline')
 
+    # The text of the last failed refresh, empty when the list loaded. An action
+    # adds it to its own result so the operator sees both.
+    $loadState = @{ Error = '' }
     $load = {
+        $loadState.Error = ''
         Set-DialogBusyStatus -Dialog $dlg -Control $txtSummary -Text ('Reading the updates from {0}...' -f [string]$Settings.ServerName)
         try {
             $rows = @(Get-WsusPublishedUpdates -Settings $Settings -IncludeOtherPublishers:($chkOther.IsChecked -eq $true))
@@ -18675,7 +18679,8 @@ function Show-WsusPublishedUpdatesDialog {
         }
         catch {
             $gridUpdates.ItemsSource = @()
-            $txtSummary.Text = 'Listing failed: ' + (Get-UserErrorText -ErrorRecord $_ -Fallback 'The action failed. See the log file.')
+            $loadState.Error = 'Listing failed: ' + (Get-UserErrorText -ErrorRecord $_ -Fallback 'The action failed. See the log file.')
+            $txtSummary.Text = $loadState.Error
         }
         finally { $dlg.Cursor = $null }
     }.GetNewClosure()
@@ -18743,6 +18748,7 @@ function Show-WsusPublishedUpdatesDialog {
         finally { $dlg.Cursor = $null }
         & $load
         & $showOutcomes $Action $outcomes $selected.Count
+        if ($loadState.Error) { $txtSummary.Text += ' ' + $loadState.Error }
     }.GetNewClosure()
 
     $expireSuperseded = {
@@ -18753,11 +18759,12 @@ function Show-WsusPublishedUpdatesDialog {
         if ($answer -ne 'Yes') { return }
         $outcomes = @()
         Set-DialogBusyStatus -Dialog $dlg -Control $txtSummary -Text ('Expiring {0} superseded update(s)...' -f $rows.Count)
-        try { $outcomes = @(Invoke-WsusExpireSuperseded -Settings $Settings -IncludeOtherPublishers:($chkOther.IsChecked -eq $true)) }
+        try { $outcomes = @(Invoke-WsusExpireSuperseded -Settings $Settings -PackageId ([guid[]]@($rows | ForEach-Object { [guid][string]$_.PackageId })) -IncludeOtherPublishers:($chkOther.IsChecked -eq $true)) }
         catch { $outcomes = @([pscustomobject]@{ Title = ''; Ok = $false; Message = (Get-UserErrorText -ErrorRecord $_ -Fallback 'The action failed. See the log file.') }) }
         finally { $dlg.Cursor = $null }
         & $load
         & $showOutcomes 'Expire Superseded' $outcomes $rows.Count
+        if ($loadState.Error) { $txtSummary.Text += ' ' + $loadState.Error }
     }.GetNewClosure()
 
     $cleanUp = {
@@ -18771,6 +18778,7 @@ function Show-WsusPublishedUpdatesDialog {
         finally { $dlg.Cursor = $null }
         & $load
         $txtSummary.Text = $message
+        if ($loadState.Error) { $txtSummary.Text += ' ' + $loadState.Error }
     }.GetNewClosure()
 
     $edit = {
@@ -18788,6 +18796,7 @@ function Show-WsusPublishedUpdatesDialog {
         finally { $dlg.Cursor = $null }
         & $load
         $txtSummary.Text = $(if ($outcome.Ok) { 'Revised: ' + $outcome.Message + '.' } else { 'Not revised: ' + $outcome.Message })
+        if ($loadState.Error) { $txtSummary.Text += ' ' + $loadState.Error }
     }.GetNewClosure()
 
     $export = {

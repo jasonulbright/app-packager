@@ -45,7 +45,7 @@ WSUS offers an update only to a computer where the detection finds the applicati
 
 ### Manage the WSUS updates
 
-Select **WSUS Updates**. The window lists the updates that AppPackager published, with the revision and the approvals. You can **Approve for Group** (with a UTC deadline), **Approve for Removal**, **Decline**, **Expire**, **Expire Superseded** and **Remove** the selected updates. **Edit Title and Description** revises one update. **Clean Up Server** deletes the package folders that no update owns. **Export CSV** saves the list. **Expire** and **Remove** cannot be undone. See [WSUS Updates](wsus-updates.md).
+Select **WSUS Updates**. The window lists the updates that AppPackager published, with the revision and the approvals. You can **Approve for Group** (with a UTC deadline), **Approve for Removal**, **Decline**, **Expire** and **Remove** the selected updates. **Expire Superseded** does not use the selection: it expires every listed update that a newer version replaces. **Edit Title and Description** revises one update. **Clean Up Server** deletes the package folders that no update owns. **Export CSV** saves the list. **Expire** and **Remove** cannot be undone. See [WSUS Updates](wsus-updates.md).
 
 ## Options and settings of this page
 

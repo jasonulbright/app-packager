@@ -91,6 +91,9 @@ $ErrorActionPreference = 'Stop'
 
 if ([string]::IsNullOrWhiteSpace($PackagersRoot)) { $PackagersRoot = Join-Path $PSScriptRoot 'Packagers' }
 if ([string]::IsNullOrWhiteSpace($PreferencesPath)) { $PreferencesPath = Join-Path $PSScriptRoot 'AppPackager.preferences.json' }
+# A relative path means the PowerShell location, which File.ReadAllText does not use.
+$PreferencesPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($PreferencesPath)
+if (-not [string]::IsNullOrWhiteSpace($Path)) { $Path = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path) }
 
 function Resolve-WsusCommandSettings {
     # Explicit parameters outrank the preferences file. A stored port belongs
@@ -112,7 +115,7 @@ function Resolve-WsusCommandSettings {
         DeclineSuperseded = [bool]$stored['DeclineSuperseded']
     }
     if (-not [string]::IsNullOrWhiteSpace($Server)) { $settings.ServerName = [string]$Server }
-    if ($script:BoundUseSsl) { $settings.UseSsl = $true }
+    if ($script:BoundUseSsl) { $settings.UseSsl = [bool]$UseSsl }
     $storedPort = 0
     [void][int]::TryParse([string]$stored['PortNumber'], [ref]$storedPort)
     if ($script:BoundPort) { $settings['PortNumber'] = $Port }
@@ -121,7 +124,7 @@ function Resolve-WsusCommandSettings {
     return $settings
 }
 
-$script:BoundUseSsl = $PSBoundParameters.ContainsKey('UseSsl') -and $UseSsl
+$script:BoundUseSsl = $PSBoundParameters.ContainsKey('UseSsl')
 $script:BoundPort = $PSBoundParameters.ContainsKey('Port')
 $exitCode = 0
 try {

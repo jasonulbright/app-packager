@@ -2063,11 +2063,16 @@ function Invoke-WsusExpireSuperseded {
     .OUTPUTS
         [pscustomobject[]] PackageId, Title, Ok, Message; empty when no
         update qualifies.
+
+        With -PackageId the call expires only the listed updates that still
+        qualify. The window passes the updates its confirmation named, so an
+        update that became superseded after the list loaded stays untouched.
     #>
-    param([Parameter(Mandatory)]$Settings, [switch]$IncludeOtherPublishers)
+    param([Parameter(Mandatory)]$Settings, [guid[]]$PackageId, [switch]$IncludeOtherPublishers)
     if (Test-WsusBrokerNeeded) { return Invoke-WsusWindowsPowerShell -FunctionName 'Invoke-WsusExpireSuperseded' -Parameters $PSBoundParameters }
     $rows = @(Get-WsusPublishedUpdates -Settings $Settings -IncludeOtherPublishers:$IncludeOtherPublishers)
     $ids = @($rows | Where-Object { $_.Superseded -and -not $_.Expired } | ForEach-Object { [guid][string]$_.PackageId })
+    if ($PSBoundParameters.ContainsKey('PackageId')) { $ids = @($ids | Where-Object { $PackageId -contains $_ }) }
     if ($ids.Count -eq 0) { return @() }
     return @(Set-WsusPublishedUpdateState -Settings $Settings -PackageId $ids -Action Expire)
 }
@@ -2355,6 +2360,9 @@ function Export-WsusPublishedUpdateList {
         [Parameter(Mandatory)][AllowEmptyCollection()][AllowNull()][object[]]$Updates,
         [Parameter(Mandatory)][string]$Path
     )
+    # A relative path means the PowerShell location of the caller, not the
+    # working directory of the process.
+    $Path = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
     $safe = { param($Value) $text = [string]$Value; if ($text -match '^[=+\-@\t\r]') { "'" + $text } else { $text } }
     $rows = foreach ($row in @($Updates)) {
         if ($null -eq $row) { continue }

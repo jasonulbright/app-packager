@@ -83,7 +83,7 @@ Select **Export CSV**. The file has one line for each listed update, with the re
 | Clean Up Server | Runs the WSUS cleanup and deletes orphan package folders. |
 | Export CSV | Saves the list. |
 
-The same actions run from the command line. See [Command line](../reference/command-line.md).
+The same actions, except Edit Title and Description, run from the command line. See [Command line](../reference/command-line.md).
 
 ## Limits
 

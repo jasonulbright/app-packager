@@ -72,7 +72,7 @@ This guide did not run these commands. It ran the same actions through the windo
 
 ### Manage the WSUS updates
 
-`Invoke-AppPackagerWsus.ps1` does what the **WSUS Updates** window does. The first word is the command.
+`Invoke-AppPackagerWsus.ps1` does what the **WSUS Updates** window does, except **Edit Title and Description**. Revise the text in the window, or with the module function `Update-WsusPublishedUpdateText`. The first word is the command.
 
 ```powershell
 # List the updates, with the revision and the approvals

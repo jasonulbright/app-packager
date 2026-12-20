@@ -1756,6 +1756,21 @@ Describe 'Expire superseded updates' {
         Should -Invoke -ModuleName AppPackagerWsus Set-WsusPublishedUpdateState -Times 1 -Exactly -ParameterFilter { $Action -eq 'Expire' -and @($PackageId).Count -eq 2 }
     }
 
+    It 'expires only the confirmed updates when a package ID list is given' {
+        Mock -ModuleName AppPackagerWsus Get-WsusPublishedUpdates {
+            @(
+                [pscustomobject]@{ PackageId = 'dddddddd-0000-0000-0000-00000000000a'; Superseded = $true; Expired = $false }
+                [pscustomobject]@{ PackageId = 'dddddddd-0000-0000-0000-00000000000d'; Superseded = $true; Expired = $false }
+                [pscustomobject]@{ PackageId = 'dddddddd-0000-0000-0000-00000000000e'; Superseded = $false; Expired = $false }
+            )
+        }
+        Mock -ModuleName AppPackagerWsus Set-WsusPublishedUpdateState { @($PackageId | ForEach-Object { [pscustomobject]@{ PackageId = $_; Title = 't'; Ok = $true; Message = '' } }) }
+        $confirmed = [guid[]]@('dddddddd-0000-0000-0000-00000000000a', 'dddddddd-0000-0000-0000-00000000000e')
+        $results = @(Invoke-WsusExpireSuperseded -Settings $script:Settings -PackageId $confirmed)
+        $results.Count | Should -Be 1
+        Should -Invoke -ModuleName AppPackagerWsus Set-WsusPublishedUpdateState -Times 1 -Exactly -ParameterFilter { @($PackageId).Count -eq 1 -and [string]@($PackageId)[0] -eq 'dddddddd-0000-0000-0000-00000000000a' }
+    }
+
     It 'does nothing when no update qualifies' {
         Mock -ModuleName AppPackagerWsus Get-WsusPublishedUpdates { @([pscustomobject]@{ PackageId = [string][guid]::NewGuid(); Superseded = $false; Expired = $false }) }
         Mock -ModuleName AppPackagerWsus Set-WsusPublishedUpdateState { throw 'must not run' }
@@ -2005,6 +2020,18 @@ Describe 'Export the update list' {
         $parsed[0].Created | Should -Be '2026-10-02 09:30'
         $parsed[1].Title | Should -Be "'=HYPERLINK(""http://x"")"
         $parsed[1].Expired | Should -Be 'True'
+    }
+
+    It 'writes a relative path in the PowerShell location, not in the process directory' {
+        $folder = Join-Path ([System.IO.Path]::GetTempPath()) ('apwsus-rel-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $folder | Out-Null
+        Push-Location -LiteralPath $folder
+        try {
+            $written = Export-WsusPublishedUpdateList -Updates @() -Path '.\list.csv'
+            Test-Path -LiteralPath (Join-Path $folder 'list.csv') | Should -BeTrue
+            $written | Should -Be (Join-Path $folder 'list.csv')
+        }
+        finally { Pop-Location; Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue }
     }
 
     It 'writes only the header for an empty list' {

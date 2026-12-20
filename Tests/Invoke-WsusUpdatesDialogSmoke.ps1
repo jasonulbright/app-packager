@@ -46,7 +46,7 @@ function global:Set-WsusPublishedUpdateState {
     $script:Calls.Add(('state {0} group={1} deadline={2} ids={3}' -f $Action, $GroupName, $(if ($null -ne $DeadlineUtc) { ([datetime]$DeadlineUtc).ToString('o') } else { 'none' }), @($PackageId).Count))
     @($PackageId | ForEach-Object { [pscustomobject]@{ PackageId = $_; Title = 'Tool'; Ok = $true; Message = '' } })
 }
-function global:Invoke-WsusExpireSuperseded { param($Settings, [switch]$IncludeOtherPublishers) $script:Calls.Add('expire-superseded'); @([pscustomobject]@{ PackageId = [guid]::NewGuid(); Title = 'Tool 1.0'; Ok = $true; Message = '' }) }
+function global:Invoke-WsusExpireSuperseded { param($Settings, $PackageId, [switch]$IncludeOtherPublishers) $script:Calls.Add('expire-superseded'); @([pscustomobject]@{ PackageId = [guid]::NewGuid(); Title = 'Tool 1.0'; Ok = $true; Message = '' }) }
 function global:Invoke-WsusServerCleanup { param($Settings) $script:Calls.Add('cleanup'); [pscustomobject]@{ Ok = $true; Message = '2 orphan folder(s) found, 2 removed (0.1 MB)' } }
 function global:Update-WsusPublishedUpdateText { param($Settings, [guid]$PackageId, $Title, $Description) $script:Calls.Add('revise title=' + $Title); [pscustomobject]@{ Ok = $true; Message = 'revision 2 to 3' } }
 function global:Export-WsusPublishedUpdateList { param($Updates, $Path) $script:Calls.Add('export'); $Path }
