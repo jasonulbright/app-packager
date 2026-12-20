@@ -55,7 +55,7 @@ function Capture-OptionsTree($o) {
     foreach ($it in $treeItems) {
         $name = $it.Current.Name
         if ($name -in $groups -or $name -eq 'All Applications') { continue }  # steps-appgrid captures the grid page
-        Select-El $it; Start-Sleep -Milliseconds 900
+        Select-El $it; Start-Sleep -Milliseconds 900; Scroll-PageTop $o
         Shot $o ('options-' + (($name.ToLowerInvariant() -replace '[^a-z0-9]+', '-').Trim('-')))
     }
     # The search box lists the matches in place of the tree.
@@ -69,7 +69,7 @@ function Capture-OptionsLight($o) {
     foreach ($it in $treeItems) {
         $name = $it.Current.Name
         if ($name -in $groups -or $name -eq 'All Applications') { continue }  # steps-appgrid captures the grid page
-        Select-El $it; Start-Sleep -Milliseconds 900
+        Select-El $it; Start-Sleep -Milliseconds 900; Scroll-PageTop $o
         Shot $o ('light-options-' + (($name.ToLowerInvariant() -replace '[^a-z0-9]+', '-').Trim('-')))
     }
 }

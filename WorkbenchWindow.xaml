@@ -34,7 +34,7 @@
                 <Setter Property="VerticalAlignment" Value="Center"/>
                 <Setter Property="Margin" Value="8,0,8,6"/>
                 <Setter Property="MaxWidth" Value="320"/>
-                <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                <Setter Property="TextWrapping" Value="Wrap"/>
                 <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                 <Setter Property="Foreground" Value="{DynamicResource MahApps.Brushes.Gray1}"/>
             </Style>
@@ -218,7 +218,7 @@
                         <TextBlock Grid.Row="2" Grid.Column="0" Text="Description" Style="{StaticResource WbLabel}" VerticalAlignment="Top" Margin="0,4,10,6"/>
                         <TextBox   Grid.Row="2" Grid.Column="1" x:Name="txtDescription" ToolTip="The description that ConfigMgr and Intune show." FontSize="12" Height="64"
                                    AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" Margin="0,0,0,6"/>
-                        <TextBlock Grid.Row="2" Grid.Column="2" x:Name="lblDescriptionSrc" Style="{StaticResource WbSource}" VerticalAlignment="Top" Margin="8,4,0,6"/>
+                        <TextBlock Grid.Row="2" Grid.Column="2" x:Name="lblDescriptionSrc" Style="{StaticResource WbSource}" VerticalAlignment="Top" Margin="8,4,8,6"/>
                         <Button    Grid.Row="2" Grid.Column="3" x:Name="btnDescriptionReset" ToolTip="Use the description of the packager." Content="Reset" Style="{StaticResource InlineButtonStyle}" VerticalAlignment="Top" Margin="0,0,8,6"/>
 
                         <TextBlock Grid.Row="3" Grid.Column="0" Text="Application Title" Style="{StaticResource WbLabel}"/>

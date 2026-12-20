@@ -43,7 +43,7 @@ Every key of `AppPackager.preferences.json`, `Packagers\citrix-workspace-switche
 | `FirstRunCompleted` | The Setup window writes it. The box **Don't Show This Again** and **Save** set it. |
 | `SiteDatabasePasswordsProtected` | The **Password** box of Options, Connections, ConfigMgr writes it. It holds the passwords of the site database accounts, encrypted with DPAPI for the Windows user, by site. |
 | `SiteDataMigratedFrom` | The tool writes the site code for which it copied the single-site files into the site folder. See [Sites and site data](site-data.md). |
-| `DiscoveryEnabled` | The Discover unmanaged software window writes it when you enable an application. |
+| `DiscoveryEnabled` | The Discover Unmanaged Software window writes it when you enable an application. |
 | `CommandOverrides.Apps` | The command override dialog of the main window edits it for each application. |
 | `WorkbenchDataRoot` | File only. It sets the data folder of the Workbench. The variable `APP_PACKAGER_WORKBENCH_ROOT` overrides it. |
 | `Supersedence.InstalledValues` | The command line writes it with `-RecordInstalledValue`. The key is `<application identifier>|<version>`. The Exact guard compares the value with the expected value of a version clause. |

@@ -17,6 +17,7 @@
 - Stop a repeat WSUS publish of a changed stage from reporting the old update.
 - Try a failed package folder delete again and say how to clean it up.
 - Publish an MSI update that has no install properties.
+- Wrap the Workbench Inherited text so the Reset button does not clip it.
 
 ## [2026.12.19.0188] - 2026-12-19
 

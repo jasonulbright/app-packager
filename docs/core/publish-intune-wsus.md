@@ -55,7 +55,7 @@ Select **WSUS Updates**. The window lists the updates that AppPackager published
 | Classification | The WSUS classification of every published update. |
 | Approve for Group | Approves each new update for this group. |
 | Decline earlier versions | Declines the earlier versions of the same application. |
-| Signing certificate buttons | **Create Self-Signed**, **Import PFX** and **Export Certificate** manage the WSUS signing certificate. |
+| Signing Certificate buttons | **Create Self-Signed**, **Import PFX** and **Export Certificate** manage the WSUS signing certificate. |
 
 ## Limits
 

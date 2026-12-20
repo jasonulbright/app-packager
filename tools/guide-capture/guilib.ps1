@@ -95,6 +95,17 @@ function Move-MouseAway($Win) {
     }
     if ($root.FindFirst('Descendants', $tipCond)) { Log 'TOOLTIP still shown after the mouse moved away; the next shot holds it' }
 }
+# Scrolls the page of an Options window to its top (or to a percent of its height), so a picture shows the page heading. The page is the widest scrollable area right of the tree.
+function Scroll-PageTop($Win, [double]$Percent = 0) {
+    $best = $null; $bestArea = 0; $wr = $Win.Current.BoundingRectangle
+    foreach ($e in @($Win.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition))) {
+        $p = $null; if (-not $e.TryGetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern, [ref]$p)) { continue }
+        if (-not $p.Current.VerticallyScrollable) { continue }
+        $r = $e.Current.BoundingRectangle; if ($r.X -lt ($wr.X + 250)) { continue }
+        $area = $r.Width * $r.Height; if ($area -gt $bestArea) { $best = $p; $bestArea = $area }
+    }
+    if ($best) { $best.SetScrollPercent(-1, $Percent); Start-Sleep -Milliseconds 500 }
+}
 function Shot($Win, [string]$Name, [switch]$Hover) {
     if (-not $Hover) { Move-MouseAway $Win; if ($Win.Current.ClassName -eq 'MetroWindow') { try { (Get-El $Win 'txtLog' -Quiet).SetFocus() } catch { $null = $_ } } }
     Start-Sleep -Milliseconds 1300
@@ -137,6 +148,10 @@ $script:NoTips = Join-Path $PSScriptRoot 'notips.ps1'
 ) | Set-Content -LiteralPath $script:NoTips -Encoding ASCII
 function Start-App([string]$Script, [string]$Title) {
     [void][NativeUi]::SetCursorPos(1900, 1060)
+    # A newer release makes the sidebar show an update link that moves the buttons and opens a browser window. A cache of a check that found no newer release keeps the check quiet.
+    $cacheDir = Join-Path $env:LOCALAPPDATA 'AppPackager'
+    if (-not (Test-Path -LiteralPath $cacheDir)) { New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null }
+    [pscustomobject]@{ LastCheckUtc = (Get-Date).ToUniversalTime().ToString('o'); LatestVersion = '1.0.0.0'; ReleaseUrl = '' } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $cacheDir 'update-check.json') -Encoding UTF8
     $script:proc = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-STA', '-File', ('"' + $script:NoTips + '"'), ('"' + (Join-Path $appDir $Script) + '"')) -PassThru
     Register-RunProcess $script:proc $Script
     $first = Find-Top $Title 90; Start-Sleep -Seconds 3
