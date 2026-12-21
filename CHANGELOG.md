@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [2026.12.20.0190] - 2026-12-20
+
+## 82 test failures fixed
+
+### Fixed
+
+- Fix 82 test failures that appeared when a test file ran alone.
+- Report Unknown in the guide image check when the folder has no Git data.
+
 ## [2026.12.20.0189] - 2026-12-20
 
 ## WSUS update lifecycle
