@@ -153,25 +153,30 @@ function Get-M365VersionFromCdn {
         $cabPath = Join-Path $tempDir "v$Architecture.cab"
         Invoke-DownloadWithRetry -Url $CdnCabUrl -OutFile $cabPath -Quiet:$Quiet
 
-        $expandOut = & "$env:SystemRoot\System32\expand.exe" $cabPath -F:VersionDescriptor.xml $tempDir 2>&1
+        $expandRun = Invoke-BoundedProcess -FilePath (Join-Path $env:SystemRoot 'System32\expand.exe') -ArgumentList @($cabPath, '-F:VersionDescriptor.xml', $tempDir) -TimeoutSec 120
+        $expandOut = ($expandRun.StdOut + $expandRun.StdErr).Trim()
         $vdPath = Join-Path $tempDir "VersionDescriptor.xml"
         if (-not (Test-Path -LiteralPath $vdPath)) {
             throw "VersionDescriptor.xml not found in cab file. expand.exe output: $expandOut"
         }
 
-        [xml]$vdXml = Get-Content -LiteralPath $vdPath -Raw -ErrorAction Stop
+        if ((Get-Item -LiteralPath $vdPath).Length -gt 1048576) { throw 'VersionDescriptor.xml is larger than 1 MB.' }
+        $vdXml = ConvertTo-SafeXml -Text (Get-Content -LiteralPath $vdPath -Raw -ErrorAction Stop)
         $version = $vdXml.Version.Available.I640Version
         if ([string]::IsNullOrWhiteSpace($version)) {
             throw "Build version not found in VersionDescriptor.xml."
         }
 
         Write-Log "CDN version        : $version" -Quiet:$Quiet
-        Remove-Item -Path $tempDir -Recurse -Force -ErrorAction SilentlyContinue
         return $version
     }
     catch {
         Write-Log "Failed to get M365 version from CDN: $($_.Exception.Message)" -Level ERROR
         return $null
+    }
+    finally {
+        # The cab and the XML are removed on a failure too.
+        if ($tempDir) { Remove-Item -Path $tempDir -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }
 

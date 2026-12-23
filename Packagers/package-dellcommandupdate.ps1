@@ -185,15 +185,20 @@ function Get-LatestDellCommandUpdateRelease {
 
     try {
         $xmlPath = Expand-DellCatalog -WorkRoot $workRoot
+        if ((Get-Item -LiteralPath $xmlPath).Length -gt 209715200) { throw 'The Dell catalog XML is larger than 200 MB.' }
         $text = Get-Content -LiteralPath $xmlPath -Raw -Encoding Unicode -ErrorAction Stop
 
         $rx = [regex]'(?s)<SoftwareComponent[^>]*path="[^"]*Dell-Command-Update-Windows-Universal-Application[^"]*WIN64[^"]*".*?</SoftwareComponent>'
         $candidates = foreach ($m in $rx.Matches($text)) {
-            $node = ([xml]$m.Value).SoftwareComponent
+            $node = (ConvertTo-SafeXml -Text $m.Value).SoftwareComponent
+            # One malformed version or date skips that entry and does not stop the others.
+            $parsedVersion = $null; $parsedDate = [datetime]::MinValue
+            if (-not [version]::TryParse([string]$node.vendorVersion, [ref]$parsedVersion)) { continue }
+            if (-not [datetime]::TryParse([string]$node.releaseDate, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$parsedDate)) { continue }
             [pscustomobject]@{
                 Version     = [string]$node.vendorVersion
                 Path        = [string]$node.path
-                ReleaseDate = [datetime]::Parse([string]$node.releaseDate, [Globalization.CultureInfo]::InvariantCulture)
+                ReleaseDate = $parsedDate
                 ModelCount  = @($node.SupportedSystems.Brand.Model).Count
             }
         }
@@ -257,6 +262,12 @@ function Invoke-StageDellCommandUpdate {
     }
 
     Assert-ExePayload -Path $localExe
+    # The installer must be signed by Dell. A file from the catalog path of a changed catalog does not pass as another signer.
+    $dellSignature = Assert-InstallerTrust -Path $localExe -RequireSigned
+    if ([string]$dellSignature.Signer -notmatch '^Dell( Technologies)? Inc\.?$') {
+        Remove-Item -LiteralPath $localExe -Force -ErrorAction SilentlyContinue
+        throw ("The Dell Command | Update installer is signed by '{0}', not by Dell. The file was removed and nothing was staged." -f $dellSignature.Signer)
+    }
 
     # --- Versioned local content folder ---
     $localContentPath = Join-Path $BaseDownloadRoot $version
