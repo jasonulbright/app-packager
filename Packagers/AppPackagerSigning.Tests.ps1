@@ -360,7 +360,7 @@ Describe 'Signer identity' {
             $file = Join-Path $script:Root 'other-signer.ps1'
             Set-Content -LiteralPath $file -Value 'exit 0' -Encoding ASCII
             $null = Set-AuthenticodeSignature -FilePath $file -Certificate $other -ErrorAction Stop
-            Mock -ModuleName AppPackagerSigning Set-AuthenticodeSignature { }
+            Mock -ModuleName AppPackagerSigning Invoke-SigningWithTimeout { }
             $r = Invoke-ScriptSigning -Path $file -Category Deployment -Policy (& $script:Policy $false $false $true)
             $r.Status | Should -Be 'Failed'
             $r.Reason | Should -Match $script:Thumbprint

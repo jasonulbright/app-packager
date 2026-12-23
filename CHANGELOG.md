@@ -15,6 +15,11 @@
 - Pass 7-Zip entry names in a list file and drop the newest-file fallback.
 - Escape the update bootstrap, check the update signer for revocation and run the system PowerShell.
 - Allow only HTTPS in the installer script downloads and add time limits.
+- Skip a changed or revoked file in the installer folder and rank signed files first.
+- Keep curl failures on TLS or certificate errors from falling back to a weaker download.
+- Check the signer of IntuneWinAppUtil by its full name before each run.
+- Pin Dell Command Update to Dell and skip a catalog entry with a bad version.
+- Stop a signing run that never finishes and bound the output of child processes.
 
 ## [2026.12.20.0190] - 2026-12-20
 

@@ -998,12 +998,14 @@ function Assert-InstallerTrust {
         [Parameter(Mandatory)][string]$Path,
         [string]$ExpectedSigner = '',
         [switch]$RequireSigned,
-        [switch]$Quiet
+        [switch]$Quiet,
+        [switch]$NoRemove
     )
     $name = [System.IO.Path]::GetFileName($Path) -replace '\.refresh$', ''
     $fail = {
         param([string]$Message)
-        Remove-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+        # -NoRemove is for a file that the operator owns (a local source file or a tool path): it is refused and left in place.
+        if (-not $NoRemove) { Remove-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue }
         throw $Message
     }
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw ("The file {0} is missing, so its signature cannot be checked. Nothing was staged." -f $name) }
@@ -1362,6 +1364,14 @@ function Invoke-DownloadWithRetry {
             if ($attempt -lt $maxAttempts) { Write-Log ("Download attempt {0} failed. Will retry." -f $attempt) -Level WARN -Quiet:$Quiet }
             continue
         }
+        # curl exit codes that name a TLS, certificate or protocol refusal. A second attempt through .NET would take a weaker
+        # check, so these end the attempt: only a connect, name, time or reset failure falls back.
+        $tlsRefusals = @(1, 35, 51, 53, 54, 58, 59, 60, 64, 66, 77, 80, 82, 83, 90, 91, 95)
+        if ($exitCode -in $tlsRefusals) {
+            if (Test-Path -LiteralPath $OutFile) { Remove-Item -LiteralPath $OutFile -Force -ErrorAction SilentlyContinue }
+            # A refusal does not change on a retry.
+            throw ("Download failed: curl.exe stopped on a TLS, certificate or protocol error (exit code {0}). Invoke-WebRequest is not tried, because it checks less. Download address: {1}" -f $exitCode, $Url)
+        }
         Write-Log ("curl.exe failed (exit code {0}); falling back to Invoke-WebRequest." -f $exitCode) -Level WARN -Quiet:$Quiet
 
         # curl leaves a partial file when the transfer dies mid-stream; remove
@@ -1381,6 +1391,9 @@ function Invoke-DownloadWithRetry {
 
         $fallbackTried = $true
         $savedProgress = $ProgressPreference
+        # The .NET stack does not check revocation unless it is told to, and the curl attempt did.
+        $savedRevocation = [System.Net.ServicePointManager]::CheckCertificateRevocationList
+        [System.Net.ServicePointManager]::CheckCertificateRevocationList = $true
         try {
             # Authenticated system proxies (the environments where curl fails)
             # reject anonymous CONNECT; hand the default proxy our credentials.
@@ -1416,6 +1429,7 @@ function Invoke-DownloadWithRetry {
         }
         finally {
             $ProgressPreference = $savedProgress
+            [System.Net.ServicePointManager]::CheckCertificateRevocationList = $savedRevocation
         }
 
         if ($attempt -lt $maxAttempts) {
@@ -1635,7 +1649,10 @@ function Invoke-CachedDownloadToPath {
 # TLS 1.2 enforcement
 # ---------------------------------------------------------------------------
 
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+# TLS 1.2 stays on and TLS 1.3 is added where this build of .NET has it, so the process default does not fall back to older ones.
+$tlsProtocols = [Net.SecurityProtocolType]::Tls12
+if ([enum]::GetNames([Net.SecurityProtocolType]) -contains 'Tls13') { $tlsProtocols = $tlsProtocols -bor [Net.SecurityProtocolType]::Tls13 }
+[Net.ServicePointManager]::SecurityProtocol = $tlsProtocols
 
 function Get-ProfileContentScope {
     <#
@@ -2033,8 +2050,24 @@ function Expand-ArchiveBounded {
     $zipLength = [math]::Max(1L, (Get-Item -LiteralPath $Path).Length)
     $root = [System.IO.Path]::GetFullPath($DestinationPath).TrimEnd('\') + '\'
     $written = New-Object System.Collections.Generic.List[string]
-    $zip = [System.IO.Compression.ZipFile]::OpenRead($Path)
+    # One run at a time writes a destination folder: a second run (a version check next to a Stage run) waits for the first, so
+    # neither reads a half-written tree.
+    $lockName = 'Global\AppPackager-' + [System.BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash([System.Text.Encoding]::UTF8.GetBytes($root.ToLowerInvariant()))).Replace('-', '').Substring(0, 32)
+    $mutex = $null
+    $held = $false
     try {
+        $mutex = New-Object System.Threading.Mutex($false, $lockName)
+        try { $held = $mutex.WaitOne([TimeSpan]::FromMinutes(10)) } catch [System.Threading.AbandonedMutexException] { $held = $true }
+        if (-not $held) { throw ('Another run is writing {0}. The wait ended after 10 minutes.' -f $root) }
+    }
+    catch [System.UnauthorizedAccessException] {
+        # A mutex of another account cannot be opened. The run goes on without the lock.
+        Write-Log 'The folder lock belongs to another account; extracting without it.' -Level WARN
+        $held = $false; $mutex = $null
+    }
+    $zip = $null
+    try {
+        $zip = [System.IO.Compression.ZipFile]::OpenRead($Path)
         if ($zip.Entries.Count -gt $MaxEntries) { throw ('The archive {0} has {1} entries; the limit is {2}.' -f $zipName, $zip.Entries.Count, $MaxEntries) }
         if (-not $TestOnly) { [void][System.IO.Directory]::CreateDirectory($root) }
         $total = 0L
@@ -2073,7 +2106,13 @@ function Expand-ArchiveBounded {
         foreach ($file in $written) { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
         throw
     }
-    finally { $zip.Dispose() }
+    finally {
+        if ($zip) { $zip.Dispose() }
+        if ($mutex) {
+            if ($held) { $mutex.ReleaseMutex() }
+            $mutex.Dispose()
+        }
+    }
 }
 
 function Read-BoundedText {
@@ -2114,6 +2153,40 @@ function ConvertTo-SafeXml {
     finally { $xmlReader.Dispose(); $stringReader.Dispose() }
 }
 
+function Initialize-BoundedStreamReader {
+    # The reader type compiles once for each process.
+    if ('AppPackager.BoundedStreamReader' -as [type]) { return }
+    Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Text;
+using System.Threading;
+namespace AppPackager {
+    public sealed class BoundedStreamReader {
+        private readonly StringBuilder text = new StringBuilder();
+        private readonly Thread thread;
+        private readonly int limit;
+        private BoundedStreamReader(TextReader reader, int limit) {
+            this.limit = limit;
+            thread = new Thread(() => {
+                char[] buffer = new char[8192];
+                int read;
+                try {
+                    while ((read = reader.Read(buffer, 0, buffer.Length)) > 0) {
+                        lock (text) { int room = this.limit - text.Length; if (room > 0) { text.Append(buffer, 0, Math.Min(room, read)); } }
+                    }
+                } catch (IOException) { } catch (ObjectDisposedException) { }
+            });
+            thread.IsBackground = true;
+            thread.Start();
+        }
+        public static BoundedStreamReader Start(TextReader reader, int limit) { return new BoundedStreamReader(reader, limit); }
+        public string GetText(int waitMilliseconds) { thread.Join(waitMilliseconds); lock (text) { return text.ToString(); } }
+    }
+}
+'@
+}
+
 function Invoke-BoundedProcess {
     <#
     .SYNOPSIS
@@ -2147,18 +2220,18 @@ function Invoke-BoundedProcess {
         # The run keeps the process, so Cancel stops it with its children.
         Register-RunChild -Process $process
         $process.StandardInput.Close()
-        $outTask = $process.StandardOutput.ReadToEndAsync()
-        $errTask = $process.StandardError.ReadToEndAsync()
+        # The readers keep the first MaxOutputChars characters and drain the rest, so a program that prints without end cannot
+        # fill the memory before the time limit.
+        Initialize-BoundedStreamReader
+        $outReader = [AppPackager.BoundedStreamReader]::Start($process.StandardOutput, $MaxOutputChars)
+        $errReader = [AppPackager.BoundedStreamReader]::Start($process.StandardError, $MaxOutputChars)
         $timedOut = -not $process.WaitForExit($TimeoutSec * 1000)
         if ($timedOut) {
             Stop-ProcessTreeById -ProcessId $process.Id
             [void]$process.WaitForExit(10000)
         }
-        $stdout = ''; $stderr = ''
-        if ($outTask.Wait(10000)) { $stdout = [string]$outTask.Result }
-        if ($errTask.Wait(10000)) { $stderr = [string]$errTask.Result }
-        if ($stdout.Length -gt $MaxOutputChars) { $stdout = $stdout.Substring(0, $MaxOutputChars) }
-        if ($stderr.Length -gt $MaxOutputChars) { $stderr = $stderr.Substring(0, $MaxOutputChars) }
+        $stdout = $outReader.GetText(10000)
+        $stderr = $errReader.GetText(10000)
         $code = if ($timedOut) { -1 } else { $process.ExitCode }
         return [pscustomobject]@{ ExitCode = $code; StdOut = $stdout; StdErr = $stderr; TimedOut = $timedOut }
     }
@@ -7956,12 +8029,13 @@ function Install-IntuneWinAppUtil {
     try {
         Invoke-DownloadWithRetry -Url $DownloadUrl -OutFile $temp
 
+        # The signer name must equal Microsoft Corporation. A name that only contains it does not pass.
         $sig = Get-AuthenticodeSignature -LiteralPath $temp
         if ($sig.Status -ne 'Valid') {
             throw ("IntuneWinAppUtil.exe download signature status is '{0}', expected 'Valid'; file discarded." -f $sig.Status)
         }
         $subject = if ($sig.SignerCertificate) { [string]$sig.SignerCertificate.Subject } else { '' }
-        if ($subject -notmatch 'O=Microsoft Corporation') {
+        if ($subject -notmatch '(?:^|,\s*)O="?Microsoft Corporation"?(?:,|$)') {
             throw ("IntuneWinAppUtil.exe download signer is '{0}', expected a Microsoft Corporation certificate; file discarded." -f $subject)
         }
 
@@ -8031,13 +8105,16 @@ function New-IntuneWinPackage {
     $psi.RedirectStandardError  = $true
     $psi.CreateNoWindow         = $true
 
+    # The tool runs under the admin token, so the file is checked again right before it starts. A path that the operator supplied
+    # is refused and left in place.
+    [void](Assert-InstallerTrust -Path $ToolPath -ExpectedSigner 'Microsoft Corporation' -RequireSigned -Quiet -NoRemove)
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $proc = [System.Diagnostics.Process]::Start($psi)
     try {
         $stdOutTask = $proc.StandardOutput.ReadToEndAsync()
         $stdErrTask = $proc.StandardError.ReadToEndAsync()
         if (-not $proc.WaitForExit($TimeoutSec * 1000)) {
-            try { $proc.Kill() } catch { <# Killing a timed-out process is best-effort; the timeout is reported after. #> $null = $_ }
+            try { Stop-ProcessTreeById -ProcessId $proc.Id } catch { <# Killing a timed-out process is best-effort; the timeout is reported after. #> $null = $_ }
             throw ("IntuneWinAppUtil.exe did not finish within {0}s; process terminated." -f $TimeoutSec)
         }
         $sw.Stop()
@@ -8231,11 +8308,20 @@ function Resolve-LocalSourceInstaller {
 
     Import-SupersedenceTitleRule
     $ranked = foreach ($c in $candidates) {
+        # A file that the signature rule refuses (a changed file, a revoked or distrusted chain) is skipped and stays in the
+        # folder. A file with a valid signature ranks before an unsigned one, because the version field is set by the file author.
+        $trust = $null
+        try { $trust = Assert-InstallerTrust -Path $c.FullName -Quiet -NoRemove }
+        catch {
+            Write-Log ("The file {0} in the installer source folder is refused: {1}" -f $c.Name, $_.Exception.Message) -Level WARN
+            continue
+        }
         # The version may carry a build label after the number ("10.0.1 (WinBuild...)"); the numbers rank the files.
         $key = Get-VersionOrderKey -Version (Get-InstallerFileVersion -Path $c.FullName) -NumbersOnly
-        [pscustomobject]@{ File = $c; Version = $key }
+        [pscustomobject]@{ File = $c; Version = $key; Signed = [int]($trust.Status -eq 'Valid') }
     }
-    $best = $ranked | Sort-Object -Property @{ Expression = 'Version'; Descending = $true }, @{ Expression = { $_.File.LastWriteTimeUtc }; Descending = $true } |
+    if (@($ranked).Count -eq 0) { throw "No installer matching '$Filter' in $folder passes the signature check.$what" }
+    $best = $ranked | Sort-Object -Property @{ Expression = 'Signed'; Descending = $true }, @{ Expression = 'Version'; Descending = $true }, @{ Expression = { $_.File.LastWriteTimeUtc }; Descending = $true } |
         Select-Object -First 1
     return $best.File.FullName
 }

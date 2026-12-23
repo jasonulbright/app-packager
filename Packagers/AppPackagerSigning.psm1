@@ -685,6 +685,44 @@ function Test-SigningConfiguration {
 # Verification
 # ---------------------------------------------------------------------------
 
+function Invoke-SigningWithTimeout {
+    <#
+        Signs one file in a job that the module stops after the time limit: a timestamp server or a key prompt that never answers
+        cannot hold the run. Throws on a failure or on the time limit.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)]$Certificate,
+        [Parameter(Mandatory)][string]$HashAlgorithm,
+        [string]$TimestampServer = '',
+        [int]$TimeoutSec = 180
+    )
+    # A certificate that is not in a My store of this computer (a file, a token) cannot be found again in a job: it signs here.
+    if ([string]$Certificate.PSParentPath -notmatch '(?:CurrentUser|LocalMachine)\\My$') {
+        $inline = @{ FilePath = $Path; Certificate = $Certificate; HashAlgorithm = $HashAlgorithm; ErrorAction = 'Stop' }
+        if (-not [string]::IsNullOrWhiteSpace($TimestampServer)) { $inline['TimestampServer'] = $TimestampServer }
+        $null = Set-AuthenticodeSignature @inline
+        return
+    }
+    $store = if ([string]$Certificate.PSParentPath -match 'LocalMachine') { 'LocalMachine' } else { 'CurrentUser' }
+    $job = Start-Job -ScriptBlock {
+        param($JobPath, $Thumbprint, $StoreLocation, $Algorithm, $Server)
+        $c = Get-ChildItem ('Cert:\{0}\My' -f $StoreLocation) | Where-Object { $_.Thumbprint -eq $Thumbprint } | Select-Object -First 1
+        if (-not $c) { throw 'The signing certificate was not found in the job.' }
+        $signArgs = @{ FilePath = $JobPath; Certificate = $c; HashAlgorithm = $Algorithm; ErrorAction = 'Stop' }
+        if (-not [string]::IsNullOrWhiteSpace($Server)) { $signArgs['TimestampServer'] = $Server }
+        $null = Set-AuthenticodeSignature @signArgs
+    } -ArgumentList $Path, $Certificate.Thumbprint, $store, $HashAlgorithm, $TimestampServer
+    try {
+        if ($null -eq (Wait-Job -Job $job -Timeout $TimeoutSec)) { throw ('Signing did not finish in {0} seconds and was stopped.' -f $TimeoutSec) }
+        Receive-Job -Job $job -ErrorAction Stop | Out-Null
+    }
+    finally {
+        Stop-Job -Job $job -ErrorAction SilentlyContinue
+        Remove-Job -Job $job -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Test-ScriptSignature {
     <#
     .SYNOPSIS
@@ -1016,7 +1054,7 @@ function Invoke-ScriptSigning {
     if ($timestampConfigured) { $signArgs['TimestampServer'] = $policy.TimestampServer }
 
     try {
-        $null = Set-AuthenticodeSignature @signArgs
+        Invoke-SigningWithTimeout -Path $Path -Certificate $cert -HashAlgorithm $policy.HashAlgorithm -TimestampServer $policy.TimestampServer
     }
     catch {
         if ($policy.TimestampRequired) {
