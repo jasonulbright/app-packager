@@ -634,6 +634,16 @@ function Test-CMSiteCodeMatchesProvider {
 # Settings
 # ---------------------------------------------------------------------------
 
+function Read-SuiteTextFile {
+    # The text of a small file. Throws when the file is over the size limit, so that a caller with a catch treats a
+    # huge file like an unreadable one and never loads it into memory.
+    param([Parameter(Mandatory)][string]$Path, [long]$MaxBytes = 5242880)
+    $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+    $info = New-Object System.IO.FileInfo($full)
+    if ($info.Length -gt $MaxBytes) { throw ('The file {0} is over the size limit of {1} bytes.' -f $info.Name, $MaxBytes) }
+    return [System.IO.File]::ReadAllText($full, [System.Text.Encoding]::UTF8)
+}
+
 function Read-SuiteSettings {
     <#
     .SYNOPSIS
@@ -662,7 +672,7 @@ function Read-SuiteSettings {
         try {
             # -Encoding UTF8: on 5.1 the default decoder mangles non-ASCII in
             # BOM-less UTF-8 files (hand-edited settings) without any error.
-            $loaded = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+            $loaded = Read-SuiteTextFile -Path $Path | ConvertFrom-Json -ErrorAction Stop
             # PSObject.Properties reads only real JSON properties. A dot access
             # such as $loaded.Count returns 1 on PowerShell 7 when the file has
             # no such property.
@@ -691,6 +701,7 @@ function Save-SuiteSettings {
     )
 
     $tempPath = $null
+    $lock = $null
     try {
         $parentDir = Split-Path -Path $Path -Parent
         if ($parentDir -and -not (Test-Path -LiteralPath $parentDir)) {
@@ -701,6 +712,9 @@ function Save-SuiteSettings {
         # where a direct Set-Content onto the target leaves a truncated one.
         # The temp file shares the volume, so the swap is one file system call.
         $fullPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+        # Two processes of the suite can save the same file. The lock makes the second wait for the swap of the first. A
+        # lock that stays held (a hung process) does not stop the save: the swap itself stays whole.
+        $lock = Enter-SuiteFileLock -Path $fullPath -TimeoutMs 5000
         $json = $Settings | ConvertTo-Json -Depth $Depth
         $tempPath = '{0}.{1}.tmp' -f $fullPath, [guid]::NewGuid().ToString('N')
         # -ErrorAction Stop: Set-Content fails non-terminating by default,
@@ -722,6 +736,7 @@ function Save-SuiteSettings {
     }
     finally {
         if ($tempPath -and (Test-Path -LiteralPath $tempPath)) { Remove-Item -LiteralPath $tempPath -Force -ErrorAction SilentlyContinue }
+        Exit-SuiteFileLock -Lock $lock
     }
 }
 
@@ -904,7 +919,7 @@ function Get-SuiteActiveSite {
         if (-not $DataRoot) { $DataRoot = Get-SuiteDataRoot }
         $file = Join-Path $DataRoot 'active-site.json'
         if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return $null }
-        $json = Get-Content -LiteralPath $file -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        $json = Read-SuiteTextFile -Path $file -MaxBytes 1048576 | ConvertFrom-Json -ErrorAction Stop
         if ($json.schemaVersion -ne 1) { return $null }
         $parsed = ConvertFrom-SuiteSiteFolderName -Name ([string]$json.siteCode)
         if ($parsed) { return [pscustomobject]@{ SiteCode = $parsed.FolderName; Source = 'active-site.json' } }
@@ -1259,12 +1274,17 @@ function Save-SuiteToolPrefs {
     )
     if (-not $Site -or -not $Site.Active) { return (Save-SuiteSettings -Path $Path -Settings $Settings) }
     $sitePath = Join-Path $Site.ToolFolder 'prefs.json'
-    $siteTable = ConvertTo-SuiteSettingsTable -Path $sitePath
-    foreach ($k in $SiteKeys) {
-        if ($k -eq 'SiteCode') { $siteTable[$k] = $Site.SiteCode; continue }
-        if ($Settings.ContainsKey($k)) { $siteTable[$k] = $Settings[$k] }
+    # The read, the change and the swap of one file run under the lock of that file, so that two tools do not lose each other's keys.
+    $lock = Enter-SuiteFileLock -Path $sitePath -TimeoutMs 5000
+    try {
+        $siteTable = ConvertTo-SuiteSettingsTable -Path $sitePath
+        foreach ($k in $SiteKeys) {
+            if ($k -eq 'SiteCode') { $siteTable[$k] = $Site.SiteCode; continue }
+            if ($Settings.ContainsKey($k)) { $siteTable[$k] = $Settings[$k] }
+        }
+        $okSite = Save-SuiteSettings -Path $sitePath -Settings $siteTable
     }
-    $okSite = Save-SuiteSettings -Path $sitePath -Settings $siteTable
+    finally { Exit-SuiteFileLock -Lock $lock }
     $okIdentity = $true
     if ($okSite -and ($SiteKeys -contains 'SMSProvider') -and $Settings.ContainsKey('SMSProvider') -and -not [string]::IsNullOrWhiteSpace([string]$Settings['SMSProvider'])) {
         $current = ''
@@ -1275,9 +1295,13 @@ function Save-SuiteToolPrefs {
             $okIdentity = [bool](Set-SuiteSiteIdentity -SiteCode $Site.SiteFolder -Provider ([string]$Settings['SMSProvider']) -DataRoot $Site.DataRoot)
         }
     }
-    $legacy = ConvertTo-SuiteSettingsTable -Path $Path
-    foreach ($e in @($Settings.GetEnumerator())) { if ($SiteKeys -notcontains $e.Key) { $legacy[$e.Key] = $e.Value } }
-    $okLegacy = Save-SuiteSettings -Path $Path -Settings $legacy
+    $lockLegacy = Enter-SuiteFileLock -Path $Path -TimeoutMs 5000
+    try {
+        $legacy = ConvertTo-SuiteSettingsTable -Path $Path
+        foreach ($e in @($Settings.GetEnumerator())) { if ($SiteKeys -notcontains $e.Key) { $legacy[$e.Key] = $e.Value } }
+        $okLegacy = Save-SuiteSettings -Path $Path -Settings $legacy
+    }
+    finally { Exit-SuiteFileLock -Lock $lockLegacy }
     return ($okSite -and $okIdentity -and $okLegacy)
 }
 
@@ -1555,7 +1579,7 @@ function Read-SuiteHandoff {
     $fullPath = $Path
     try { $fullPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path) } catch { $null = $_ }
     if (-not (Test-Path -LiteralPath $fullPath -PathType Leaf)) { $r.Message = ('The file {0} does not exist.' -f $r.FileName); return $r }
-    try { $raw = [IO.File]::ReadAllText($fullPath, [Text.Encoding]::UTF8) }
+    try { $raw = Read-SuiteTextFile -Path $fullPath -MaxBytes 20971520 }
     catch { $r.Status = 'Unreadable'; $r.Message = ('The file {0} could not be read.' -f $r.FileName); return $r }
     try { $data = ConvertFrom-SuiteHandoffJson -Text $raw }
     catch { $r.Status = 'Malformed'; $r.Message = ('The file {0} is not valid JSON.' -f $r.FileName); return $r }
@@ -1878,8 +1902,9 @@ function Save-WindowState {
             foreach ($k in $ExtraState.Keys) { $state[$k] = $ExtraState[$k] }
         }
         # A temp file and a swap, under the lock of the file: a close that is cut short leaves the old state, never a short file.
-        $lock = Enter-SuiteFileLock -Path $Path -TimeoutMs 2000
-        try { [void](Write-SuiteSiteJsonFile -Path $Path -Object ([pscustomobject]$state)) }
+        $fullStatePath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+        $lock = Enter-SuiteFileLock -Path $fullStatePath -TimeoutMs 2000
+        try { [void](Write-SuiteSiteJsonFile -Path $fullStatePath -Object ([pscustomobject]$state)) }
         finally { Exit-SuiteFileLock -Lock $lock }
     } catch { $null = $_ }
 }
@@ -1894,7 +1919,7 @@ function Restore-WindowState {
     )
     if (-not (Test-Path -LiteralPath $Path)) { return }
     try {
-        $s = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json -ErrorAction Stop
+        $s = Read-SuiteTextFile -Path $Path -MaxBytes 1048576 | ConvertFrom-Json -ErrorAction Stop
 
         # Schema bridge: WinForms-era files used X / Y; WPF uses Left / Top.
         # Legacy files would otherwise snap the window to (0,0) at MinSize.
@@ -3788,6 +3813,110 @@ function Show-CollectionPickerDialog {
 }
 
 # =============================================================================
+# CSV export and STA relaunch
+# =============================================================================
+
+function ConvertTo-SuiteCsvSafeValue {
+    <#
+    .SYNOPSIS
+        Makes a text safe for a spreadsheet: a cell that starts like a formula gets a quote in front.
+    .DESCRIPTION
+        A text that starts with =, @, + or -, after any spaces and control characters, or with a tab, a carriage return or a
+        line feed, is read by Excel as a formula. A plain number, such as -5 or +1.5, is not a formula and stays. Null gives an
+        empty string.
+    #>
+    param([AllowNull()]$Value)
+    if ($null -eq $Value) { return '' }
+    $text = [string]$Value
+    if ($text.Length -eq 0) { return $text }
+    if ($text[0] -eq [char]9 -or $text[0] -eq [char]13 -or $text[0] -eq [char]10) { return ("'" + $text) }
+    $core = $text.TrimStart([char[]](0..32))
+    if ($core.Length -eq 0) { return $text }
+    $first = $core[0]
+    if ($first -eq [char]'=' -or $first -eq [char]'@') { return ("'" + $text) }
+    if ($first -eq [char]'+' -or $first -eq [char]'-') {
+        if ($core -match '^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$') { return $text }
+        return ("'" + $text)
+    }
+    return $text
+}
+
+function Export-SuiteCsv {
+    <#
+    .SYNOPSIS
+        Writes objects to a CSV file that is safe to open in a spreadsheet: UTF-8 with a byte order mark, through a temp file and a swap.
+    .DESCRIPTION
+        Every text cell goes through ConvertTo-SuiteCsvSafeValue. Numbers and other values that are not text stay as they are.
+        Throws when the file cannot be written.
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification='Writes one export file that the caller names.')]
+    param(
+        [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$InputObject,
+        [Parameter(Mandatory)][string]$Path,
+        [string]$Delimiter = ','
+    )
+    $rows = foreach ($item in $InputObject) {
+        $row = [ordered]@{}
+        foreach ($property in $item.PSObject.Properties) {
+            $value = $property.Value
+            if ($value -is [string]) { $value = ConvertTo-SuiteCsvSafeValue -Value $value }
+            $row[$property.Name] = $value
+        }
+        [pscustomobject]$row
+    }
+    $text = ''
+    if ($rows) { $text = (@($rows | ConvertTo-Csv -NoTypeInformation -Delimiter $Delimiter) -join "`r`n") + "`r`n" }
+    $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
+    $dir = Split-Path -Path $full -Parent
+    if ($dir -and -not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop) }
+    $temp = '{0}.{1}.tmp' -f $full, [guid]::NewGuid().ToString('N')
+    try {
+        [System.IO.File]::WriteAllText($temp, $text, (New-Object System.Text.UTF8Encoding($true)))
+        if (Test-Path -LiteralPath $full -PathType Leaf) { [System.IO.File]::Replace($temp, $full, [NullString]::Value) }
+        else { [System.IO.File]::Move($temp, $full) }
+        $temp = $null
+    }
+    finally { if ($temp -and (Test-Path -LiteralPath $temp)) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue } }
+}
+
+function Get-SuiteStaRelaunchArgument {
+    <#
+    .SYNOPSIS
+        The command line for a relaunch of a script in a single-threaded apartment, with every value quoted as one argument.
+    .DESCRIPTION
+        Returns one string for Start-Process -ArgumentList. Start-Process joins an array with spaces and adds no quotes, so a
+        path or a value with a space would split. The script path and each value go through ConvertTo-SuiteNativeArgument.
+        A switch that is set is passed by name. A list is passed as one comma-separated argument. A parameter name that is not a
+        plain name stops the call.
+    .PARAMETER BoundParameter
+        The $PSBoundParameters of the script.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$ScriptPath,
+        [System.Collections.IDictionary]$BoundParameter = @{},
+        [string[]]$Prefix = @('-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass')
+    )
+    $parts = New-Object System.Collections.Generic.List[string]
+    foreach ($p in $Prefix) { $parts.Add($p) }
+    $parts.Add('-File')
+    $parts.Add((ConvertTo-SuiteNativeArgument -Value $ScriptPath))
+    foreach ($entry in $BoundParameter.GetEnumerator()) {
+        $paramName = [string]$entry.Key
+        if ($paramName -notmatch '^[A-Za-z_][A-Za-z0-9_]*$') { throw ('"{0}" is not a parameter name.' -f $paramName) }
+        $value = $entry.Value
+        if ($null -eq $value) { continue }
+        if ($value -is [System.Management.Automation.SwitchParameter]) {
+            if ($value.IsPresent) { $parts.Add('-' + $paramName) }
+            continue
+        }
+        $text = $(if ($value -is [System.Array]) { (@($value | ForEach-Object { [string]$_ }) -join ',') } else { [string]$value })
+        $parts.Add('-' + $paramName)
+        $parts.Add((ConvertTo-SuiteNativeArgument -Value $text))
+    }
+    return ($parts -join ' ')
+}
+
+# =============================================================================
 # Suite update check and self-update
 # =============================================================================
 # One cache per machine user under %LOCALAPPDATA%\AppPackagerSuite, shared by
@@ -3800,9 +3929,15 @@ $script:SuiteUpdateRepo      = 'jasonulbright/app-packager-suite'
 $script:SuiteUpdateUserAgent = 'AppPackagerSuite-UpdateCheck'
 $script:SuiteUpdateSigner    = 'CN=Jason Ulbright'
 $script:SuiteUpdateHours     = 24
-# The SHA-256 of each update installer that Get-SuiteUpdateDownload verified, by path: the start of the installer checks the file
-# against it again.
-$script:SuiteUpdateVerified  = @{}
+$script:SuiteUpdateVersionPattern = '\A\d{4}\.\d{2}\.\d{2}\.\d{4}\z'
+# SHA-256 of the certificates that issue the signing certificate of the release: the Microsoft ID Verified code signing
+# issuing authority and the Microsoft identity verification root authority above it. The signing certificate of a release lives for
+# a few days, so the pin is on the authorities above it. A chain that holds either one is accepted, so that a new
+# intermediate under the same root does not stop the update. .github\workflows\release.yml holds the same two values.
+$script:SuiteUpdateIssuerPins = @(
+    '3D29798CC5D3F0644A7E0DC9CB1CADE523EA5EC83B335109B605BFEAA7D5F5C1'
+    '5367F20C7ADE0E2BCA790915056D086B720C33C1FA2A2661ACF787E3292E1270'
+)
 
 function Get-SuiteInstallInfo {
     <#
@@ -3821,7 +3956,7 @@ function Get-SuiteInstallInfo {
         $manifest = Join-Path $dir 'suite-manifest.json'
         if (Test-Path -LiteralPath $manifest) {
             $version = ''
-            try { $version = [string](Get-Content -LiteralPath $manifest -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop).version } catch { $null = $_ }
+            try { $version = [string](Read-SuiteTextFile -Path $manifest -MaxBytes 1048576 | ConvertFrom-Json -ErrorAction Stop).version } catch { $null = $_ }
             return [pscustomobject]@{ Installed = $true; Root = $dir; Version = $version; ManifestPath = $manifest }
         }
     }
@@ -3835,23 +3970,27 @@ function Get-SuiteUpdateCachePath {
 function Read-SuiteUpdateCache {
     $path = Get-SuiteUpdateCachePath
     if (-not (Test-Path -LiteralPath $path)) { return $null }
-    try { return (Get-Content -LiteralPath $path -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop) }
+    try { return (Read-SuiteTextFile -Path $path -MaxBytes 1048576 | ConvertFrom-Json -ErrorAction Stop) }
     catch { return $null }
 }
 
 function Save-SuiteUpdateCache {
     param([AllowNull()][string]$LatestVersion, [AllowNull()][string]$ReleaseUrl)
+    $lock = $null
     try {
         $path = Get-SuiteUpdateCachePath
         $dir = Split-Path -Parent $path
         if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-        [pscustomobject]@{
-            LastCheckUtc  = (Get-Date).ToUniversalTime().ToString('o')
-            LatestVersion = $LatestVersion
-            ReleaseUrl    = $ReleaseUrl
-        } | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath $path -Encoding UTF8
+        # Every tool of the user writes this one file, so the write goes through a temp file and a swap under the lock of the file.
+        $lock = Enter-SuiteFileLock -Path $path -TimeoutMs 3000
+        [void](Write-SuiteSiteJsonFile -Path $path -Object ([pscustomobject]@{
+                    LastCheckUtc  = (Get-Date).ToUniversalTime().ToString('o')
+                    LatestVersion = $LatestVersion
+                    ReleaseUrl    = $ReleaseUrl
+                }))
     }
     catch { $null = $_ }
+    finally { Exit-SuiteFileLock -Lock $lock }
 }
 
 function Test-SuiteUpdateDue {
@@ -3892,41 +4031,91 @@ function Compare-SuiteVersion {
     return 0
 }
 
+function Get-SuiteCurlPath {
+    # The curl.exe that ships with Windows, by full path. A curl.exe found through PATH is not trusted. Returns '' when it is missing.
+    $path = Join-Path $env:SystemRoot 'System32\curl.exe'
+    if (Test-Path -LiteralPath $path -PathType Leaf) { return $path }
+    return ''
+}
+
+function Invoke-SuiteCurl {
+    # Runs curl as a child process and waits in short steps, so that Cancel stops it at once. Returns ExitCode, StdOut and
+    # StdErr. Throws OperationCanceledException after the cancel flag is set. Only the process object held here is stopped.
+    param(
+        [Parameter(Mandatory)][string]$FilePath,
+        [Parameter(Mandatory)][string[]]$ArgumentList,
+        $CancelState = $null,
+        [int]$TimeoutSeconds = 60
+    )
+    $info = New-Object System.Diagnostics.ProcessStartInfo
+    $info.FileName = $FilePath
+    $info.Arguments = (@($ArgumentList | ForEach-Object { ConvertTo-SuiteNativeArgument -Value ([string]$_) }) -join ' ')
+    $info.UseShellExecute = $false
+    $info.CreateNoWindow = $true
+    $info.RedirectStandardOutput = $true
+    $info.RedirectStandardError = $true
+    $info.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+    $info.StandardErrorEncoding = [System.Text.Encoding]::UTF8
+    $process = New-Object System.Diagnostics.Process
+    $process.StartInfo = $info
+    [void]$process.Start()
+    try {
+        $outTask = $process.StandardOutput.ReadToEndAsync()
+        $errTask = $process.StandardError.ReadToEndAsync()
+        $limit = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds + 30)
+        while (-not $process.WaitForExit(200)) {
+            if ($CancelState -and $CancelState['Cancel']) { throw (New-Object System.OperationCanceledException('Download cancelled.')) }
+            if ([DateTime]::UtcNow -gt $limit) { throw ('The download did not finish in {0} seconds.' -f ($TimeoutSeconds + 30)) }
+        }
+        $process.WaitForExit()
+        return [pscustomobject]@{ ExitCode = $process.ExitCode; StdOut = $outTask.Result; StdErr = $errTask.Result }
+    }
+    finally {
+        if (-not $process.HasExited) { try { $process.Kill() } catch { $null = $_ } }
+        $process.Dispose()
+    }
+}
+
 function Invoke-SuiteHttpGet {
     <#
     .SYNOPSIS
-        GET a URL to a string or a file. curl.exe first (SSL-inspecting
-        proxies that break the .NET chain pass curl); Invoke-WebRequest
-        when curl.exe is missing. Throws on failure.
+        GET a https URL to a string or a file. curl.exe from the system folder first (SSL-inspecting proxies that
+        break the .NET chain pass curl); Invoke-WebRequest when curl.exe is missing. Throws on failure.
+    .DESCRIPTION
+        Only https is allowed, also after a redirect. A string body is limited to 5 MB, a file to 1 GB. CancelState is a
+        synchronized hashtable: when its Cancel key turns true, the download stops and an OperationCanceledException is thrown.
     #>
     param(
         [Parameter(Mandatory)][string]$Url,
         [AllowEmptyString()][string]$OutFile = '',
-        [int]$TimeoutSeconds = 60
+        [int]$TimeoutSeconds = 60,
+        $CancelState = $null
     )
-    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    $curlPath = Join-Path $env:SystemRoot 'System32\curl.exe'
-    if (-not (Test-Path -LiteralPath $curlPath)) {
-        $found = Get-Command -Name curl.exe -ErrorAction SilentlyContinue
-        $curlPath = if ($found) { $found.Source } else { '' }
-    }
-    if ($curlPath) {
-        # https only, also after a redirect; a string read stays under 5 MB and a file under 1 GB.
-        $limit = if ($OutFile) { '1073741824' } else { '5000000' }
-        $curlArgs = @('-L', '--fail', '--silent', '--show-error', '--proto', '=https', '--proto-redir', '=https', '--max-filesize', $limit, '--max-time', $TimeoutSeconds, '-A', $script:SuiteUpdateUserAgent)
+    if ($Url -notmatch '^https://') { throw ('Only https addresses are allowed: {0}' -f $Url) }
+    # Add TLS 1.2 to what the process allows. A plain assignment would remove TLS 1.3 and every other setting of the process.
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $limit = $(if ($OutFile) { 1073741824 } else { 5000000 })
+    $curl = Get-SuiteCurlPath
+    if ($curl) {
+        $curlArgs = @('-L', '--fail', '--silent', '--show-error', '--proto', '=https', '--proto-redir', '=https', '--max-redirs', '5',
+            '--max-filesize', [string]$limit, '--max-time', [string]$TimeoutSeconds, '-A', $script:SuiteUpdateUserAgent)
         if ($OutFile) { $curlArgs += @('-o', $OutFile) }
         $curlArgs += $Url
-        $out = & $curlPath @curlArgs 2>&1
-        if ($LASTEXITCODE -ne 0) { throw ('Download failed (curl exit {0}): {1}' -f $LASTEXITCODE, $Url) }
+        $result = Invoke-SuiteCurl -FilePath $curl -ArgumentList $curlArgs -CancelState $CancelState -TimeoutSeconds $TimeoutSeconds
+        if ($result.ExitCode -ne 0) { throw ('Download failed (curl exit {0}): {1}' -f $result.ExitCode, $Url) }
         if ($OutFile) { return $OutFile }
-        return (($out | ForEach-Object { [string]$_ }) -join "`n")
+        if ($result.StdOut.Length -gt $limit) { throw ('The download is over the size limit: {0}' -f $Url) }
+        return [string]$result.StdOut
     }
     if ($OutFile) {
-        Invoke-WebRequest -Uri $Url -OutFile $OutFile -UseBasicParsing -TimeoutSec $TimeoutSeconds -Headers @{ 'User-Agent' = $script:SuiteUpdateUserAgent } -ErrorAction Stop
+        Invoke-WebRequest -Uri $Url -OutFile $OutFile -UseBasicParsing -TimeoutSec $TimeoutSeconds -MaximumRedirection 3 -Headers @{ 'User-Agent' = $script:SuiteUpdateUserAgent } -ErrorAction Stop
+        if ((Get-Item -LiteralPath $OutFile).Length -gt $limit) { Remove-Item -LiteralPath $OutFile -Force -ErrorAction SilentlyContinue; throw ('The download is over the size limit: {0}' -f $Url) }
         return $OutFile
     }
-    $resp = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec $TimeoutSeconds -Headers @{ 'User-Agent' = $script:SuiteUpdateUserAgent } -ErrorAction Stop
-    return [string]$resp.Content
+    $resp = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec $TimeoutSeconds -MaximumRedirection 3 -Headers @{ 'User-Agent' = $script:SuiteUpdateUserAgent } -ErrorAction Stop
+    $text = [string]$resp.Content
+    if ($text.Length -gt $limit) { throw ('The download is over the size limit: {0}' -f $Url) }
+    return $text
 }
 
 function Get-SuiteLatestRelease {
@@ -3982,7 +4171,8 @@ function Get-SuiteUpdateState {
         }
         catch { $state.Error = $_.Exception.Message }
     }
-    if (-not $state.Latest -and $cache -and $cache.LatestVersion) {
+    # The cache is a file that any process of the user can write, so its version must have the form of a suite version.
+    if (-not $state.Latest -and $cache -and ([string]$cache.LatestVersion) -match $script:SuiteUpdateVersionPattern) {
         $state.Latest = [string]$cache.LatestVersion
         $state.ReleaseUrl = [string]$cache.ReleaseUrl
     }
@@ -3992,24 +4182,68 @@ function Get-SuiteUpdateState {
     return $state
 }
 
-function Assert-SuiteSignerNotRevoked {
-    # Throws when the signer chain of a file is revoked or explicitly distrusted. A revocation server that cannot be reached gives
-    # no answer and does not stop the update.
-    param([Parameter(Mandatory)]$Certificate, [string]$Name = 'the installer')
+function Get-SuiteUpdateVerifiedTable {
+    # The installers that Get-SuiteUpdateDownload verified, as path -> SHA-256 (lower case). The table lives in the process, not
+    # in the module, because the download runs in a runspace of its own (own module instance) and the start of the installer
+    # runs on the UI thread.
+    $key = 'AppPackagerSuite.UpdateVerified'
+    $table = [AppDomain]::CurrentDomain.GetData($key)
+    if (-not $table) {
+        $fresh = [hashtable]::Synchronized((New-Object System.Collections.Hashtable([System.StringComparer]::OrdinalIgnoreCase)))
+        [AppDomain]::CurrentDomain.SetData($key, $fresh)
+        $table = [AppDomain]::CurrentDomain.GetData($key)
+    }
+    return $table
+}
+
+function Get-SuiteCertificateChainHash {
+    # The SHA-256 of each certificate in the chain of a certificate, the certificate itself first and the root last, in
+    # upper case. The chain is built without a revocation check and without a trust decision.
+    param([Parameter(Mandatory)]$Certificate)
     $chain = New-Object System.Security.Cryptography.X509Certificates.X509Chain
+    $chain.ChainPolicy.RevocationMode = [System.Security.Cryptography.X509Certificates.X509RevocationMode]::NoCheck
+    $chain.ChainPolicy.VerificationFlags = [System.Security.Cryptography.X509Certificates.X509VerificationFlags]::AllFlags
+    $sha = [System.Security.Cryptography.SHA256]::Create()
     try {
-        $chain.ChainPolicy.RevocationMode = [System.Security.Cryptography.X509Certificates.X509RevocationMode]::Online
-        $chain.ChainPolicy.RevocationFlag = [System.Security.Cryptography.X509Certificates.X509RevocationFlag]::ExcludeRoot
-        $chain.ChainPolicy.UrlRetrievalTimeout = [TimeSpan]::FromSeconds(15)
-        [void]$chain.Build($Certificate)
-        $bad = [System.Security.Cryptography.X509Certificates.X509ChainStatusFlags]::Revoked -bor [System.Security.Cryptography.X509Certificates.X509ChainStatusFlags]::ExplicitDistrust
-        foreach ($status in $chain.ChainStatus) {
-            if (($status.Status -band $bad) -ne 0) { throw ('The signature certificate of {0} is revoked or distrusted ({1}).' -f $Name, $status.Status) }
+        [void]$chain.Build([System.Security.Cryptography.X509Certificates.X509Certificate2]$Certificate)
+        foreach ($element in $chain.ChainElements) {
+            [BitConverter]::ToString($sha.ComputeHash($element.Certificate.RawData)).Replace('-', '')
         }
     }
-    finally {
-        $chain.Reset()
-        if ($chain -is [System.IDisposable]) { $chain.Dispose() }
+    finally { $sha.Dispose(); $chain.Reset() }
+}
+
+function Get-SuiteCertificateChainStatus {
+    # The status flags of the chain of a certificate, with an online revocation check of every certificate but the root.
+    param([Parameter(Mandatory)]$Certificate)
+    $chain = New-Object System.Security.Cryptography.X509Certificates.X509Chain
+    $chain.ChainPolicy.RevocationMode = [System.Security.Cryptography.X509Certificates.X509RevocationMode]::Online
+    $chain.ChainPolicy.RevocationFlag = [System.Security.Cryptography.X509Certificates.X509RevocationFlag]::ExcludeRoot
+    $chain.ChainPolicy.UrlRetrievalTimeout = [TimeSpan]::FromSeconds(15)
+    try {
+        [void]$chain.Build([System.Security.Cryptography.X509Certificates.X509Certificate2]$Certificate)
+        foreach ($status in $chain.ChainStatus) { $status.Status }
+    }
+    finally { $chain.Reset() }
+}
+
+function Assert-SuiteSignerPinned {
+    # Throws when no certificate above the signing certificate is one of the pinned authorities.
+    param([Parameter(Mandatory)]$Certificate, [Parameter(Mandatory)][string]$Name)
+    $above = @(Get-SuiteCertificateChainHash -Certificate $Certificate | Select-Object -Skip 1)
+    foreach ($hash in $above) {
+        if ($script:SuiteUpdateIssuerPins -contains ([string]$hash).ToUpperInvariant()) { return }
+    }
+    throw ('The signing certificate of {0} was not issued by a pinned authority.' -f $Name)
+}
+
+function Assert-SuiteSignerNotRevoked {
+    # Throws when the signing certificate or a certificate above it is revoked. A revocation server that does not answer
+    # gives no answer, and the update goes on: only a positive revoked answer stops it.
+    param([Parameter(Mandatory)]$Certificate, [Parameter(Mandatory)][string]$Name)
+    $stop = [int]([System.Security.Cryptography.X509Certificates.X509ChainStatusFlags]::Revoked -bor [System.Security.Cryptography.X509Certificates.X509ChainStatusFlags]::ExplicitDistrust)
+    foreach ($flag in @(Get-SuiteCertificateChainStatus -Certificate $Certificate)) {
+        if (([int]$flag -band $stop) -ne 0) { throw ('The signing certificate of {0} is revoked.' -f $Name) }
     }
 }
 
@@ -4018,23 +4252,43 @@ function Get-SuiteUpdateDownload {
     .SYNOPSIS
         Downloads SuiteSetup-<Version>.exe and checksums.txt from the suite
         release and verifies the hash and the Authenticode signature.
+    .DESCRIPTION
+        The version must have the form YYYY.MM.DD.BBBB. The files go to a new folder under
+        %LOCALAPPDATA%\AppPackagerSuite\update (a folder of the user, not the shared temp folder). The signature must be Valid,
+        carry a timestamp, name the suite signer, chain to a pinned authority and not be revoked. The SHA-256 of the verified
+        file is recorded for Start-SuiteUpdateInstaller. CancelState is the synchronized hashtable of Invoke-SuiteUiWork:
+        when its Cancel key turns true, the download stops.
     .OUTPUTS
         The installer path. Throws when the download, the hash or the
         signature fails; a failed file is deleted.
     #>
     param(
-        [Parameter(Mandatory)][string]$Version,
+        [Parameter(Mandatory)][AllowEmptyString()][string]$Version,
         [string]$Repo = $script:SuiteUpdateRepo,
-        [string]$Folder = (Join-Path ([IO.Path]::GetTempPath()) ('suite-update-' + [guid]::NewGuid().ToString('N')))
+        [string]$Folder = '',
+        $CancelState = $null
     )
+    if ($Version -notmatch $script:SuiteUpdateVersionPattern) { throw ('"{0}" is not a suite version.' -f $Version) }
+    if ($Repo -notmatch '\A[A-Za-z0-9._-]+/[A-Za-z0-9._-]+\z') { throw ('"{0}" is not a repository name.' -f $Repo) }
+    if (-not $Folder) {
+        $updateRoot = Join-Path (Join-Path $env:LOCALAPPDATA 'AppPackagerSuite') 'update'
+        # Folders of earlier updates that never ran stay behind. A folder that is older than two days is not in use.
+        if (Test-Path -LiteralPath $updateRoot -PathType Container) {
+            foreach ($old in @(Get-ChildItem -LiteralPath $updateRoot -Directory -ErrorAction SilentlyContinue)) {
+                if ($old.LastWriteTimeUtc -lt (Get-Date).ToUniversalTime().AddDays(-2)) { Remove-Item -LiteralPath $old.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+            }
+        }
+        $Folder = Join-Path $updateRoot ([guid]::NewGuid().ToString('N'))
+    }
     if (-not (Test-Path -LiteralPath $Folder)) { New-Item -ItemType Directory -Path $Folder -Force | Out-Null }
     $name = 'SuiteSetup-{0}.exe' -f $Version
     $base = 'https://github.com/{0}/releases/download/v{1}/' -f $Repo, $Version
     $exe = Join-Path $Folder $name
     $sums = Join-Path $Folder 'checksums.txt'
+    $verified = $false
     try {
-        $null = Invoke-SuiteHttpGet -Url ($base + $name) -OutFile $exe -TimeoutSeconds 300
-        $null = Invoke-SuiteHttpGet -Url ($base + 'checksums.txt') -OutFile $sums -TimeoutSeconds 60
+        $null = Invoke-SuiteHttpGet -Url ($base + $name) -OutFile $exe -TimeoutSeconds 300 -CancelState $CancelState
+        $null = Invoke-SuiteHttpGet -Url ($base + 'checksums.txt') -OutFile $sums -TimeoutSeconds 60 -CancelState $CancelState
         $expected = ''
         foreach ($line in (Get-Content -LiteralPath $sums)) {
             if ($line -match ('^([0-9a-fA-F]{64})\s+\*?' + [regex]::Escape($name) + '\s*$')) { $expected = $Matches[1].ToLowerInvariant(); break }
@@ -4044,18 +4298,24 @@ function Get-SuiteUpdateDownload {
         if ($actual -ne $expected) { throw ('SHA256 mismatch for {0}' -f $name) }
         $sig = Get-AuthenticodeSignature -LiteralPath $exe
         if ($sig.Status -ne 'Valid') { throw ('Signature of {0} is {1}' -f $name, $sig.Status) }
+        if (-not $sig.TimeStamperCertificate) { throw ('Signature of {0} has no timestamp' -f $name) }
         $subject = ''
         if ($sig.SignerCertificate) { $subject = [string]$sig.SignerCertificate.Subject }
         if (-not $subject.StartsWith($script:SuiteUpdateSigner + ',') -and $subject -ne $script:SuiteUpdateSigner) {
             throw ('Signer of {0} is {1}, not {2}' -f $name, $subject, $script:SuiteUpdateSigner)
         }
+        Assert-SuiteSignerPinned -Certificate $sig.SignerCertificate -Name $name
         Assert-SuiteSignerNotRevoked -Certificate $sig.SignerCertificate -Name $name
-        $script:SuiteUpdateVerified[$exe] = $actual
+        $table = Get-SuiteUpdateVerifiedTable
+        $table[[System.IO.Path]::GetFullPath($exe)] = $actual
+        $verified = $true
         return $exe
     }
-    catch {
-        Remove-Item -LiteralPath $exe -Force -ErrorAction SilentlyContinue
-        throw
+    finally {
+        if (-not $verified) {
+            Remove-Item -LiteralPath $exe -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $sums -Force -ErrorAction SilentlyContinue
+        }
     }
 }
 
@@ -4081,6 +4341,16 @@ function ConvertTo-SuiteNativeArgument {
     return $builder.ToString()
 }
 
+function Get-SuiteUpdateSignatureLine {
+    # The lines of the update script that check the signature of the installer once more, just before it runs. The lines set $sigOk.
+    param([Parameter(Mandatory)][string]$Signer)
+    @(
+        '$sig = Get-AuthenticodeSignature -LiteralPath $installer'
+        '$subject = ''''; if ($sig.SignerCertificate) { $subject = [string]$sig.SignerCertificate.Subject }'
+        ('$sigOk = ($sig.Status -eq ''Valid'') -and ($null -ne $sig.TimeStamperCertificate) -and ($subject -eq ''{0}'' -or $subject.StartsWith(''{0},''))' -f $Signer)
+    )
+}
+
 function Start-SuiteUpdateInstaller {
     <#
     .SYNOPSIS
@@ -4088,44 +4358,69 @@ function Start-SuiteUpdateInstaller {
         exited, then relaunches the given script. The caller closes its
         window right after this returns.
     .DESCRIPTION
-        The installer replaces the folder the caller runs from, so a
-        detached child waits on the caller's process id (bounded), runs the
-        setup with /S, waits for it, and starts the relaunch script.
+        Only a file that Get-SuiteUpdateDownload verified runs, and only when its SHA-256 is still the verified one. A detached
+        child (Windows PowerShell from the system folder) waits on the caller's process id (bounded), checks the hash and the
+        signature once more, runs the setup with /S for at most 10 minutes, deletes the installer, checksums.txt and its own
+        script, and starts the relaunch script when the setup returned 0. The script sits beside the installer, in the folder
+        of the user that the download made.
     #>
     param(
         [Parameter(Mandatory)][string]$InstallerPath,
         [int]$WaitForProcessId = $PID,
         [AllowEmptyString()][string]$Relaunch = ''
     )
-    if (-not (Test-Path -LiteralPath $InstallerPath)) { throw ('Installer not found: {0}' -f $InstallerPath) }
-    # Every value that enters the generated script goes through the escape that covers the apostrophe and the typographic quotes
-    # U+2018 to U+201B, which PowerShell reads as single quotes too.
+    if (-not (Test-Path -LiteralPath $InstallerPath -PathType Leaf)) { throw ('Installer not found: {0}' -f $InstallerPath) }
+    $full = [System.IO.Path]::GetFullPath($InstallerPath)
+    $table = Get-SuiteUpdateVerifiedTable
+    $recorded = [string]$table[$full]
+    if (-not $recorded) { throw ('The installer was not verified by Get-SuiteUpdateDownload: {0}' -f $full) }
+    $hash = (Get-FileHash -LiteralPath $full -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($hash -ne $recorded) {
+        Remove-Item -LiteralPath $full -Force -ErrorAction SilentlyContinue
+        throw ('The installer changed after it was verified: {0}' -f $full)
+    }
     $escape = { param([string]$Text) [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($Text) }
-    $quotedInstaller = & $escape $InstallerPath
-    $verifiedHash = ''
-    if ($script:SuiteUpdateVerified.ContainsKey($InstallerPath)) { $verifiedHash = [string]$script:SuiteUpdateVerified[$InstallerPath] }
-    if (-not $verifiedHash) { throw ('The installer {0} was not verified by Get-SuiteUpdateDownload, so it is not started.' -f $InstallerPath) }
-    $signer = & $escape $script:SuiteUpdateSigner
+    $bootstrap = Join-Path (Split-Path -Parent $full) ('suite-update-' + [guid]::NewGuid().ToString('N') + '.ps1')
+    $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $lines = @(
-        ('Wait-Process -Id {0} -Timeout 120 -ErrorAction SilentlyContinue' -f $WaitForProcessId)
-        # The file is checked again in the child, right before it runs: the wait above leaves time for another process to swap it.
-        ("`$installer = '{0}'" -f $quotedInstaller)
-        ("`$expectedHash = '{0}'" -f $verifiedHash)
-        '$sig = Get-AuthenticodeSignature -LiteralPath $installer'
-        ('if ($sig.Status -ne ' + "'Valid'" + ' -or -not $sig.SignerCertificate -or -not ($sig.SignerCertificate.Subject -eq ' + ("'{0}'" -f $signer) + ' -or $sig.SignerCertificate.Subject.StartsWith(' + ("'{0},'" -f $signer) + '))) { exit 1 }')
-        'if ($expectedHash -and (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash -ne $expectedHash) { exit 1 }'
-        ('$p = Start-Process -FilePath $installer -ArgumentList ' + "'/S'" + ' -PassThru -Wait')
+        '$ErrorActionPreference = ''Stop'''
+        '# A parent that runs PowerShell 7 hands down its module folders, and Windows PowerShell cannot load its own modules from them.'
+        '$env:PSModulePath = (Join-Path $env:ProgramFiles ''WindowsPowerShell\Modules''), (Join-Path $env:SystemRoot ''System32\WindowsPowerShell\v1.0\Modules'') -join '';'''
+        ('$installer = ''{0}''' -f (& $escape $full))
+        ('$expectedHash = ''{0}''' -f $hash)
+        ('$bootstrapFile = ''{0}''' -f (& $escape $bootstrap))
+        '$code = 1'
+        '$hold = $null'
+        'try {'
+        ('    Wait-Process -Id {0} -Timeout 120 -ErrorAction SilentlyContinue' -f $WaitForProcessId)
+        '    $sigOk = $false'
+        '    # Held open (read share only) from the checks to the start, so that no other process can write to the file in between.'
+        '    $hold = [System.IO.File]::Open($installer, ''Open'', ''Read'', ''Read'')'
+    )
+    $lines += @(Get-SuiteUpdateSignatureLine -Signer (& $escape $script:SuiteUpdateSigner) | ForEach-Object { '    ' + $_ })
+    $lines += @(
+        '    $hashOk = ((Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash.ToLowerInvariant() -eq $expectedHash)'
+        '    if ($sigOk -and $hashOk) {'
+        '        $p = Start-Process -FilePath $installer -ArgumentList ''/S'' -PassThru'
+        '        if ($p.WaitForExit(600000)) { $code = $p.ExitCode } else { try { $p.Kill() } catch { $null = $_ } }'
+        '    }'
+        '}'
+        'catch { $code = 1 }'
+        'finally {'
+        '    if ($hold) { $hold.Dispose() }'
+        '    Remove-Item -LiteralPath $installer -Force -ErrorAction SilentlyContinue'
+        '    Remove-Item -LiteralPath (Join-Path (Split-Path -Parent $installer) ''checksums.txt'') -Force -ErrorAction SilentlyContinue'
+        '    Remove-Item -LiteralPath $bootstrapFile -Force -ErrorAction SilentlyContinue'
+        '    try { [System.IO.Directory]::Delete((Split-Path -Parent $installer)) } catch { $null = $_ }'
+        '}'
     )
     if ($Relaunch) {
         $quotedRelaunch = & $escape (ConvertTo-SuiteNativeArgument -Value $Relaunch)
-        $powershell = & $escape (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe')
-        $lines += ('if ($p.ExitCode -eq 0) { Start-Process -FilePath ' + "'" + $powershell + "'" + ' -ArgumentList ' + "'-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File','" + $quotedRelaunch + "'" + ' }')
+        $lines += ('if ($code -eq 0) {{ Start-Process -FilePath ''{0}'' -ArgumentList ''-NoProfile'',''-NonInteractive'',''-ExecutionPolicy'',''Bypass'',''-File'',''{1}'' }}' -f (& $escape $powershell), $quotedRelaunch)
     }
-    $bootstrap = Join-Path ([IO.Path]::GetTempPath()) ('suite-update-' + [guid]::NewGuid().ToString('N') + '.ps1')
-    Set-Content -LiteralPath $bootstrap -Value ($lines -join "`r`n") -Encoding UTF8
-    # The system copy of Windows PowerShell, by its full path: the search order never picks another file of that name.
-    $systemPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-    Start-Process -FilePath $systemPowerShell -ArgumentList '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', (ConvertTo-SuiteNativeArgument -Value $bootstrap) | Out-Null
+    # A byte order mark, so that Windows PowerShell 5.1 reads a path with non-ASCII characters right, also when this process is PowerShell 7.
+    [System.IO.File]::WriteAllText($bootstrap, ($lines -join "`r`n"), (New-Object System.Text.UTF8Encoding($true)))
+    Start-Process -FilePath $powershell -ArgumentList '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', (ConvertTo-SuiteNativeArgument -Value $bootstrap) | Out-Null
     return $bootstrap
 }
 
@@ -4566,7 +4861,7 @@ function Read-SuiteMigrationJson {
     param([Parameter(Mandatory)][string]$Path)
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
     try {
-        $text = [IO.File]::ReadAllText($Path)
+        $text = Read-SuiteTextFile -Path $Path -MaxBytes 20971520
         if ([string]::IsNullOrWhiteSpace($text)) { return $null }
         $splat = @{}
         if ((Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind')) { $splat['DateKind'] = 'String' }
