@@ -451,15 +451,11 @@ function Invoke-StageAdobeReader {
     if (-not (Test-Path -LiteralPath $sevenZip)) {
         throw "7-Zip not found at $sevenZip - required to extract Adobe enterprise installer. Install 7-Zip or verify detection in Options, Tools."
     }
-    $extractProc = $null
-    try {
-        $extractProc = Start-Process -FilePath $sevenZip -ArgumentList @('x', ('"-o{0}"' -f $localContentPath), '-y', ('"{0}"' -f $localExe)) -Wait -PassThru -NoNewWindow
-        if ($extractProc.ExitCode -ne 0) {
-            throw "7-Zip extraction failed with exit code $($extractProc.ExitCode)"
-        }
-    }
-    finally {
-        if ($extractProc) { try { $extractProc.Dispose() } catch { <# Disposing the process object is cleanup. #> $null = $_ } }
+    # 7-Zip runs with its input closed and a time limit: an archive that asks for a password or never ends cannot hold the run.
+    $extractRun = Invoke-BoundedProcess -FilePath $sevenZip -ArgumentList @('x', ('-o' + $localContentPath), '-y', $localExe) -TimeoutSec 900
+    if ($extractRun.TimedOut) { throw "7-Zip extraction did not finish in 900 seconds and was stopped." }
+    if ($extractRun.ExitCode -ne 0) {
+        throw "7-Zip extraction failed with exit code $($extractRun.ExitCode)"
     }
 
     if ($installPlan.Mode -eq 'FullExePlusPatch') {

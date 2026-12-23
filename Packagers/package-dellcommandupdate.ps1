@@ -141,20 +141,24 @@ function Expand-DellCatalog {
         New-Item -ItemType Directory -Path $d -Force -ErrorAction Stop | Out-Null
     }
 
-    & $expand $cabPath "-F:*" $stage1 | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "Failed to expand Dell catalog cab: $cabPath" }
+    # expand.exe runs with a time limit, and what it writes is measured before anything reads it.
+    $maxCatalogBytes = 200MB
+    $run = Invoke-BoundedProcess -FilePath $expand -ArgumentList @($cabPath, '-F:*', $stage1) -TimeoutSec 120
+    if ($run.TimedOut -or $run.ExitCode -ne 0) { throw "Failed to expand Dell catalog cab: $cabPath" }
 
     $inner = Get-ChildItem -LiteralPath $stage1 -File | Sort-Object Length -Descending | Select-Object -First 1
     if (-not $inner) { throw "Dell catalog cab expanded to nothing." }
+    if ($inner.Length -gt $maxCatalogBytes) { throw "Dell catalog cab expanded to more than $maxCatalogBytes bytes." }
 
     # The outer cab may already yield the XML; only expand again when the
     # extracted file is itself a cab (MSCF signature).
     $sig = Get-FileHeaderBytes -Path $inner.FullName -Count 4
     if ($sig.Count -ge 4 -and $sig[0] -eq 0x4D -and $sig[1] -eq 0x53 -and $sig[2] -eq 0x43 -and $sig[3] -eq 0x46) {
-        & $expand $inner.FullName "-F:*" $stage2 | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw "Failed to expand inner Dell catalog cab." }
+        $run = Invoke-BoundedProcess -FilePath $expand -ArgumentList @($inner.FullName, '-F:*', $stage2) -TimeoutSec 120
+        if ($run.TimedOut -or $run.ExitCode -ne 0) { throw "Failed to expand inner Dell catalog cab." }
         $inner = Get-ChildItem -LiteralPath $stage2 -File | Sort-Object Length -Descending | Select-Object -First 1
         if (-not $inner) { throw "Inner Dell catalog cab expanded to nothing." }
+        if ($inner.Length -gt $maxCatalogBytes) { throw "Inner Dell catalog cab expanded to more than $maxCatalogBytes bytes." }
     }
 
     return $inner.FullName

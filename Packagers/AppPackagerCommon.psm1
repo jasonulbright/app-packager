@@ -501,6 +501,10 @@ function Assert-InstallerSignature {
     if ($signature.Status -ne 'Valid') {
         & $fail ("The installer {0} has no valid Authenticode signature (status: {1}). It may be damaged or not from the vendor. Nothing was staged." -f $name, $signature.Status)
     }
+    $verdict = Get-InstallerTrustVerdict -SignatureStatus ([string]$signature.Status) -HasSigner ($null -ne $signature.SignerCertificate) -ChainStatusFlags (Get-SignerChainStatusFlags -Certificate $signature.SignerCertificate)
+    if ($verdict.State -eq 'Refuse') {
+        & $fail ("The installer {0} has an Authenticode signature that does not pass (status: {1}). Nothing was staged." -f $name, $verdict.Reason)
+    }
     $subject = [string]$signature.SignerCertificate.Subject
     $cn = ''
     if ($subject -match '(?:^|,\s*)CN=(?:"(?<q>[^"]+)"|(?<n>[^,]+))') { $cn = if ($Matches['q']) { $Matches['q'] } else { $Matches['n'] } }
@@ -902,39 +906,156 @@ Export-ModuleMember -Function Register-ReleaseAssetDigest, Register-DownloadDige
 # The Authenticode result of each installer that Invoke-DownloadWithRetry checked in this session, by file name (lower case).
 $script:DownloadSignatures = @{}
 
+# The file types whose embedded Authenticode signature is checked: executables, installer packages and patches, update and cab
+# packages, and app packages.
+$script:SignedFileExtensions = @('.exe', '.dll', '.msi', '.msp', '.msm', '.msu', '.cab', '.msix', '.msixbundle', '.appx', '.appxbundle')
+
+function Get-InstallerTrustVerdict {
+    <#
+    .SYNOPSIS
+        The decision of the signature rule for one file, from the Authenticode status and the chain status of the signer.
+    .DESCRIPTION
+        A signed file is refused only for a bad digest (HashMismatch) or for a signer chain that is revoked or distrusted. A file
+        with no signature is Unsigned and goes on as before. A signature that does not chain to a trusted root on this computer,
+        an expired certificate and a signature that cannot be read are Unverifiable: they warn and do not refuse, because they
+        depend on this computer and show no change of the file. A chain whose revocation cannot be asked (offline) is not
+        refused. Returns an object with State (Valid, Unsigned, Unverifiable or Refuse) and Reason.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$SignatureStatus,
+        [bool]$HasSigner = $true,
+        [int]$ChainStatusFlags = 0
+    )
+    $revoked = [int][System.Security.Cryptography.X509Certificates.X509ChainStatusFlags]::Revoked
+    $distrust = [int][System.Security.Cryptography.X509Certificates.X509ChainStatusFlags]::ExplicitDistrust
+    if ($SignatureStatus -eq 'NotSigned' -or -not $HasSigner) {
+        $state = if ($SignatureStatus -eq 'NotSigned') { 'Unsigned' } else { 'Unverifiable' }
+        return [pscustomobject]@{ State = $state; Reason = $SignatureStatus }
+    }
+    if ($SignatureStatus -eq 'HashMismatch') { return [pscustomobject]@{ State = 'Refuse'; Reason = 'HashMismatch' } }
+    if (($ChainStatusFlags -band $revoked) -ne 0) { return [pscustomobject]@{ State = 'Refuse'; Reason = 'Revoked' } }
+    if (($ChainStatusFlags -band $distrust) -ne 0) { return [pscustomobject]@{ State = 'Refuse'; Reason = 'Distrusted' } }
+    if ($SignatureStatus -eq 'Valid') { return [pscustomobject]@{ State = 'Valid'; Reason = 'Valid' } }
+    return [pscustomobject]@{ State = 'Unverifiable'; Reason = $SignatureStatus }
+}
+
+function Get-SignerChainStatusFlags {
+    <#
+    .SYNOPSIS
+        The combined chain status flags of a signer certificate, with an online revocation request for every certificate
+        below the root.
+    .DESCRIPTION
+        A revocation server that cannot be reached gives no answer (RevocationStatusUnknown or OfflineRevocation), which is not
+        a refusal. Returns the flags as an integer; 0 when the chain builds with no problem or cannot be built at all.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][System.Security.Cryptography.X509Certificates.X509Certificate2]$Certificate)
+    $chain = New-Object System.Security.Cryptography.X509Certificates.X509Chain
+    try {
+        $chain.ChainPolicy.RevocationMode = [System.Security.Cryptography.X509Certificates.X509RevocationMode]::Online
+        $chain.ChainPolicy.RevocationFlag = [System.Security.Cryptography.X509Certificates.X509RevocationFlag]::ExcludeRoot
+        $chain.ChainPolicy.UrlRetrievalTimeout = [TimeSpan]::FromSeconds(15)
+        [void]$chain.Build($Certificate)
+        $flags = 0
+        foreach ($status in $chain.ChainStatus) { $flags = $flags -bor [int]$status.Status }
+        return $flags
+    }
+    catch { return 0 }
+    finally {
+        $chain.Reset()
+        if ($chain -is [System.IDisposable]) { $chain.Dispose() }
+    }
+}
+
+function Get-SignerCommonName {
+    # The common name of a signer certificate subject, or the whole subject when it has none.
+    param([AllowEmptyString()][string]$Subject)
+    if ($Subject -match '(?:^|,\s*)CN=(?:"(?<q>[^"]+)"|(?<n>[^,]+))') { return $(if ($Matches['q']) { $Matches['q'] } else { $Matches['n'] }).Trim() }
+    return $Subject
+}
+
+function Assert-InstallerTrust {
+    <#
+    .SYNOPSIS
+        Applies the signature rule to one file and returns its signature record. Throws and removes the file when the rule
+        refuses it.
+    .DESCRIPTION
+        A signed file is checked and refused for a bad digest or for a signer chain that is revoked or distrusted (online
+        revocation request through X509Chain). An unsigned file passes as before. A signature that does not chain to a trusted
+        root only warns. The SHA-256 of the file is recorded only after a valid signature. With -ExpectedSigner the signer
+        common name or organization must be that name; with -RequireSigned an unsigned file is refused too.
+        Returns a hashtable with Status, Signer, Thumbprint and, for a valid signature, Sha256 and the checked path.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [string]$ExpectedSigner = '',
+        [switch]$RequireSigned,
+        [switch]$Quiet
+    )
+    $name = [System.IO.Path]::GetFileName($Path) -replace '\.refresh$', ''
+    $fail = {
+        param([string]$Message)
+        Remove-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+        throw $Message
+    }
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw ("The file {0} is missing, so its signature cannot be checked. Nothing was staged." -f $name) }
+    $signature = Get-AuthenticodeSignature -LiteralPath $Path
+    $status = [string]$signature.Status
+    $certificate = $signature.SignerCertificate
+    $flags = 0
+    if ($certificate -and $status -ne 'HashMismatch' -and $status -ne 'NotSigned') { $flags = Get-SignerChainStatusFlags -Certificate $certificate }
+    $verdict = Get-InstallerTrustVerdict -SignatureStatus $status -HasSigner ($null -ne $certificate) -ChainStatusFlags $flags
+    if ($verdict.State -eq 'Refuse') {
+        & $fail ("The download {0} has an Authenticode signature that does not pass (status: {1}). The file may be damaged or changed after signing. The file was removed and nothing was staged." -f $name, $verdict.Reason)
+    }
+    if ($verdict.State -eq 'Valid') {
+        $signer = Get-SignerCommonName -Subject ([string]$certificate.Subject)
+        if ($ExpectedSigner) {
+            $organization = ''
+            if ([string]$certificate.Subject -match '(?:^|,\s*)O=(?:"(?<q>[^"]+)"|(?<n>[^,]+))') { $organization = $(if ($Matches['q']) { $Matches['q'] } else { $Matches['n'] }).Trim() }
+            if ($signer -ne $ExpectedSigner -and $organization -ne $ExpectedSigner) {
+                & $fail ("The file {0} is signed by '{1}', not by '{2}'. The file was removed and nothing was staged." -f $name, $signer, $ExpectedSigner)
+            }
+        }
+        $thumbprint = [string]$certificate.Thumbprint
+        $sha256 = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
+        Write-Log ("Authenticode signature of {0}: Valid, signer {1}, thumbprint {2}." -f $name, $signer, $thumbprint) -Quiet:$Quiet
+        return @{ Status = 'Valid'; Signer = $signer; Thumbprint = $thumbprint; Sha256 = $sha256 }
+    }
+    if ($RequireSigned -or $ExpectedSigner) {
+        & $fail ("The file {0} has no valid Authenticode signature (status: {1}). It must be signed by {2}. The file was removed and nothing was staged." -f $name, $verdict.Reason, $(if ($ExpectedSigner) { $ExpectedSigner } else { 'its vendor' }))
+    }
+    if ($verdict.State -eq 'Unsigned') { Write-Log ("{0} is not signed; the file is not checked by signature." -f $name) -Level WARN -Quiet:$Quiet }
+    else { Write-Log ("The signature of {0} could not be checked (status: {1}); the file is not checked by signature." -f $name, $verdict.Reason) -Level WARN -Quiet:$Quiet }
+    return @{ Status = [string]$verdict.Reason; Signer = ''; Thumbprint = '' }
+}
+
 function Test-DownloadedInstallerSignature {
     <#
     .SYNOPSIS
-        Checks the Authenticode signature of a downloaded installer and records the signer and the thumbprint.
+        Checks the Authenticode signature of a downloaded file with the signature rule and records the signer and the
+        thumbprint.
     .DESCRIPTION
-        Applies to MSI, EXE, MSIX and APPX files. A valid signature is logged with its signer and thumbprint. An unsigned
-        file logs a warning and goes on. A signature that fails (HashMismatch, NotTrusted, Revoked) removes the file and
-        stops with a clear message. No signer name is pinned here: a packager that pins one calls Assert-InstallerSignature.
+        Applies to EXE, DLL, MSI, MSP, MSM, MSU, CAB, MSIX and APPX files. -Extension names the type when the file has a
+        side name such as a .refresh file. The rule is in Assert-InstallerTrust: a bad digest or a revoked or distrusted
+        chain removes the file and stops; an unsigned file passes with a warning.
     #>
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$Path, [switch]$Quiet)
-    $ext = [System.IO.Path]::GetExtension($Path).ToLowerInvariant()
-    if ($ext -notin '.msi', '.exe', '.msix', '.msixbundle', '.appx', '.appxbundle') { return }
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [string]$Extension = '',
+        [string]$ExpectedSigner = '',
+        [switch]$RequireSigned,
+        [switch]$Quiet
+    )
+    $ext = if ($Extension) { $Extension.ToLowerInvariant() } else { [System.IO.Path]::GetExtension($Path).ToLowerInvariant() }
+    if ($script:SignedFileExtensions -notcontains $ext) { return }
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return }
-    $name = [System.IO.Path]::GetFileName($Path)
-    $signature = Get-AuthenticodeSignature -LiteralPath $Path
-    $status = [string]$signature.Status
-    if ($status -eq 'Valid') {
-        $subject = [string]$signature.SignerCertificate.Subject
-        $signer = $subject
-        if ($subject -match '(?:^|,\s*)CN=(?:"(?<q>[^"]+)"|(?<n>[^,]+))') { $signer = $(if ($Matches['q']) { $Matches['q'] } else { $Matches['n'] }).Trim() }
-        $thumbprint = [string]$signature.SignerCertificate.Thumbprint
-        $script:DownloadSignatures[$name.ToLowerInvariant()] = @{ Status = 'Valid'; Signer = $signer; Thumbprint = $thumbprint }
-        Write-Log ("Authenticode signature of {0}: Valid, signer {1}, thumbprint {2}." -f $name, $signer, $thumbprint) -Quiet:$Quiet
-        return
-    }
-    if ($status -in 'HashMismatch', 'NotTrusted', 'Revoked') {
-        Remove-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
-        throw ("The download {0} has an Authenticode signature that does not pass (status: {1}). The file may be damaged or changed after signing. The file was removed and nothing was staged." -f $name, $status)
-    }
-    $script:DownloadSignatures[$name.ToLowerInvariant()] = @{ Status = $status; Signer = ''; Thumbprint = '' }
-    if ($status -eq 'NotSigned') { Write-Log ("{0} is not signed; the file is not checked by signature." -f $name) -Level WARN -Quiet:$Quiet }
-    else { Write-Log ("The signature of {0} could not be checked (status: {1}); the file is not checked by signature." -f $name, $status) -Level WARN -Quiet:$Quiet }
+    $name = [System.IO.Path]::GetFileName($Path) -replace '\.refresh$', ''
+    $record = Assert-InstallerTrust -Path $Path -ExpectedSigner $ExpectedSigner -RequireSigned:$RequireSigned -Quiet:$Quiet
+    $script:DownloadSignatures[$name.ToLowerInvariant()] = $record
 }
 
 function Get-RecordedInstallerSignature {
@@ -946,7 +1067,7 @@ function Get-RecordedInstallerSignature {
     if ($script:DownloadSignatures.ContainsKey($key)) { return $script:DownloadSignatures[$key] }
     return $null
 }
-Export-ModuleMember -Function Test-DownloadedInstallerSignature, Get-RecordedInstallerSignature
+Export-ModuleMember -Function Test-DownloadedInstallerSignature, Get-RecordedInstallerSignature, Assert-InstallerTrust, Get-InstallerTrustVerdict, Get-SignerChainStatusFlags, Expand-ArchiveBounded, Read-BoundedText, ConvertTo-SafeXml, Invoke-BoundedProcess, Assert-StageManifestTrusted, Get-StageFolderTrustProblem
 
 function Invoke-CurlDownload {
     <#
@@ -1169,10 +1290,24 @@ function Invoke-DownloadWithRetry {
 
         [ValidateRange(0, 3600)][int]$MaxTimeSec = 0,
 
+        # The type that the signature check reads when the file has a side name (a .refresh file), and the signer that the
+        # signature must name. -RequireSigned refuses an unsigned file.
+        [string]$SignatureExtension = '',
+        [string]$ExpectedSigner = '',
+        [switch]$RequireSigned,
+
+        # The most bytes that the transfer may deliver; curl stops a larger file. A download that stays below a minimum
+        # speed for the stall time is stopped too.
+        [long]$MaxFileBytes = 8589934592,
+
         [switch]$Quiet
     )
 
     $Url = ConvertTo-SafeCurlUrl $Url
+    $signatureArgs = @{ Quiet = $Quiet }
+    if ($SignatureExtension) { $signatureArgs['Extension'] = $SignatureExtension }
+    if ($ExpectedSigner) { $signatureArgs['ExpectedSigner'] = $ExpectedSigner }
+    if ($RequireSigned) { $signatureArgs['RequireSigned'] = $true }
     if ($ConnectTimeoutSec -lt 0) { $ConnectTimeoutSec = if ($script:VersionQueryMode -or $env:APP_PACKAGER_VERSION_QUERY -eq '1') { 30 } else { 0 } }
 
     $maxAttempts = 1 + $RetryCount
@@ -1194,14 +1329,17 @@ function Invoke-DownloadWithRetry {
             $curlLimit = [int][math]::Max(1, [math]::Floor($MaxTimeSec - $total.Elapsed.TotalSeconds))
             $limitArgs += @('--max-time', [string]$curlLimit)
         }
-        $allArgs = @('-L', '--fail', '--silent', '--show-error') + $limitArgs + $ExtraCurlArgs + @('-o', $OutFile, $Url)
+        # A redirect of an https address stays on https. The size and the stall limits end a transfer that never finishes.
+        $protoArgs = @('--globoff', '--max-filesize', [string]$MaxFileBytes, '--speed-limit', '1024', '--speed-time', '120')
+        if ($Url -match '^(?i)https://') { $protoArgs += @('--proto-redir', '=https') }
+        $allArgs = @('-L', '--fail', '--silent', '--show-error') + $protoArgs + $limitArgs + $ExtraCurlArgs + @('-o', $OutFile, $Url)
         $curlTimer = [System.Diagnostics.Stopwatch]::StartNew()
         $exitCode = Invoke-CurlDownload -Arguments $allArgs
         $curlSeconds = $curlTimer.Elapsed.TotalSeconds
 
         if ($exitCode -eq 0) {
             Test-ReleaseAssetDigest -Url $Url -OutFile $OutFile -Quiet:$Quiet
-            Test-DownloadedInstallerSignature -Path $OutFile -Quiet:$Quiet
+            Test-DownloadedInstallerSignature -Path $OutFile @signatureArgs
             return
         }
 
@@ -1252,7 +1390,7 @@ function Invoke-DownloadWithRetry {
 
             Write-Log "Download succeeded through Invoke-WebRequest fallback." -Quiet:$Quiet
             Test-ReleaseAssetDigest -Url $Url -OutFile $OutFile -Quiet:$Quiet
-            Test-DownloadedInstallerSignature -Path $OutFile -Quiet:$Quiet
+            Test-DownloadedInstallerSignature -Path $OutFile @signatureArgs
             return
         }
         catch {
@@ -1460,7 +1598,9 @@ function Invoke-CachedDownloadToPath {
     if (Test-Path -LiteralPath $refresh) { Remove-Item -LiteralPath $refresh -Force -ErrorAction SilentlyContinue }
     Write-Log "Cached download present; refreshing only if newer." -Quiet:$Quiet
     try {
-        Invoke-DownloadWithRetry -Url $Url -OutFile $refresh -Quiet:$Quiet -ExtraCurlArgs @('-R', '-z', $OutFile)
+        # The side file has the extension .refresh: the signature check reads the type of the cache file, so a refresh gets the
+        # same check as the first download.
+        Invoke-DownloadWithRetry -Url $Url -OutFile $refresh -Quiet:$Quiet -ExtraCurlArgs @('-R', '-z', $OutFile) -SignatureExtension ([System.IO.Path]::GetExtension($OutFile))
     }
     catch {
         Write-Log ("Cached download kept; refresh failed: {0}" -f $_.Exception.Message) -Level WARN -Quiet:$Quiet
@@ -1716,6 +1856,26 @@ function Connect-CMSite {
     return (SuiteCommon\Connect-CMSite -SiteCode $SiteCode -SMSProvider $provider -SkipSiteVerification)
 }
 
+function Protect-StageFolder {
+    <#
+    .SYNOPSIS
+        Gives a folder that this run created a private ACL: no inherited rights, full control for SYSTEM, for Administrators and
+        for the current user.
+    .DESCRIPTION
+        A folder under C:\ inherits write rights for every signed-in user on a default Windows install. The stage tree holds the
+        installers, the wrappers and the manifest that the Package phase trusts, so another user must not write there. A failure
+        to set the ACL (a drive that is not NTFS) logs a warning and does not stop the run.
+    #>
+    param([Parameter(Mandatory)][string]$Path)
+    try {
+        $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        $icacls = Join-Path $env:SystemRoot 'System32\icacls.exe'
+        $null = & $icacls $Path '/inheritance:r' '/grant:r' '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' ('*{0}:(OI)(CI)F' -f $sid) 2>&1
+        if ($LASTEXITCODE -ne 0) { Write-Log ("The ACL of the stage folder {0} could not be set (icacls exit code {1}); it keeps the inherited rights." -f $Path, $LASTEXITCODE) -Level WARN }
+    }
+    catch { Write-Log ("The ACL of the stage folder {0} could not be set: {1}" -f $Path, $_.Exception.Message) -Level WARN }
+}
+
 function Initialize-Folder {
     param([Parameter(Mandatory)][string]$Path)
 
@@ -1723,11 +1883,258 @@ function Initialize-Folder {
     try {
         Set-Location C: -ErrorAction Stop
         if (-not (Test-Path -LiteralPath $Path)) {
+            # The first folder that this call creates is protected: it is the root of what the run writes. A folder that already
+            # exists keeps its rights, and a share is left to its own ACL.
+            $firstNew = $null
+            if ($Path -match '^[A-Za-z]:\\') {
+                $probe = $Path.TrimEnd('\')
+                while ($probe -and -not (Test-Path -LiteralPath $probe)) { $firstNew = $probe; $probe = Split-Path -Path $probe -Parent }
+            }
             New-Item -ItemType Directory -Path $Path -Force | Out-Null
+            if ($firstNew -and (Test-Path -LiteralPath $firstNew)) { Protect-StageFolder -Path $firstNew }
         }
     }
     finally {
         Set-Location $origLocation -ErrorAction SilentlyContinue
+    }
+}
+
+function Get-StageFolderTrustProblem {
+    <#
+    .SYNOPSIS
+        The reason a stage folder cannot be trusted as written by this user, or an empty string.
+    .DESCRIPTION
+        A folder is a problem when its owner is not the current user, Administrators or SYSTEM, or when it grants a right to
+        write to Users, Authenticated Users or Everyone.
+    #>
+    param([Parameter(Mandatory)][string]$Folder)
+    try {
+        $acl = Get-Acl -LiteralPath "FileSystem::$Folder" -ErrorAction Stop
+        $ownerSid = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+        $mine = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        if ($ownerSid -notin @($mine, 'S-1-5-32-544', 'S-1-5-18', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')) {
+            return ('the folder is owned by {0}' -f $ownerSid)
+        }
+        $write = [System.Security.AccessControl.FileSystemRights]::WriteData -bor [System.Security.AccessControl.FileSystemRights]::AppendData -bor
+            [System.Security.AccessControl.FileSystemRights]::Delete -bor [System.Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor
+            [System.Security.AccessControl.FileSystemRights]::ChangePermissions -bor [System.Security.AccessControl.FileSystemRights]::TakeOwnership
+        foreach ($rule in $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])) {
+            if ($rule.AccessControlType -ne 'Allow') { continue }
+            if ($rule.IdentityReference.Value -notin @('S-1-5-32-545', 'S-1-5-11', 'S-1-1-0')) { continue }
+            if (($rule.FileSystemRights -band $write) -ne 0) { return ('the folder grants write access to {0}' -f $rule.IdentityReference.Value) }
+        }
+    }
+    catch { return ('the folder rights could not be read: {0}' -f $_.Exception.Message) }
+    return ''
+}
+
+function Get-StageSealPath {
+    # The per-user record of the stage manifest that the Stage phase wrote: one small file per manifest path.
+    param([Parameter(Mandatory)][string]$ManifestPath)
+    $base = if ($env:APP_PACKAGER_SEAL_ROOT) { $env:APP_PACKAGER_SEAL_ROOT }
+    elseif ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'AppPackager\stage-seals' }
+    else { Join-Path ([System.IO.Path]::GetTempPath()) 'AppPackager\stage-seals' }
+    $key = [System.IO.Path]::GetFullPath($ManifestPath).ToLowerInvariant()
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { $hex = ([System.BitConverter]::ToString($sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($key))) -replace '-', '') }
+    finally { $sha.Dispose() }
+    return (Join-Path $base ($hex + '.seal'))
+}
+
+function Write-StageSeal {
+    # Records the SHA-256 of a stage manifest in the data folder of the current user, outside the stage tree.
+    param([Parameter(Mandatory)][string]$ManifestPath)
+    try {
+        $seal = Get-StageSealPath -ManifestPath $ManifestPath
+        $folder = Split-Path -Path $seal -Parent
+        if (-not (Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Path $folder -Force | Out-Null }
+        Set-Content -LiteralPath $seal -Value (Get-FileHash -LiteralPath $ManifestPath -Algorithm SHA256).Hash -Encoding ASCII
+    }
+    catch { Write-Log ("The stage record could not be written: {0}" -f $_.Exception.Message) -Level WARN }
+}
+
+function Assert-StageManifestTrusted {
+    <#
+    .SYNOPSIS
+        Stops the Package phase when a stage manifest sits in a folder that other users can write and the Stage phase of this user
+        left no matching record of it.
+    .DESCRIPTION
+        A folder that only the current user, Administrators and SYSTEM can write needs no record. In any other folder the manifest
+        must equal the one that the Stage phase of this user wrote, so a manifest and payload that another user planted are
+        refused. The fix is to run the Stage phase again.
+    #>
+    param([Parameter(Mandatory)][string]$ManifestPath)
+    $folder = Split-Path -Path ([System.IO.Path]::GetFullPath($ManifestPath)) -Parent
+    $problem = Get-StageFolderTrustProblem -Folder $folder
+    if (-not $problem) { return }
+    $seal = Get-StageSealPath -ManifestPath $ManifestPath
+    $expected = ''
+    if (Test-Path -LiteralPath $seal) { $expected = (Get-Content -LiteralPath $seal -Raw -ErrorAction SilentlyContinue).Trim() }
+    $actual = (Get-FileHash -LiteralPath $ManifestPath -Algorithm SHA256).Hash
+    if ($expected -and $expected -eq $actual) {
+        Write-Log ("The stage folder {0} can be changed by others ({1}); its manifest equals the one that this user staged." -f $folder, $problem) -Level WARN
+        return
+    }
+    throw ("The stage folder {0} can be changed by others ({1}), and its manifest is not the one that the Stage phase of this user wrote. Run the Stage phase again, or fix the folder rights." -f $folder, $problem)
+}
+
+function Expand-ArchiveBounded {
+    <#
+    .SYNOPSIS
+        Extracts a ZIP with every read bounded: the number of entries, the expanded bytes and the ratio of expanded to
+        compressed bytes. An entry that leaves the destination refuses the whole archive.
+    .DESCRIPTION
+        The bytes that the stream produces are counted, not the sizes that the ZIP declares. An entry with a drive letter, a
+        stream colon, a rooted name or a path that resolves outside the destination stops the extraction. Files written so far
+        are removed when the extraction stops. -TestOnly reads every entry and writes nothing.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$DestinationPath,
+        [int]$MaxEntries = 20000,
+        [long]$MaxBytes = 4294967296,
+        [int]$MaxRatio = 1000,
+        [switch]$TestOnly
+    )
+    Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw ('The archive does not exist: {0}' -f $Path) }
+    $zipName = [System.IO.Path]::GetFileName($Path)
+    $zipLength = [math]::Max(1L, (Get-Item -LiteralPath $Path).Length)
+    $root = [System.IO.Path]::GetFullPath($DestinationPath).TrimEnd('\') + '\'
+    $written = New-Object System.Collections.Generic.List[string]
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($Path)
+    try {
+        if ($zip.Entries.Count -gt $MaxEntries) { throw ('The archive {0} has {1} entries; the limit is {2}.' -f $zipName, $zip.Entries.Count, $MaxEntries) }
+        if (-not $TestOnly) { [void][System.IO.Directory]::CreateDirectory($root) }
+        $total = 0L
+        $buffer = New-Object byte[] 1048576
+        foreach ($entry in $zip.Entries) {
+            $name = $entry.FullName.Replace('/', '\')
+            if ($name.Contains(':') -or $name.StartsWith('\')) { throw ("The archive {0} has the entry '{1}' with a drive, a stream or a rooted name." -f $zipName, $entry.FullName) }
+            $target = [System.IO.Path]::GetFullPath($root + $name)
+            if (-not $target.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) {
+                throw ("The archive {0} has the entry '{1}' that leaves the destination folder." -f $zipName, $entry.FullName)
+            }
+            $isFolder = $name.EndsWith('\')
+            if ($isFolder) { if (-not $TestOnly) { [void][System.IO.Directory]::CreateDirectory($target) }; continue }
+            $in = $entry.Open()
+            $out = $null
+            try {
+                if (-not $TestOnly) {
+                    [void][System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($target))
+                    $out = [System.IO.File]::Create($target)
+                    $written.Add($target)
+                }
+                while (($read = $in.Read($buffer, 0, $buffer.Length)) -gt 0) {
+                    $total += $read
+                    if ($total -gt $MaxBytes) { throw ('The archive {0} expands to more than {1} bytes.' -f $zipName, $MaxBytes) }
+                    if ($total -gt 67108864 -and ($total / [double]$zipLength) -gt $MaxRatio) { throw ('The archive {0} expands more than {1} times its size.' -f $zipName, $MaxRatio) }
+                    if ($out) { $out.Write($buffer, 0, $read) }
+                }
+            }
+            finally {
+                if ($out) { $out.Dispose() }
+                $in.Dispose()
+            }
+        }
+    }
+    catch {
+        foreach ($file in $written) { Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue }
+        throw
+    }
+    finally { $zip.Dispose() }
+}
+
+function Read-BoundedText {
+    <#
+    .SYNOPSIS
+        Reads a text stream to its end and throws when it is longer than MaxChars.
+    #>
+    param([Parameter(Mandatory)][System.IO.TextReader]$Reader, [int]$MaxChars = 1048576)
+    $buffer = New-Object char[] ($MaxChars + 1)
+    $count = 0
+    while ($count -lt $buffer.Length) {
+        $read = $Reader.Read($buffer, $count, $buffer.Length - $count)
+        if ($read -le 0) { break }
+        $count += $read
+    }
+    if ($count -gt $MaxChars) { throw ('The text is longer than {0} characters.' -f $MaxChars) }
+    return (New-Object System.String -ArgumentList $buffer, 0, $count)
+}
+
+function ConvertTo-SafeXml {
+    <#
+    .SYNOPSIS
+        Parses XML text with DTD processing prohibited and the document size limited.
+    #>
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$Text, [long]$MaxCharacters = 1048576)
+    $settings = New-Object System.Xml.XmlReaderSettings
+    $settings.DtdProcessing = [System.Xml.DtdProcessing]::Prohibit
+    $settings.XmlResolver = $null
+    $settings.MaxCharactersInDocument = $MaxCharacters
+    $stringReader = New-Object System.IO.StringReader($Text)
+    $xmlReader = [System.Xml.XmlReader]::Create($stringReader, $settings)
+    try {
+        $document = New-Object System.Xml.XmlDocument
+        $document.XmlResolver = $null
+        $document.Load($xmlReader)
+        return $document
+    }
+    finally { $xmlReader.Dispose(); $stringReader.Dispose() }
+}
+
+function Invoke-BoundedProcess {
+    <#
+    .SYNOPSIS
+        Runs a program with its own input closed, both output streams read, and a time limit; a program that passes the limit is
+        stopped with its child processes.
+    .DESCRIPTION
+        Returns an object with ExitCode, StdOut, StdErr and TimedOut. Each stream keeps at most MaxOutputChars characters. The
+        arguments are quoted by the rules of CommandLineToArgvW, so a value with a quote or a space stays one argument.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)][string]$FilePath,
+        [string[]]$ArgumentList = @(),
+        [int]$TimeoutSec = 300,
+        [int]$MaxOutputChars = 1048576,
+        [string]$WorkingDirectory = ''
+    )
+    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $startInfo.FileName = $FilePath
+    $startInfo.Arguments = (@($ArgumentList | ForEach-Object { SuiteCommon\ConvertTo-SuiteNativeArgument -Value ([string]$_) }) -join ' ')
+    $startInfo.UseShellExecute = $false
+    $startInfo.CreateNoWindow = $true
+    $startInfo.RedirectStandardInput = $true
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+    if ($WorkingDirectory) { $startInfo.WorkingDirectory = $WorkingDirectory }
+    $process = New-Object System.Diagnostics.Process
+    $process.StartInfo = $startInfo
+    try {
+        [void]$process.Start()
+        # The run keeps the process, so Cancel stops it with its children.
+        Register-RunChild -Process $process
+        $process.StandardInput.Close()
+        $outTask = $process.StandardOutput.ReadToEndAsync()
+        $errTask = $process.StandardError.ReadToEndAsync()
+        $timedOut = -not $process.WaitForExit($TimeoutSec * 1000)
+        if ($timedOut) {
+            Stop-ProcessTreeById -ProcessId $process.Id
+            [void]$process.WaitForExit(10000)
+        }
+        $stdout = ''; $stderr = ''
+        if ($outTask.Wait(10000)) { $stdout = [string]$outTask.Result }
+        if ($errTask.Wait(10000)) { $stderr = [string]$errTask.Result }
+        if ($stdout.Length -gt $MaxOutputChars) { $stdout = $stdout.Substring(0, $MaxOutputChars) }
+        if ($stderr.Length -gt $MaxOutputChars) { $stderr = $stderr.Substring(0, $MaxOutputChars) }
+        $code = if ($timedOut) { -1 } else { $process.ExitCode }
+        return [pscustomobject]@{ ExitCode = $code; StdOut = $stdout; StdErr = $stderr; TimedOut = $timedOut }
+    }
+    finally {
+        try { Unregister-RunChild -ProcessId $process.Id } catch { $null = $_ }
+        $process.Dispose()
     }
 }
 
@@ -3350,8 +3757,20 @@ function Write-StageManifest {
         [void](Set-StageManifestInstallMode -StageRoot $stageRoot -ManifestData $ManifestData -Mode $requestedMode)
     }
 
+    # The signature rule runs on the staged copy of the installer, the file that ships. A copy that was reused from an earlier run,
+    # or that differs from the file that the download check saw, gets the same check, and the SHA-256 enters the record only after
+    # a valid signature. A bad digest or a revoked or distrusted chain stops the stage and removes the copy.
+    $recordedSignature = $null
+    $stagedInstallerName = [string]$ManifestData['InstallerFile']
+    if (-not [string]::IsNullOrWhiteSpace($stagedInstallerName)) {
+        $stagedInstallerPath = Join-Path $stageRoot $stagedInstallerName
+        if ($script:SignedFileExtensions -contains [System.IO.Path]::GetExtension($stagedInstallerPath).ToLowerInvariant() -and
+            (Test-Path -LiteralPath $stagedInstallerPath -PathType Leaf)) {
+            $recordedSignature = Assert-InstallerTrust -Path $stagedInstallerPath
+        }
+    }
     # The signer and the thumbprint of the installer, when the download was checked (Test-DownloadedInstallerSignature).
-    $recordedSignature = Get-RecordedInstallerSignature -FileName ([string]$ManifestData['InstallerFile'])
+    if (-not $recordedSignature) { $recordedSignature = Get-RecordedInstallerSignature -FileName ([string]$ManifestData['InstallerFile']) }
     if ($recordedSignature) { $ManifestData['InstallerSignature'] = $recordedSignature }
 
     Add-StageIcon -StageRoot $stageRoot -ManifestData $ManifestData -PackagerScriptPath $PackagerScriptPath
@@ -3391,6 +3810,7 @@ function Write-StageManifest {
 
     $json = $ManifestData | ConvertTo-Json -Depth 8
     Set-Content -LiteralPath $Path -Value $json -Encoding UTF8 -ErrorAction Stop
+    Write-StageSeal -ManifestPath $Path
     Write-Log "Wrote stage manifest         : $Path"
     Write-Log ("Recorded file hashes         : {0} file(s)" -f @($fileHashes).Count)
 
@@ -3485,6 +3905,7 @@ function Read-StageManifest {
     if (-not (Test-Path -LiteralPath $Path)) {
         throw "Stage manifest not found: $Path"
     }
+    Assert-StageManifestTrusted -ManifestPath $Path
 
     $json = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 -ErrorAction Stop
     $manifest = $json | ConvertFrom-Json
@@ -3988,7 +4409,7 @@ function Get-MsixManifestDocument {
         $entry = $zip.GetEntry('AppxManifest.xml')
         if (-not $entry) { throw "AppxManifest.xml not found in the package: $Path" }
         $reader = New-Object System.IO.StreamReader($entry.Open())
-        try { [xml]$manifest = $reader.ReadToEnd() } finally { $reader.Dispose() }
+        try { $manifest = ConvertTo-SafeXml -Text (Read-BoundedText -Reader $reader) } finally { $reader.Dispose() }
     }
     finally { $zip.Dispose() }
 
@@ -11164,7 +11585,7 @@ function Get-IntuneWinEncryptionInfo {
         $entry = $zip.Entries | Where-Object { $_.FullName -eq 'IntuneWinPackage/Metadata/Detection.xml' } | Select-Object -First 1
         if (-not $entry) { throw "Detection.xml not found inside $Path; not a valid .intunewin package." }
         $reader = New-Object System.IO.StreamReader($entry.Open())
-        try { [xml]$doc = $reader.ReadToEnd() } finally { $reader.Dispose() }
+        try { $doc = ConvertTo-SafeXml -Text (Read-BoundedText -Reader $reader) } finally { $reader.Dispose() }
 
         $info = $doc.ApplicationInfo
         $enc = $info.EncryptionInfo

@@ -195,7 +195,7 @@ function Get-AgentRansackMsi {
     $expandPath = Join-Path $BaseDownloadRoot ("expand-{0}" -f $Archive.Build)
     if (Test-Path -LiteralPath $expandPath) { Remove-Item -LiteralPath $expandPath -Recurse -Force -ErrorAction Stop }
     Initialize-Folder -Path $expandPath
-    Expand-Archive -LiteralPath $zipPath -DestinationPath $expandPath -Force -ErrorAction Stop
+    Expand-ArchiveBounded -Path $zipPath -DestinationPath $expandPath
 
     $extracted = Get-ChildItem -LiteralPath $expandPath -Filter '*.msi' -File -Recurse -ErrorAction Stop |
         Select-Object -First 1

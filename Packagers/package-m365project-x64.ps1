@@ -181,7 +181,9 @@ function Get-OdtSetupExe {
 
     Write-Log "ODT setup.exe URL            : $OdtSetupUrl"
     Write-Log "Downloading ODT setup.exe..."
-    Invoke-DownloadWithRetry -Url $OdtSetupUrl -OutFile $setupExe
+    # The Office Deployment Tool runs with the rights of the operator here and as SYSTEM on every client: only a file that
+    # Microsoft signed is used.
+    Invoke-DownloadWithRetry -Url $OdtSetupUrl -OutFile $setupExe -ExpectedSigner 'Microsoft Corporation' -RequireSigned
 
     if (-not (Test-Path -LiteralPath $setupExe)) {
         throw "ODT setup.exe download failed: $setupExe"
@@ -290,10 +292,10 @@ function Invoke-StageM365Project {
 
         # Copy setup.exe into content folder
         $contentSetupExe = Join-Path $localContentPath "setup.exe"
-        if (-not (Test-Path -LiteralPath $contentSetupExe)) {
-            Copy-Item -LiteralPath $setupExe -Destination $contentSetupExe -Force -ErrorAction Stop
-            Write-Log "Copied setup.exe to content  : $contentSetupExe"
-        }
+        # An earlier copy is replaced, and the copy that ships is checked again.
+        Copy-Item -LiteralPath $setupExe -Destination $contentSetupExe -Force -ErrorAction Stop
+        [void](Assert-InstallerTrust -Path $contentSetupExe -ExpectedSigner 'Microsoft Corporation' -RequireSigned)
+        Write-Log "Copied setup.exe to content  : $contentSetupExe"
 
         # Install XML: offline, version-pinned
         $installXmlPath = Join-Path $localContentPath "install.xml"

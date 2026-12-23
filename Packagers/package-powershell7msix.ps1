@@ -221,7 +221,7 @@ function Get-BundleInfo {
         $entry = $zip.GetEntry('AppxMetadata/AppxBundleManifest.xml')
         if (-not $entry) { throw "AppxBundleManifest.xml not found in the bundle: $Path" }
         $reader = New-Object System.IO.StreamReader($entry.Open())
-        try { [xml]$manifest = $reader.ReadToEnd() } finally { $reader.Dispose() }
+        try { $manifest = ConvertTo-SafeXml -Text (Read-BoundedText -Reader $reader) } finally { $reader.Dispose() }
     }
     finally { $zip.Dispose() }
 

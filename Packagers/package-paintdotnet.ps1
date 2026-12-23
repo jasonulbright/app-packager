@@ -181,7 +181,7 @@ function Invoke-StagePaintDotNet {
     if (Test-Path -LiteralPath $extractDir) {
         Remove-Item -LiteralPath $extractDir -Recurse -Force -ErrorAction SilentlyContinue
     }
-    Expand-Archive -LiteralPath $localZip -DestinationPath $extractDir -Force -ErrorAction Stop
+    Expand-ArchiveBounded -Path $localZip -DestinationPath $extractDir
 
     $msiFile = Get-ChildItem -Path $extractDir -Filter "*.msi" -Recurse -File | Select-Object -First 1
     if (-not $msiFile) { throw "No MSI found inside Paint.NET ZIP." }

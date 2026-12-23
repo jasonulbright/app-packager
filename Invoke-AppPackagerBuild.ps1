@@ -362,22 +362,37 @@ function Test-CliVersionEqual {
     return [string]::Equals($a, $b, [System.StringComparison]::OrdinalIgnoreCase)
 }
 
+# The child PowerShell is the system copy, started by its full path, with its input closed and a time limit. An input that stays
+# open would let a prompt in a packager wait for ever.
+$script:CliPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+
+function Wait-CliProcess {
+    param([Parameter(Mandatory)][System.Diagnostics.Process]$Process, [Parameter(Mandatory)][int]$TimeoutMinutes)
+    if ($Process.WaitForExit($TimeoutMinutes * 60000)) { return }
+    $null = & (Join-Path $env:SystemRoot 'System32\taskkill.exe') '/PID' ([string]$Process.Id) '/T' '/F' 2>&1
+    try { $Process.Kill() } catch { $null = $_ }
+    [void]$Process.WaitForExit(10000)
+    throw ('The child PowerShell did not finish in {0} minutes and was stopped.' -f $TimeoutMinutes)
+}
+
 function Get-CliPackagerLatestVersion {
     # Catalog packagers stage the vendor's current release and take no version
     # input, so a pinned version can only be honored when it is the current one.
     $startInfo = New-Object System.Diagnostics.ProcessStartInfo
-    $startInfo.FileName = 'powershell.exe'
+    $startInfo.FileName = $script:CliPowerShell
     $startInfo.WorkingDirectory = Split-Path -Parent $packagerPath
-    Set-CliArgumentList -StartInfo $startInfo -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $packagerPath, '-GetLatestVersionOnly', '-DownloadRoot', $effectiveDownloadRoot)
+    Set-CliArgumentList -StartInfo $startInfo -Arguments @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $packagerPath, '-GetLatestVersionOnly', '-DownloadRoot', $effectiveDownloadRoot)
     $startInfo.EnvironmentVariables['APP_PACKAGER_VERSION_QUERY'] = '1'
     $startInfo.UseShellExecute = $false
     $startInfo.CreateNoWindow = $true
+    $startInfo.RedirectStandardInput = $true
     $startInfo.RedirectStandardOutput = $true
     $startInfo.RedirectStandardError = $true
     $process = [System.Diagnostics.Process]::Start($startInfo)
+    $process.StandardInput.Close()
     $stdoutTask = $process.StandardOutput.ReadToEndAsync()
     $stderrTask = $process.StandardError.ReadToEndAsync()
-    $process.WaitForExit()
+    Wait-CliProcess -Process $process -TimeoutMinutes 10
     $lines = @(([string]$stdoutTask.Result -split "`r?`n") | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
     if ($process.ExitCode -ne 0 -or $lines.Count -eq 0) {
         throw ("The latest version of '{0}' could not be read, so the pinned version {1} cannot be checked. {2}" -f $applicationId, $Version, ([string]$stderrTask.Result).Trim())
@@ -454,11 +469,11 @@ function Invoke-CliPackagerPhase {
     $structuredLog = Join-Path $LogFolder ('{0}-{1}-{2}.structured.log' -f $base, $Phase.ToLowerInvariant(), $stamp)
 
     $startInfo = New-Object System.Diagnostics.ProcessStartInfo
-    $startInfo.FileName = 'powershell.exe'
+    $startInfo.FileName = $script:CliPowerShell
     $startInfo.WorkingDirectory = Split-Path -Parent $packagerPath
     $siteFree = -not $publishesToConfigMgr
     $phaseSwitch = if ($Phase -eq 'Stage' -or $siteFree) { '-StageOnly' } else { '-PackageOnly' }
-    $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $packagerPath, $phaseSwitch, '-LogPath', $structuredLog)
+    $arguments = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $packagerPath, $phaseSwitch, '-LogPath', $structuredLog)
 
     if ($Phase -eq 'Package' -and -not $siteFree) {
         $resolvedSite = if ($SiteCode) { $SiteCode } elseif ((Get-CliPreference 'SiteCode')) { [string](Get-CliPreference 'SiteCode') } else { 'MCM' }
@@ -486,9 +501,15 @@ function Invoke-CliPackagerPhase {
     if ([string](Get-CliPreference 'ContentFallback')) { $startInfo.EnvironmentVariables['APP_PACKAGER_DT_CONTENT_FALLBACK'] = [string](Get-CliPreference 'ContentFallback') }
     if ([string](Get-CliPreference 'SlowNetworkDeploymentMode')) { $startInfo.EnvironmentVariables['APP_PACKAGER_DT_SLOW_NETWORK_MODE'] = [string](Get-CliPreference 'SlowNetworkDeploymentMode') }
 
+    $startInfo.RedirectStandardInput = $true
     $process = [System.Diagnostics.Process]::Start($startInfo)
-    $process.WaitForExit()
-    return [pscustomobject]@{ Phase = $Phase; ExitCode = $process.ExitCode; StructuredLog = $structuredLog }
+    $process.StandardInput.Close()
+    # A phase ends within the maximum run time of the application when it has one, and within four hours otherwise.
+    $phaseMinutes = 240
+    if ($runOverrides.ContainsKey('MaximumMinutes') -and [int]$runOverrides['MaximumMinutes'] -gt 0) { $phaseMinutes = [int]$runOverrides['MaximumMinutes'] + 5 }
+    try { Wait-CliProcess -Process $process -TimeoutMinutes $phaseMinutes }
+    finally { $exit = if ($process.HasExited) { $process.ExitCode } else { -1 } }
+    return [pscustomobject]@{ Phase = $Phase; ExitCode = $exit; StructuredLog = $structuredLog }
 }
 
 function Invoke-CliAdHocPhases {

@@ -167,6 +167,27 @@ function Test-ZipEntryExists {
     }
 }
 
+function ConvertTo-IaSafeXml {
+    <#
+    .SYNOPSIS
+        Parses XML text with DTD processing prohibited and the document size limited.
+    #>
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$Text)
+    $settings = New-Object System.Xml.XmlReaderSettings
+    $settings.DtdProcessing = [System.Xml.DtdProcessing]::Prohibit
+    $settings.XmlResolver = $null
+    $settings.MaxCharactersInDocument = 4194304
+    $stringReader = New-Object System.IO.StringReader($Text)
+    $xmlReader = [System.Xml.XmlReader]::Create($stringReader, $settings)
+    try {
+        $document = New-Object System.Xml.XmlDocument
+        $document.XmlResolver = $null
+        $document.Load($xmlReader)
+        return $document
+    }
+    finally { $xmlReader.Dispose(); $stringReader.Dispose() }
+}
+
 function Get-ZipEntryText {
     <#
     .SYNOPSIS
@@ -186,9 +207,20 @@ function Get-ZipEntryText {
         $archive = [System.IO.Compression.ZipFile]::OpenRead($Path)
         $entry = $archive.GetEntry($EntryName)
         if ($null -eq $entry) { return $null }
+        # A text entry of an installer is small. A longer entry is not read.
+        $limit = 1048576
+        if ($entry.Length -gt $limit) { return $null }
         $stream = $entry.Open()
         $reader = New-Object System.IO.StreamReader($stream)
-        return $reader.ReadToEnd()
+        $buffer = New-Object char[] ($limit + 1)
+        $count = 0
+        while ($count -lt $buffer.Length) {
+            $read = $reader.Read($buffer, $count, $buffer.Length - $count)
+            if ($read -le 0) { break }
+            $count += $read
+        }
+        if ($count -gt $limit) { return $null }
+        return (New-Object System.String -ArgumentList $buffer, 0, $count)
     }
     catch {
         return $null
@@ -556,7 +588,7 @@ function Get-ChocolateyMetadata {
     }
 
     try {
-        $xml = [xml]$xmlText
+        $xml = ConvertTo-IaSafeXml -Text $xmlText
     }
     catch {
         Write-Log "Failed to parse nuspec XML: $_" -Level ERROR
@@ -684,7 +716,7 @@ function Get-IntunewinMetadata {
     }
 
     try {
-        $xml = [xml]$xmlText
+        $xml = ConvertTo-IaSafeXml -Text $xmlText
     }
     catch {
         Write-Log "Failed to parse Detection.xml: $_" -Level ERROR
@@ -848,7 +880,7 @@ function ConvertFrom-MsixPackageManifest {
         $XmlText = $XmlText.Substring(1)
     }
 
-    try { $xml = [xml]$XmlText }
+    try { $xml = ConvertTo-IaSafeXml -Text $XmlText }
     catch {
         Write-Log "Failed to parse AppxManifest.xml: $_" -Level ERROR
         return $null
@@ -924,7 +956,7 @@ function ConvertFrom-MsixBundleManifest {
         $XmlText = $XmlText.Substring(1)
     }
 
-    try { $xml = [xml]$XmlText }
+    try { $xml = ConvertTo-IaSafeXml -Text $XmlText }
     catch {
         Write-Log "Failed to parse AppxBundleManifest.xml: $_" -Level ERROR
         return $null
@@ -4979,6 +5011,56 @@ function Get-SilentSwitches {
 # Payload Extraction
 # ---------------------------------------------------------------------------
 
+function Invoke-SevenZipBounded {
+    <#
+    .SYNOPSIS
+        Runs 7z.exe with its input closed, a time limit and a limit on its output, and returns its exit code.
+    .DESCRIPTION
+        7-Zip asks for a password on its input when an archive is encrypted, so a child that inherits a console waits for ever.
+        The input here is an empty file: the prompt gets the end of the input. A run that passes TimeoutSec or writes more than
+        MaxOutputBytes to its output file is stopped with its child processes and the call throws. The arguments are quoted by
+        the rules of CommandLineToArgvW, one array element for each argument.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$SevenZipPath,
+        [Parameter(Mandatory)][string[]]$ArgumentList,
+        [AllowEmptyString()][string]$StdOutFile = '',
+        [int]$TimeoutSec = 600,
+        [long]$MaxOutputBytes = 67108864
+    )
+    $emptyInput = [System.IO.Path]::GetTempFileName()
+    $errFile = [System.IO.Path]::GetTempFileName()
+    $ownOut = $false
+    if (-not $StdOutFile) { $StdOutFile = [System.IO.Path]::GetTempFileName(); $ownOut = $true }
+    $process = $null
+    try {
+        $quoted = @($ArgumentList | ForEach-Object { SuiteCommon\ConvertTo-SuiteNativeArgument -Value ([string]$_) })
+        $process = Start-Process -FilePath $SevenZipPath -ArgumentList $quoted -NoNewWindow -PassThru `
+            -RedirectStandardInput $emptyInput -RedirectStandardOutput $StdOutFile -RedirectStandardError $errFile
+        # The handle is read once so that the exit code is known after the process has ended.
+        $null = $process.Handle
+        $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSec)
+        while (-not $process.WaitForExit(500)) {
+            $reason = ''
+            if ([DateTime]::UtcNow -ge $deadline) { $reason = ('7-Zip did not finish in {0} seconds.' -f $TimeoutSec) }
+            elseif ((Get-Item -LiteralPath $StdOutFile).Length -gt $MaxOutputBytes) { $reason = ('7-Zip wrote more than {0} bytes of output.' -f $MaxOutputBytes) }
+            if ($reason) {
+                $taskkill = Join-Path $env:SystemRoot 'System32\taskkill.exe'
+                $null = & $taskkill '/PID' ([string]$process.Id) '/T' '/F' 2>&1
+                try { $process.Kill() } catch { $null = $_ }
+                [void]$process.WaitForExit(10000)
+                throw ('{0} It was stopped.' -f $reason)
+            }
+        }
+        return [int]$process.ExitCode
+    }
+    finally {
+        if ($process) { $process.Dispose() }
+        Remove-Item -LiteralPath $emptyInput, $errFile -Force -ErrorAction SilentlyContinue
+        if ($ownOut) { Remove-Item -LiteralPath $StdOutFile -Force -ErrorAction SilentlyContinue }
+    }
+}
+
 function Find-7ZipPath {
     <#
     .SYNOPSIS
@@ -5037,9 +5119,11 @@ function Get-PayloadContents {
     $tempErr = [System.IO.Path]::GetTempFileName()
 
     try {
-        Start-Process -FilePath $SevenZipPath -ArgumentList @('l', "`"$Path`"") `
-            -Wait -NoNewWindow `
-            -RedirectStandardOutput $tempOut -RedirectStandardError $tempErr
+        try { [void](Invoke-SevenZipBounded -SevenZipPath $SevenZipPath -ArgumentList @('l', $Path) -StdOutFile $tempOut -TimeoutSec 120) }
+        catch {
+            Write-Log ("Listing the payload stopped: {0}" -f $_.Exception.Message) -Level WARN
+            return $null
+        }
 
         $output = Get-Content -LiteralPath $tempOut -ErrorAction SilentlyContinue
 
@@ -5267,17 +5351,20 @@ function Expand-PayloadEntry {
     # 7-Zip splits the argument on any whitespace in EntryName, silently
     # mis-matching the include pattern and emitting "No files to process"
     # with exit code 0. See module comments above for the bug history.
-    $arglist = @(
-        'e',
-        "`"$ArchivePath`"",
-        "-o`"$OutputDir`"",
-        "`"-i!$EntryName`"",
-        '-y',
-        '-r'
-    )
-    $proc = Start-Process -FilePath $SevenZipPath -ArgumentList $arglist -Wait -NoNewWindow -PassThru
-    if ($null -eq $proc -or $proc.ExitCode -ne 0) {
-        $code = if ($proc) { $proc.ExitCode } else { 'no proc' }
+    # The name goes to 7-Zip in a UTF-8 list file with wildcards off, so a quote, a space or a * in an entry name of an untrusted
+    # archive changes no switch and matches no other entry.
+    $listFile = Join-Path ([System.IO.Path]::GetTempPath()) ('ia-entry-' + [guid]::NewGuid().ToString('N') + '.txt')
+    try {
+        [System.IO.File]::WriteAllLines($listFile, [string[]]@($EntryName.Trim('<', '>')), (New-Object System.Text.UTF8Encoding($false)))
+        $arglist = @('e', $ArchivePath, ('-o' + $OutputDir), ('-i@' + $listFile), '-scsUTF-8', '-spd', '-y')
+        try { $code = Invoke-SevenZipBounded -SevenZipPath $SevenZipPath -ArgumentList $arglist -TimeoutSec 600 }
+        catch {
+            Write-Log ("7z stopped extracting '{0}' from '{1}': {2}" -f $EntryName, $ArchivePath, $_.Exception.Message) -Level WARN
+            return $null
+        }
+    }
+    finally { Remove-Item -LiteralPath $listFile -Force -ErrorAction SilentlyContinue }
+    if ($code -ne 0) {
         Write-Log ("7z exit code {0} extracting '{1}' from '{2}'" -f $code, $EntryName, $ArchivePath) -Level WARN
         return $null
     }
@@ -5288,12 +5375,6 @@ function Expand-PayloadEntry {
     $leaf = [System.IO.Path]::GetFileName($EntryName.Trim('<','>'))
     $candidate = Join-Path $OutputDir $leaf
     if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
-
-    # 7z sometimes sanitizes path components; fall back to "newest file
-    # in OutputDir" as a best-effort recovery.
-    $newest = Get-ChildItem -LiteralPath $OutputDir -File -ErrorAction SilentlyContinue |
-        Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    if ($newest) { return $newest.FullName }
     return $null
 }
 
@@ -5325,13 +5406,16 @@ function Expand-InstallerPayload {
 
     Write-Log "Extracting to: $OutputPath"
 
-    $proc = Start-Process -FilePath $SevenZipPath -ArgumentList @('x', "`"$Path`"", "-o`"$OutputPath`"", '-y') `
-        -Wait -NoNewWindow -PassThru
+    try { $code = Invoke-SevenZipBounded -SevenZipPath $SevenZipPath -ArgumentList @('x', $Path, ('-o' + $OutputPath), '-y') -TimeoutSec 600 }
+    catch {
+        Write-Log ("7z stopped extracting the payload: {0}" -f $_.Exception.Message) -Level WARN
+        return $OutputPath
+    }
 
-    if ($proc.ExitCode -eq 0) {
+    if ($code -eq 0) {
         Write-Log "Extraction complete"
     } else {
-        Write-Log "7z.exe exited with code $($proc.ExitCode)" -Level WARN
+        Write-Log "7z.exe exited with code $code" -Level WARN
     }
 
     return $OutputPath
@@ -5421,9 +5505,12 @@ function Expand-InstallerEntries {
     try {
         $names = @($EntryName | Where-Object { $_ } | ForEach-Object { ([string]$_).Trim('<', '>') } | Select-Object -Unique)
         [System.IO.File]::WriteAllLines($listFile, [string[]]$names, (New-Object System.Text.UTF8Encoding($false)))
-        $arglist = @('x', "`"$Path`"", "-o`"$OutputPath`"", "`"-i@$listFile`"", '-scsUTF-8', '-y')
-        $proc = Start-Process -FilePath $SevenZipPath -ArgumentList $arglist -Wait -NoNewWindow -PassThru
-        $code = if ($proc) { $proc.ExitCode } else { -1 }
+        $arglist = @('x', $Path, ('-o' + $OutputPath), ('-i@' + $listFile), '-scsUTF-8', '-y')
+        try { $code = Invoke-SevenZipBounded -SevenZipPath $SevenZipPath -ArgumentList $arglist -TimeoutSec 600 }
+        catch {
+            Write-Log ("7z stopped extracting entries from '{0}': {1}" -f $Path, $_.Exception.Message) -Level WARN
+            $code = -1
+        }
         Write-Log ("7z exit code {0} extracting {1} entries from '{2}' to '{3}'" -f $code, $names.Count, $Path, $OutputPath)
         return $code
     }

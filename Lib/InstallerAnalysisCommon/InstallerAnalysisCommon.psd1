@@ -56,6 +56,7 @@
 
         # Payload Extraction
         'Find-7ZipPath'
+        'Invoke-SevenZipBounded'
         'Get-PayloadContents'
         'Get-EmbeddedInstallers'
         'Expand-PayloadEntry'

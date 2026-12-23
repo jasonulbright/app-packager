@@ -3797,6 +3797,9 @@ $script:SuiteUpdateRepo      = 'jasonulbright/app-packager-suite'
 $script:SuiteUpdateUserAgent = 'AppPackagerSuite-UpdateCheck'
 $script:SuiteUpdateSigner    = 'CN=Jason Ulbright'
 $script:SuiteUpdateHours     = 24
+# The SHA-256 of each update installer that Get-SuiteUpdateDownload verified, by path: the start of the installer checks the file
+# against it again.
+$script:SuiteUpdateVerified  = @{}
 
 function Get-SuiteInstallInfo {
     <#
@@ -3899,12 +3902,18 @@ function Invoke-SuiteHttpGet {
         [int]$TimeoutSeconds = 60
     )
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    $curl = Get-Command -Name curl.exe -ErrorAction SilentlyContinue
-    if ($curl) {
-        $curlArgs = @('-L', '--fail', '--silent', '--show-error', '--max-time', $TimeoutSeconds, '-A', $script:SuiteUpdateUserAgent)
+    $curlPath = Join-Path $env:SystemRoot 'System32\curl.exe'
+    if (-not (Test-Path -LiteralPath $curlPath)) {
+        $found = Get-Command -Name curl.exe -ErrorAction SilentlyContinue
+        $curlPath = if ($found) { $found.Source } else { '' }
+    }
+    if ($curlPath) {
+        # https only, also after a redirect; a string read stays under 5 MB and a file under 1 GB.
+        $limit = if ($OutFile) { '1073741824' } else { '5000000' }
+        $curlArgs = @('-L', '--fail', '--silent', '--show-error', '--proto', '=https', '--proto-redir', '=https', '--max-filesize', $limit, '--max-time', $TimeoutSeconds, '-A', $script:SuiteUpdateUserAgent)
         if ($OutFile) { $curlArgs += @('-o', $OutFile) }
         $curlArgs += $Url
-        $out = & $curl.Source @curlArgs 2>&1
+        $out = & $curlPath @curlArgs 2>&1
         if ($LASTEXITCODE -ne 0) { throw ('Download failed (curl exit {0}): {1}' -f $LASTEXITCODE, $Url) }
         if ($OutFile) { return $OutFile }
         return (($out | ForEach-Object { [string]$_ }) -join "`n")
@@ -3980,6 +3989,27 @@ function Get-SuiteUpdateState {
     return $state
 }
 
+function Assert-SuiteSignerNotRevoked {
+    # Throws when the signer chain of a file is revoked or explicitly distrusted. A revocation server that cannot be reached gives
+    # no answer and does not stop the update.
+    param([Parameter(Mandatory)]$Certificate, [string]$Name = 'the installer')
+    $chain = New-Object System.Security.Cryptography.X509Certificates.X509Chain
+    try {
+        $chain.ChainPolicy.RevocationMode = [System.Security.Cryptography.X509Certificates.X509RevocationMode]::Online
+        $chain.ChainPolicy.RevocationFlag = [System.Security.Cryptography.X509Certificates.X509RevocationFlag]::ExcludeRoot
+        $chain.ChainPolicy.UrlRetrievalTimeout = [TimeSpan]::FromSeconds(15)
+        [void]$chain.Build($Certificate)
+        $bad = [System.Security.Cryptography.X509Certificates.X509ChainStatusFlags]::Revoked -bor [System.Security.Cryptography.X509Certificates.X509ChainStatusFlags]::ExplicitDistrust
+        foreach ($status in $chain.ChainStatus) {
+            if (($status.Status -band $bad) -ne 0) { throw ('The signature certificate of {0} is revoked or distrusted ({1}).' -f $Name, $status.Status) }
+        }
+    }
+    finally {
+        $chain.Reset()
+        if ($chain -is [System.IDisposable]) { $chain.Dispose() }
+    }
+}
+
 function Get-SuiteUpdateDownload {
     <#
     .SYNOPSIS
@@ -4016,6 +4046,8 @@ function Get-SuiteUpdateDownload {
         if (-not $subject.StartsWith($script:SuiteUpdateSigner + ',') -and $subject -ne $script:SuiteUpdateSigner) {
             throw ('Signer of {0} is {1}, not {2}' -f $name, $subject, $script:SuiteUpdateSigner)
         }
+        Assert-SuiteSignerNotRevoked -Certificate $sig.SignerCertificate -Name $name
+        $script:SuiteUpdateVerified[$exe] = $actual
         return $exe
     }
     catch {
@@ -4063,18 +4095,33 @@ function Start-SuiteUpdateInstaller {
         [AllowEmptyString()][string]$Relaunch = ''
     )
     if (-not (Test-Path -LiteralPath $InstallerPath)) { throw ('Installer not found: {0}' -f $InstallerPath) }
-    $quotedInstaller = $InstallerPath.Replace("'", "''")
+    # Every value that enters the generated script goes through the escape that covers the apostrophe and the typographic quotes
+    # U+2018 to U+201B, which PowerShell reads as single quotes too.
+    $escape = { param([string]$Text) [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent($Text) }
+    $quotedInstaller = & $escape $InstallerPath
+    $verifiedHash = ''
+    if ($script:SuiteUpdateVerified.ContainsKey($InstallerPath)) { $verifiedHash = [string]$script:SuiteUpdateVerified[$InstallerPath] }
+    $signer = & $escape $script:SuiteUpdateSigner
     $lines = @(
         ('Wait-Process -Id {0} -Timeout 120 -ErrorAction SilentlyContinue' -f $WaitForProcessId)
-        ('$p = Start-Process -FilePath ' + "'" + $quotedInstaller + "'" + ' -ArgumentList ' + "'/S'" + ' -PassThru -Wait')
+        # The file is checked again in the child, right before it runs: the wait above leaves time for another process to swap it.
+        ("`$installer = '{0}'" -f $quotedInstaller)
+        ("`$expectedHash = '{0}'" -f $verifiedHash)
+        '$sig = Get-AuthenticodeSignature -LiteralPath $installer'
+        ('if ($sig.Status -ne ' + "'Valid'" + ' -or -not $sig.SignerCertificate -or -not ($sig.SignerCertificate.Subject.StartsWith(' + ("'{0},'" -f $signer) + '))) { exit 1 }')
+        'if ($expectedHash -and (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash -ne $expectedHash) { exit 1 }'
+        ('$p = Start-Process -FilePath $installer -ArgumentList ' + "'/S'" + ' -PassThru -Wait')
     )
     if ($Relaunch) {
-        $quotedRelaunch = (ConvertTo-SuiteNativeArgument -Value $Relaunch).Replace("'", "''")
-        $lines += ('if ($p.ExitCode -eq 0) { Start-Process -FilePath ' + "'powershell.exe'" + ' -ArgumentList ' + "'-NoProfile','-ExecutionPolicy','Bypass','-File','" + $quotedRelaunch + "'" + ' }')
+        $quotedRelaunch = & $escape (ConvertTo-SuiteNativeArgument -Value $Relaunch)
+        $powershell = & $escape (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe')
+        $lines += ('if ($p.ExitCode -eq 0) { Start-Process -FilePath ' + "'" + $powershell + "'" + ' -ArgumentList ' + "'-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File','" + $quotedRelaunch + "'" + ' }')
     }
     $bootstrap = Join-Path ([IO.Path]::GetTempPath()) ('suite-update-' + [guid]::NewGuid().ToString('N') + '.ps1')
     Set-Content -LiteralPath $bootstrap -Value ($lines -join "`r`n") -Encoding UTF8
-    Start-Process -FilePath 'powershell.exe' -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', (ConvertTo-SuiteNativeArgument -Value $bootstrap) | Out-Null
+    # The system copy of Windows PowerShell, by its full path: the search order never picks another file of that name.
+    $systemPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    Start-Process -FilePath $systemPowerShell -ArgumentList '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', (ConvertTo-SuiteNativeArgument -Value $bootstrap) | Out-Null
     return $bootstrap
 }
 

@@ -1768,7 +1768,8 @@ function New-ExtendOrchestratorContent {
         "Join-Path ([Environment]::GetFolderPath('Windows')) 'SysWOW64\WindowsPowerShell\v1.0\powershell.exe'"
     }
     else {
-        "'powershell.exe'"
+        # The system copy by its full path: the search order never picks another file of that name.
+        "Join-Path `$env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'"
     }
     $policyArgument = if ($SignedDeployment) { '' } else { ", '-ExecutionPolicy', 'Bypass'" }
 
