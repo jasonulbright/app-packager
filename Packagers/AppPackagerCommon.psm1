@@ -930,11 +930,12 @@ function Get-InstallerTrustVerdict {
     )
     $revoked = [int][System.Security.Cryptography.X509Certificates.X509ChainStatusFlags]::Revoked
     $distrust = [int][System.Security.Cryptography.X509Certificates.X509ChainStatusFlags]::ExplicitDistrust
+    # A reported digest mismatch is refused whether or not a signer certificate came with it.
+    if ($SignatureStatus -eq 'HashMismatch') { return [pscustomobject]@{ State = 'Refuse'; Reason = 'HashMismatch' } }
     if ($SignatureStatus -eq 'NotSigned' -or -not $HasSigner) {
         $state = if ($SignatureStatus -eq 'NotSigned') { 'Unsigned' } else { 'Unverifiable' }
         return [pscustomobject]@{ State = $state; Reason = $SignatureStatus }
     }
-    if ($SignatureStatus -eq 'HashMismatch') { return [pscustomobject]@{ State = 'Refuse'; Reason = 'HashMismatch' } }
     if (($ChainStatusFlags -band $revoked) -ne 0) {
         # A timestamped signature that Windows still reads as Valid was made before the revocation: it warns and does not refuse.
         if ($Timestamped -and $SignatureStatus -eq 'Valid') { return [pscustomobject]@{ State = 'Unverifiable'; Reason = 'RevokedAfterSigning' } }
@@ -1349,6 +1350,11 @@ function Invoke-DownloadWithRetry {
         }
 
         $lastCurlExit = $exitCode
+        if ($exitCode -eq 63) {
+            # curl stopped at the size limit. A second download through .NET would take the same file without the limit.
+            if (Test-Path -LiteralPath $OutFile) { Remove-Item -LiteralPath $OutFile -Force -ErrorAction SilentlyContinue }
+            throw ('Download failed: the file is larger than the limit of {0} bytes. Download address: {1}' -f $MaxFileBytes, $Url)
+        }
         if ($exitCode -eq 28 -and $curlLimit -gt 0 -and $curlSeconds -ge ($curlLimit - 2)) {
             # The total time ran out inside curl. No time is left for the fallback.
             Write-Log ("curl.exe stopped after {0} seconds (exit code 28, the time limit); the transfer is not repeated through Invoke-WebRequest." -f [int][math]::Round($curlSeconds)) -Level WARN -Quiet:$Quiet
@@ -1393,6 +1399,10 @@ function Invoke-DownloadWithRetry {
                 Invoke-WebRequest @webArgs
             }
 
+            if ((Get-Item -LiteralPath $OutFile).Length -gt $MaxFileBytes) {
+                Remove-Item -LiteralPath $OutFile -Force -ErrorAction SilentlyContinue
+                throw ('The download is larger than the limit of {0} bytes.' -f $MaxFileBytes)
+            }
             Write-Log "Download succeeded through Invoke-WebRequest fallback." -Quiet:$Quiet
             Test-ReleaseAssetDigest -Url $Url -OutFile $OutFile -Quiet:$Quiet
             Test-DownloadedInstallerSignature -Path $OutFile @signatureArgs
@@ -1926,7 +1936,8 @@ function Get-StageFolderTrustProblem {
             [System.Security.AccessControl.FileSystemRights]::ChangePermissions -bor [System.Security.AccessControl.FileSystemRights]::TakeOwnership
         foreach ($rule in $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])) {
             if ($rule.AccessControlType -ne 'Allow') { continue }
-            if ($rule.IdentityReference.Value -notin @('S-1-5-32-545', 'S-1-5-11', 'S-1-1-0')) { continue }
+            # Write access for any account other than this user, Administrators, SYSTEM, TrustedInstaller and CREATOR OWNER needs the seal.
+            if ($rule.IdentityReference.Value -in @($mine, 'S-1-5-32-544', 'S-1-5-18', 'S-1-3-0', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')) { continue }
             if (($rule.FileSystemRights -band $write) -ne 0) { return ('the folder grants write access to {0}' -f $rule.IdentityReference.Value) }
         }
     }
@@ -1949,14 +1960,22 @@ function Get-StageSealPath {
 
 function Write-StageSeal {
     # Records the SHA-256 of a stage manifest in the data folder of the current user, outside the stage tree.
-    param([Parameter(Mandatory)][string]$ManifestPath)
+    param([Parameter(Mandatory)][string]$ManifestPath, [Parameter(Mandatory)][byte[]]$Bytes)
     try {
         $seal = Get-StageSealPath -ManifestPath $ManifestPath
         $folder = Split-Path -Path $seal -Parent
         if (-not (Test-Path -LiteralPath $folder)) { New-Item -ItemType Directory -Path $folder -Force | Out-Null }
-        Set-Content -LiteralPath $seal -Value (Get-FileHash -LiteralPath $ManifestPath -Algorithm SHA256).Hash -Encoding ASCII
+        # The digest is of the bytes that the Stage phase wrote, not of what the path holds after the write.
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        try { $hash = [System.BitConverter]::ToString($sha.ComputeHash($Bytes)).Replace('-', '') } finally { $sha.Dispose() }
+        Set-Content -LiteralPath $seal -Value $hash -Encoding ASCII -ErrorAction Stop
     }
-    catch { Write-Log ("The stage record could not be written: {0}" -f $_.Exception.Message) -Level WARN }
+    catch {
+        # A folder that needs the seal and has none makes a later Package run fail, so Stage fails now.
+        $needs = Get-StageFolderTrustProblem -Folder (Split-Path -Path ([System.IO.Path]::GetFullPath($ManifestPath)) -Parent)
+        if ($needs) { throw ("The stage record could not be written ({0}), and the stage folder needs it: {1}" -f $_.Exception.Message, $needs) }
+        Write-Log ("The stage record could not be written: {0}" -f $_.Exception.Message) -Level WARN
+    }
 }
 
 function Assert-StageManifestTrusted {
@@ -1969,14 +1988,19 @@ function Assert-StageManifestTrusted {
         must equal the one that the Stage phase of this user wrote, so a manifest and payload that another user planted are
         refused. The fix is to run the Stage phase again.
     #>
-    param([Parameter(Mandatory)][string]$ManifestPath)
+    param([Parameter(Mandatory)][string]$ManifestPath, [byte[]]$Bytes)
     $folder = Split-Path -Path ([System.IO.Path]::GetFullPath($ManifestPath)) -Parent
     $problem = Get-StageFolderTrustProblem -Folder $folder
     if (-not $problem) { return }
     $seal = Get-StageSealPath -ManifestPath $ManifestPath
     $expected = ''
     if (Test-Path -LiteralPath $seal) { $expected = (Get-Content -LiteralPath $seal -Raw -ErrorAction SilentlyContinue).Trim() }
-    $actual = (Get-FileHash -LiteralPath $ManifestPath -Algorithm SHA256).Hash
+    # With -Bytes the digest is of the bytes that the caller parses, so no change between the check and the read can pass.
+    if ($PSBoundParameters.ContainsKey('Bytes')) {
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        try { $actual = [System.BitConverter]::ToString($sha.ComputeHash($Bytes)).Replace('-', '') } finally { $sha.Dispose() }
+    }
+    else { $actual = (Get-FileHash -LiteralPath $ManifestPath -Algorithm SHA256).Hash }
     if ($expected -and $expected -eq $actual) {
         Write-Log ("The stage folder {0} can be changed by others ({1}); its manifest equals the one that this user staged." -f $folder, $problem) -Level WARN
         return
@@ -3815,8 +3839,10 @@ function Write-StageManifest {
     $ManifestData['PlanDigest'] = Get-StageManifestPlanDigest -ManifestData $ManifestData
 
     $json = $ManifestData | ConvertTo-Json -Depth 8
-    Set-Content -LiteralPath $Path -Value $json -Encoding UTF8 -ErrorAction Stop
-    Write-StageSeal -ManifestPath $Path
+    # The file is written from the bytes that the seal covers: UTF-8 with a byte order mark, as Set-Content -Encoding UTF8 does.
+    $manifestBytes = (New-Object System.Text.UTF8Encoding($true)).GetPreamble() + [System.Text.Encoding]::UTF8.GetBytes($json + [Environment]::NewLine)
+    [System.IO.File]::WriteAllBytes($Path, $manifestBytes)
+    Write-StageSeal -ManifestPath $Path -Bytes $manifestBytes
     Write-Log "Wrote stage manifest         : $Path"
     Write-Log ("Recorded file hashes         : {0} file(s)" -f @($fileHashes).Count)
 
@@ -3911,9 +3937,10 @@ function Read-StageManifest {
     if (-not (Test-Path -LiteralPath $Path)) {
         throw "Stage manifest not found: $Path"
     }
-    Assert-StageManifestTrusted -ManifestPath $Path
-
-    $json = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 -ErrorAction Stop
+    # The file is read once. The check and the parse use the same bytes.
+    $manifestBytes = [System.IO.File]::ReadAllBytes($Path)
+    Assert-StageManifestTrusted -ManifestPath $Path -Bytes $manifestBytes
+    $json = (New-Object System.Text.UTF8Encoding($false)).GetString($manifestBytes).TrimStart([char]0xFEFF)
     $manifest = $json | ConvertFrom-Json
 
     if (-not $manifest.SchemaVersion) {

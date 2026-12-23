@@ -55,6 +55,9 @@ Describe 'Get-InstallerTrustVerdict' {
     It 'accepts a valid signature with a clean chain' {
         (Get-InstallerTrustVerdict -SignatureStatus 'Valid').State | Should -Be 'Valid'
     }
+    It 'refuses a digest mismatch even when no signer certificate came with it' {
+        (Get-InstallerTrustVerdict -SignatureStatus 'HashMismatch' -HasSigner $false).State | Should -Be 'Refuse'
+    }
     It 'keeps an unsigned file as before' {
         (Get-InstallerTrustVerdict -SignatureStatus 'NotSigned' -HasSigner $false).State | Should -Be 'Unsigned'
     }
@@ -110,6 +113,16 @@ Describe 'The downloads' {
             $t | Should -Match 'Assert-InstallerTrust -Path \$contentSetupExe'
         }
     }
+    It 'checks both copies of the Office Deployment Tool in every Microsoft 365 packager' {
+        foreach ($n in 'm365apps-x64', 'm365apps-x86', 'm365project-x64', 'm365project-x86', 'm365visio-x64', 'm365visio-x86') {
+            $t = Get-Content -LiteralPath (Join-Path $script:Root "Packagers\package-$n.ps1") -Raw
+            ([regex]::Matches($t, "Assert-InstallerTrust -Path")).Count | Should -BeGreaterOrEqual 3
+        }
+    }
+    It 'does not retry a file that curl stopped at the size limit' {
+        $text = Get-Content -LiteralPath (Join-Path $script:Root 'Packagers\AppPackagerCommon.psm1') -Raw
+        $text | Should -Match 'if \(\$exitCode -eq 63\)'
+    }
     It 'limits the size, the speed and the redirect protocol of every curl download' {
         $text = Get-Content -LiteralPath (Join-Path $script:Root 'Packagers\AppPackagerCommon.psm1') -Raw
         $text | Should -Match '--max-filesize'
@@ -154,6 +167,10 @@ Describe 'Expand-ArchiveBounded' {
         Expand-ArchiveBounded -Path $zip -DestinationPath $dest -TestOnly
         @(Get-ChildItem -LiteralPath $dest -Recurse -File -ErrorAction SilentlyContinue).Count | Should -Be 0
     }
+    It 'reads the new Sysinternals ZIP before it replaces the staged ZIP' {
+        $t = Get-Content -LiteralPath (Join-Path $script:Root 'Packagers\package-sysinternals.ps1') -Raw
+        $t.IndexOf('Expand-ArchiveBounded -Path $localZip') | Should -BeLessThan $t.IndexOf('Copy-Item -LiteralPath $localZip -Destination $stagedZip')
+    }
     It 'is used by the four packagers and checked at stage time by Sysinternals' {
         foreach ($n in 'agentransack', 'beyondcompare5', 'paintdotnet', 'teamviewer') {
             $t = Get-Content -LiteralPath (Join-Path $script:Root "Packagers\package-$n.ps1") -Raw
@@ -171,7 +188,7 @@ Describe 'Invoke-BoundedProcess' {
         $r.ExitCode | Should -Be -1
     }
     It 'gives a closed input to a child that reads it' {
-        $r = Invoke-BoundedProcess -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -ArgumentList @('-NoProfile', '-Command', '[Console]::In.ReadToEnd().Length') -TimeoutSec 60
+        $r = Invoke-BoundedProcess -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -ArgumentList @('-NoProfile', '-Command', '([Console]::In.ReadToEnd() -replace ''[^\x20-\x7e]'', '''').Length') -TimeoutSec 60
         $r.TimedOut | Should -BeFalse
         $r.StdOut.Trim() | Should -Be '0'
     }
@@ -204,6 +221,24 @@ Describe 'The staged-copy gate' {
         & icacls.exe $folder /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
         Get-StageFolderTrustProblem -Folder $folder | Should -Not -BeNullOrEmpty
     }
+    It 'reports a folder that a single other account can write to' {
+        $folder = Join-Path $script:Work ('acct-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory $folder | Out-Null
+        & icacls.exe $folder /grant '*S-1-5-19:(OI)(CI)M' | Out-Null
+        Get-StageFolderTrustProblem -Folder $folder | Should -Match 'S-1-5-19'
+    }
+    It 'checks the bytes that it is given and not the file on disk' {
+        $folder = Join-Path $script:Work ('bytes-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory $folder | Out-Null
+        & icacls.exe $folder /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
+        $manifest = Join-Path $folder 'stage-manifest.json'
+        Set-Content -LiteralPath $manifest -Value '{"a":1}'
+        $good = [System.IO.File]::ReadAllBytes($manifest)
+        InModuleScope AppPackagerCommon -Parameters @{ M = $manifest; B = $good } { param($M, $B) Write-StageSeal -ManifestPath $M -Bytes $B }
+        Set-Content -LiteralPath $manifest -Value '{"a":2}'
+        { Assert-StageManifestTrusted -ManifestPath $manifest -Bytes $good -WarningAction SilentlyContinue } | Should -Not -Throw
+        { Assert-StageManifestTrusted -ManifestPath $manifest -Bytes ([System.IO.File]::ReadAllBytes($manifest)) -WarningAction SilentlyContinue } | Should -Throw
+    }
     It 'refuses a manifest in a writable folder with no seal, and accepts it after the seal' {
         $folder = Join-Path $script:Work ('seal-' + [guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory $folder | Out-Null
@@ -211,7 +246,7 @@ Describe 'The staged-copy gate' {
         $manifest = Join-Path $folder 'stage-manifest.json'
         Set-Content -LiteralPath $manifest -Value '{"a":1}'
         { Assert-StageManifestTrusted -ManifestPath $manifest } | Should -Throw -ExpectedMessage '*Run the Stage phase again*'
-        InModuleScope AppPackagerCommon -Parameters @{ M = $manifest } { param($M) Write-StageSeal -ManifestPath $M }
+        InModuleScope AppPackagerCommon -Parameters @{ M = $manifest } { param($M) Write-StageSeal -ManifestPath $M -Bytes ([System.IO.File]::ReadAllBytes($M)) }
         { Assert-StageManifestTrusted -ManifestPath $manifest -WarningAction SilentlyContinue } | Should -Not -Throw
         Add-Content -LiteralPath $manifest -Value ' '
         { Assert-StageManifestTrusted -ManifestPath $manifest -WarningAction SilentlyContinue } | Should -Throw

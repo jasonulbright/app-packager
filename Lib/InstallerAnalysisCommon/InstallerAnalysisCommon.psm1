@@ -5052,6 +5052,8 @@ function Invoke-SevenZipBounded {
                 throw ('{0} It was stopped.' -f $reason)
             }
         }
+        # A run that ends before the first poll still gets the output check.
+        if ((Get-Item -LiteralPath $StdOutFile).Length -gt $MaxOutputBytes) { throw ('7-Zip wrote more than {0} bytes of output.' -f $MaxOutputBytes) }
         return [int]$process.ExitCode
     }
     finally {
@@ -5355,7 +5357,7 @@ function Expand-PayloadEntry {
     # archive changes no switch and matches no other entry.
     $listFile = Join-Path ([System.IO.Path]::GetTempPath()) ('ia-entry-' + [guid]::NewGuid().ToString('N') + '.txt')
     try {
-        [System.IO.File]::WriteAllLines($listFile, [string[]]@($EntryName.Trim('<', '>')), (New-Object System.Text.UTF8Encoding($false)))
+        [System.IO.File]::WriteAllLines($listFile, [string[]]@($EntryName), (New-Object System.Text.UTF8Encoding($false)))
         $arglist = @('e', $ArchivePath, ('-o' + $OutputDir), ('-i@' + $listFile), '-scsUTF-8', '-spd', '-y')
         try { $code = Invoke-SevenZipBounded -SevenZipPath $SevenZipPath -ArgumentList $arglist -TimeoutSec 600 }
         catch {
@@ -5409,7 +5411,7 @@ function Expand-InstallerPayload {
     try { $code = Invoke-SevenZipBounded -SevenZipPath $SevenZipPath -ArgumentList @('x', $Path, ('-o' + $OutputPath), '-y') -TimeoutSec 600 }
     catch {
         Write-Log ("7z stopped extracting the payload: {0}" -f $_.Exception.Message) -Level WARN
-        return $OutputPath
+        return $null
     }
 
     if ($code -eq 0) {

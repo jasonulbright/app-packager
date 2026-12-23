@@ -176,9 +176,10 @@ function Invoke-StageSysinternals {
     # An earlier copy is replaced. The client script extracts this ZIP as SYSTEM, so its entries and its expanded size are
     # read here with the limits of Expand-ArchiveBounded and nothing is written.
     $stagedZip = Join-Path $localContentPath $ZipFileName
+    # The new ZIP is read before it replaces the staged one, so a bad download keeps the earlier stage.
+    Expand-ArchiveBounded -Path $localZip -DestinationPath (Join-Path $BaseDownloadRoot '_zipcheck') -TestOnly
     Copy-Item -LiteralPath $localZip -Destination $stagedZip -Force -ErrorAction Stop
     Write-Log "Copied ZIP to staged folder  : $stagedZip"
-    Expand-ArchiveBounded -Path $stagedZip -DestinationPath (Join-Path $BaseDownloadRoot '_zipcheck') -TestOnly
 
     # --- Generate content wrappers ---
     # Install: extract ZIP to Program Files, no traditional installer

@@ -254,6 +254,7 @@ function Invoke-StageM365Apps {
         $setupExe = Get-OdtSetupExe
         $contentSetupExe = Join-Path $localContentPath "setup.exe"
         Copy-Item -LiteralPath $setupExe -Destination $contentSetupExe -Force -ErrorAction Stop
+        [void](Assert-InstallerTrust -Path $contentSetupExe -ExpectedSigner 'Microsoft Corporation' -RequireSigned)
         Write-Log "Copied setup.exe to content  : $contentSetupExe"
 
         # Install XML: no SourcePath, no Version - pulls latest from CDN
@@ -369,6 +370,7 @@ function Invoke-StageM365Apps {
         Initialize-Folder -Path $onlineContentPath
 
         Copy-Item -LiteralPath $contentSetupExe -Destination (Join-Path $onlineContentPath "setup.exe") -Force -ErrorAction Stop
+        [void](Assert-InstallerTrust -Path (Join-Path $onlineContentPath 'setup.exe') -ExpectedSigner 'Microsoft Corporation' -RequireSigned)
 
         # Online install.xml: no SourcePath, no Version - pulls latest
         # from the CDN over the VPN-side connection.
