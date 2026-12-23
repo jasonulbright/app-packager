@@ -411,7 +411,73 @@ function Set-OneClickPublishedVersion {
         $refusals.Remove($Destination)
         $entry['NotSupported'] = $refusals
     }
+    # A complete publish ends the unfinished one that an earlier Cancel left.
+    if ($entry.ContainsKey('PublishCancelled') -and $null -ne $entry['PublishCancelled']) {
+        $unfinished = ConvertTo-OneClickHashtable -Value $entry['PublishCancelled']
+        $unfinished.Remove($Destination)
+        $entry['PublishCancelled'] = $unfinished
+    }
     return $History
+}
+
+function Set-OneClickPublishCancelled {
+    <#
+    .SYNOPSIS
+        Records that Cancel stopped a publish to one destination before it ended.
+    .DESCRIPTION
+        The destination may hold the application, or its content, in part. No publish receipt is written, so no later run
+        counts the version as published. Get-OneClickPublishCancelled reads the record, and a later complete publish removes
+        it. Mutates the hashtable that Read-PackagerHistory returns; the caller saves it.
+    #>
+    param(
+        [Parameter(Mandatory)][hashtable]$History,
+        [Parameter(Mandatory)][string]$PackagerName,
+        [Parameter(Mandatory)][ValidateSet('ConfigMgr', 'WSUS', 'Intune')][string]$Destination,
+        [AllowEmptyString()][string]$Version = '',
+        [AllowEmptyString()][string]$Instance = '',
+        [datetime]$At = (Get-Date)
+    )
+    if (-not $History.ContainsKey($PackagerName) -or $null -eq $History[$PackagerName]) {
+        $History[$PackagerName] = @{ LastChecked = $null; LastStaged = $null; LastPackaged = $null; LastKnownVersion = $null; LastResult = $null }
+    }
+    $entry = $History[$PackagerName]
+    if ($entry -isnot [hashtable]) {
+        $h = @{}
+        foreach ($p in $entry.PSObject.Properties) { $h[$p.Name] = $p.Value }
+        $entry = $h
+        $History[$PackagerName] = $entry
+    }
+    $unfinished = $(if ($entry.ContainsKey('PublishCancelled')) { ConvertTo-OneClickHashtable -Value $entry['PublishCancelled'] } else { @{} })
+    $unfinished[$Destination] = @{ Version = $Version; At = $At.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ'); Instance = $Instance }
+    $entry['PublishCancelled'] = $unfinished
+    $entry['LastResult'] = 'Cancelled'
+    return $History
+}
+
+function Get-OneClickPublishCancelled {
+    <#
+    .SYNOPSIS
+        The unfinished publish that Cancel left at one destination, from a history entry, or $null.
+    .OUTPUTS
+        [pscustomobject] Version, At, Instance; or $null when no cancelled publish is on record for this instance.
+    #>
+    param(
+        $HistoryEntry,
+        [Parameter(Mandatory)][ValidateSet('ConfigMgr', 'WSUS', 'Intune')][string]$Destination,
+        [AllowEmptyString()][string]$Instance = ''
+    )
+    if ($null -eq $HistoryEntry) { return $null }
+    $unfinished = $null
+    if ($HistoryEntry -is [System.Collections.IDictionary]) { if ($HistoryEntry.Contains('PublishCancelled')) { $unfinished = $HistoryEntry['PublishCancelled'] } }
+    elseif ($HistoryEntry.PSObject.Properties['PublishCancelled']) { $unfinished = $HistoryEntry.PublishCancelled }
+    if ($null -eq $unfinished) { return $null }
+    $record = $null
+    if ($unfinished -is [System.Collections.IDictionary]) { if ($unfinished.Contains($Destination)) { $record = $unfinished[$Destination] } }
+    elseif ($unfinished.PSObject.Properties[$Destination]) { $record = $unfinished.PSObject.Properties[$Destination].Value }
+    if ($null -eq $record) { return $null }
+    if (-not (Test-OneClickRecordInstance -Record $record -Instance $Instance)) { return $null }
+    $get = { param($name) if ($record -is [System.Collections.IDictionary]) { if ($record.Contains($name)) { $record[$name] } } elseif ($record.PSObject.Properties[$name]) { $record.PSObject.Properties[$name].Value } }
+    return [pscustomobject]@{ Version = ('' + (& $get 'Version')); At = ('' + (& $get 'At')); Instance = ('' + (& $get 'Instance')) }
 }
 
 function ConvertTo-OneClickHashtable {
@@ -931,6 +997,7 @@ Export-ModuleMember -Function @(
     'Test-OneClickDestinationInUse', 'Get-OneClickDestinationScope',
     'Get-OneClickInstanceKey', 'Get-OneClickInstanceKeys', 'Test-OneClickRecordInstance',
     'Get-OneClickPublishedVersion', 'Set-OneClickPublishedVersion', 'Clear-OneClickSupersedencePending', 'Get-OneClickSupersedenceFailure',
+    'Set-OneClickPublishCancelled', 'Get-OneClickPublishCancelled',
     'Get-OneClickNotSupportedVersion', 'Get-OneClickNotSupportedReason', 'Set-OneClickNotSupported',
     'Get-OneClickCadenceDays', 'Get-OneClickPlan', 'Get-OneClickPlanSummary', 'Select-OneClickRunDestinations',
     'Get-OneClickReportFolder', 'Write-OneClickReport', 'Get-OneClickReportList'

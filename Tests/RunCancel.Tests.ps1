@@ -355,7 +355,7 @@ Describe 'The dropped-installer analysis has a Cancel (Q-69)' {
         # A drop that arrives while the first one pumps messages must not start a second run: the guard names the run state.
         $body | Should -Match '-or \$null -ne \$script:DiscoveryJob -or \$script:UiRun\) \{'
         $body | Should -Match 'if \(Test-UiRunCancelled\) \{ \$dropCancelled = \$true; \$dropDone = \$installerIndex; break \}'
-        $body | Should -Match '\$cancelledInFlight = Test-UiRunCancelled\s+Hide-BusyIndicator\s+if \(\$cancelledInFlight\) \{ \$dropCancelled = \$true; \$dropDone = \$installerIndex - 1; break \}'
+        $body | Should -Match '\$cancelledInFlight = \(\$analysisCall -and \$analysisCall\.Cancelled\) -or \(Test-UiRunCancelled\)\s+Hide-BusyIndicator\s+if \(\$cancelledInFlight\) \{ \$dropCancelled = \$true; \$dropDone = \$installerIndex - 1; break \}'
         $body | Should -Match "Get-RunCancelledLine -Operation 'DropIntake'"
         $body | Should -Match '(?s)finally \{\s+Stop-UiRun\s+Hide-BusyIndicator'
         # The run state ends before the background run of the jobs starts, and a cancel never reaches it.
@@ -369,9 +369,10 @@ Describe 'A Workbench run does not start while a run on the window thread is act
         $m = [regex]::Match($script:Script, '(?s)\$runFromWorkbench = \{(?<body>.*?)\r?\n    \}\r?\n    \$btnStage')
         $m.Success | Should -BeTrue
         $body = $m.Groups['body'].Value
-        $body | Should -Match '(?s)if \(\$script:UiRun\) \{\s+\[void\]\(Show-ThemedMessage -Owner \$win -Title \$operation.*?A run is already in progress'
-        $body.IndexOf('$script:UiRun') | Should -BeLessThan $body.IndexOf('$wb.Dirty')
-        $body.IndexOf('$script:UiRun') | Should -BeLessThan $body.IndexOf('$win.Close()')
+        $body | Should -Match '(?s)if \(Test-PipelineBusy\) \{\s+\[void\]\(Show-ThemedMessage -Owner \$win -Title \$operation.*?A run is already in progress'
+        $body.IndexOf('Test-PipelineBusy') | Should -BeGreaterOrEqual 0
+        $body.IndexOf('Test-PipelineBusy') | Should -BeLessThan $body.IndexOf('$wb.Dirty')
+        $body.IndexOf('Test-PipelineBusy') | Should -BeLessThan $body.IndexOf('$win.Close()')
     }
 }
 
@@ -393,7 +394,7 @@ Describe 'Invoke-DropIntake with a fake analysis and a fake Cancel (Q-69)' {
         $script:Calls = [System.Collections.Generic.List[string]]::new()
         $script:CancelAnswers = [System.Collections.Generic.Queue[bool]]::new()
         $script:Logged = [System.Collections.Generic.List[string]]::new()
-        $script:Pipeline = $null
+        $script:Pipeline = $null; $script:AnalysisCancelled = $false
         function Add-LogLine { param([string]$Message) $script:Logged.Add($Message) }
         function Show-BusyIndicator { param([string]$Title, [string]$Step, [switch]$AllowCancel) $script:Calls.Add('busy' + $(if ($AllowCancel) { '+cancel' } else { '' })) }
         function Hide-BusyIndicator { $script:Calls.Add('hide') }
@@ -401,7 +402,7 @@ Describe 'Invoke-DropIntake with a fake analysis and a fake Cancel (Q-69)' {
         function Stop-UiRun { $script:Calls.Add('stop') }
         function Format-BusyStep { param($Verb, $Index, $Total, $Name) "$Verb $Index/$Total" }
         function Test-UiRunCancelled { $a = if ($script:CancelAnswers.Count) { $script:CancelAnswers.Dequeue() } else { $false }; $script:Calls.Add("poll:$a"); $a }
-        function Get-InstallerAnalysis { param($Path) $script:Calls.Add('analyze'); [pscustomobject]@{ FileName = (Split-Path -Leaf $Path); InstallerType = 'EXE'; Confidence = 'High' } }
+        function Invoke-CommandOffWindowThread { param($Command, $Parameters) $script:Calls.Add('analyze'); $script:Command = $Command; [pscustomobject]@{ Cancelled = [bool]$script:AnalysisCancelled; ErrorText = $null; Output = @([pscustomobject]@{ FileName = (Split-Path -Leaf $Parameters.Path); InstallerType = 'EXE'; Confidence = 'High' }) } }
         # The dialog of the first installer returns a staging job; the dialogs of the others skip (return nothing).
         function Show-DropIntakeDialog { param($Owner, $Analysis, $PackageAvailable, $PackageUnavailableReason) $script:Calls.Add('dialog'); if ($Analysis.FileName -eq 'setup1.exe') { [pscustomobject]@{ Action = 'Stage'; Values = [pscustomobject]@{ AppName = 'One' }; Analysis = $null } } else { $null } }
         function Invoke-AdHocPipeline { param($Jobs, $Context) $script:Pipeline = @($Jobs) }
@@ -434,6 +435,14 @@ Describe 'Invoke-DropIntake with a fake analysis and a fake Cancel (Q-69)' {
         $script:Calls.IndexOf('poll:True') | Should -BeLessThan $script:Calls.IndexOf('hide')
         $script:txtStatus.Text | Should -Be 'Cancelled: 0 of 3 installers analyzed. Nothing was staged or packaged.'
         $script:Pipeline | Should -BeNullOrEmpty
+    }
+    It 'Cancel while the background analysis runs: the result is dropped and the dialog stays closed' {
+        $script:AnalysisCancelled = $true
+        Invoke-DropIntake -Paths $script:Files
+        $script:Command | Should -Be 'Get-InstallerAnalysis'
+        $script:Calls | Should -Not -Contain 'dialog'
+        $script:Pipeline | Should -BeNullOrEmpty
+        $script:txtStatus.Text | Should -Be 'Cancelled: 0 of 3 installers analyzed. Nothing was staged or packaged.'
     }
     It 'without Cancel every installer is analyzed, the job of the first one runs, and the run state ends' {
         Invoke-DropIntake -Paths $script:Files

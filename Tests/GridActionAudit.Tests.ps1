@@ -132,7 +132,9 @@ Describe 'The actions of the main window use the shared busy path' {
         $tick | Should -Not -BeNullOrEmpty
         $done = $tick.Extent.Text.IndexOf('BgState.Done')
         $done | Should -BeGreaterThan 0
-        $tick.Extent.Text.Substring($done) | Should -Match '\$progressOverlay\.Visibility = \[System\.Windows\.Visibility\]::Collapsed'
+        # Complete-PipelineUi hides the overlay, and the tick calls it from a finally block, so an error in the summary cannot keep the overlay.
+        $tick.Extent.Text.Substring($done) | Should -Match 'finally \{ Complete-PipelineUi \}'
+        $script:Functions['Complete-PipelineUi'].Extent.Text | Should -Match '\$progressOverlay\.Visibility = \[System\.Windows\.Visibility\]::Collapsed'
         # The timer finishes the grid at the end of the run and refreshes only through the per-row helper.
         $tick.Extent.Text | Should -Match 'Update-GridWhenChanged'
         $tick.Extent.Text | Should -Match 'Complete-GridUpdates'

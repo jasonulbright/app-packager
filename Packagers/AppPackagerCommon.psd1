@@ -292,6 +292,11 @@
         'Read-PackagerHistory'
         'Save-PackagerHistory'
         'Update-PackagerHistory'
+        'Update-PackagerHistoryData'
+        'Write-FileBytesAtomic'
+        'Write-TextFileAtomic'
+        'Read-JsonFileLastGood'
+        'Invoke-WithFileLock'
         'Get-PackagerHistoryActedVersion'
 
         # Ad-hoc drop intake

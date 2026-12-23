@@ -484,10 +484,16 @@ function Read-Preferences {
 
     $parsed = $false
     try {
-        $raw = Get-Content -LiteralPath $path -Raw -ErrorAction Stop
+        # A file that is cut or not JSON is set aside and the last good copy is read (Write-TextFileAtomic keeps it). A host that
+        # loads this function without the packager module (a probe) reads the file as it is.
+        $data = $null
+        if (Get-Command -Name Read-JsonFileLastGood -ErrorAction SilentlyContinue) { $data = Read-JsonFileLastGood -Path $path }
+        else {
+            $raw = Get-Content -LiteralPath $path -Raw -ErrorAction Stop
+            if (-not [string]::IsNullOrWhiteSpace($raw)) { $data = $raw | ConvertFrom-Json -ErrorAction Stop }
+        }
         # Preferences that cannot be read do not say which account the site database uses: never the signed-in account.
-        if ([string]::IsNullOrWhiteSpace($raw)) { $defaults.SiteDatabaseSignIn.Account = 'Unreadable'; return $defaults }
-        $data = $raw | ConvertFrom-Json -ErrorAction Stop
+        if ($null -eq $data) { $defaults.SiteDatabaseSignIn.Account = 'Unreadable'; return $defaults }
         # A host that loads this function without the packager module (a probe) reads the file as it is.
         if (Get-Command -Name Merge-AppSiteIntoPreferenceData -ErrorAction SilentlyContinue) { $data = Merge-AppSiteIntoPreferenceData -Data $data }
         $parsed = $true
@@ -1176,9 +1182,12 @@ function Write-PreferenceFile {
         }
         $json = $stored | ConvertTo-Json -Depth 5
         $before = $null
+        $beforeBackup = $null
         if (Test-Path -LiteralPath $path) { $before = [System.IO.File]::ReadAllBytes($path) }
-        # A failed write is an error, so that Options does not report the settings as saved.
-        Set-Content -LiteralPath $path -Value $json -Encoding UTF8 -ErrorAction Stop
+        if (Test-Path -LiteralPath ($path + '.bak')) { $beforeBackup = [System.IO.File]::ReadAllBytes($path + '.bak') }
+        # A failed write is an error, so that Options does not report the settings as saved. A temp file and a swap: a cut
+        # write leaves the old file, and the old file stays as the last good copy (<name>.bak).
+        Write-TextFileAtomic -Path $path -Text $json
         # The site folder is the store of the site-scoped keys. The file above keeps a copy of the active site for
         # other readers. The account is in one file and its password in the other: both are written, or neither.
         $written = $false
@@ -1190,7 +1199,10 @@ function Write-PreferenceFile {
             if (-not $written) {
                 try {
                     if ($null -eq $before) { Remove-Item -LiteralPath $path -Force -ErrorAction Stop }
-                    else { [System.IO.File]::WriteAllBytes($path, $before) }
+                    else { Write-FileBytesAtomic -Path $path -Bytes $before }
+                    # The swap above moved the rejected settings into the last good copy: the copy from before the save comes back.
+                    if ($null -eq $beforeBackup) { Remove-Item -LiteralPath ($path + '.bak') -Force -ErrorAction SilentlyContinue }
+                    else { [System.IO.File]::WriteAllBytes(($path + '.bak'), $beforeBackup) }
                 }
                 catch { Write-Warning ('The preferences file could not be put back: {0}' -f $_.Exception.Message) }
             }
@@ -1201,21 +1213,28 @@ function Write-PreferenceFile {
 
     $appRoot = Split-Path -Path $path -Parent
     $pkgPrefsPath = Join-Path (Join-Path $appRoot "Packagers") "packager-preferences.json"
+    $pkgLock = $null
     try {
+        # The read, the change and the swap happen under the lock of the file: the packager children read it too.
+        if (Get-Command -Name Enter-SuiteFileLock -ErrorAction SilentlyContinue) {
+            $pkgLock = Enter-SuiteFileLock -Path $pkgPrefsPath
+            if (-not $pkgLock) { throw 'Another program holds the file.' }
+        }
         $pkgPrefs = @{}
-        if (Test-Path -LiteralPath $pkgPrefsPath) {
-            $existing = Get-Content -LiteralPath $pkgPrefsPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+        $existing = Read-JsonFileLastGood -Path $pkgPrefsPath
+        if ($existing) {
             foreach ($prop in $existing.PSObject.Properties) {
                 $pkgPrefs[$prop.Name] = $prop.Value
             }
         }
         $mirror = Get-PackagerPreferenceMirror -Prefs $Prefs -Folder (Join-Path $appRoot "Packagers")
         foreach ($key in $mirror.Keys) { $pkgPrefs[$key] = $mirror[$key] }
-        $pkgPrefs | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $pkgPrefsPath -Encoding UTF8
+        Write-TextFileAtomic -Path $pkgPrefsPath -Text ($pkgPrefs | ConvertTo-Json -Depth 5)
     }
     catch {
         Write-Warning ("Failed to save packager preferences ({0}): {1}" -f $pkgPrefsPath, $_.Exception.Message)
     }
+    finally { if ($pkgLock) { Exit-SuiteFileLock -Lock $pkgLock } }
 
     # The change is on disk: a later save of this window takes the files again.
     if ($Prefs.PSObject.Properties['SiteDatabaseSignIn'] -and $Prefs.SiteDatabaseSignIn) {
@@ -2123,7 +2142,7 @@ function Stop-DiscoveryRunspace {
         $Job.Shell = $null
     }
     if ($Job.Runspace) {
-        try { $Job.Runspace.CloseAsync() } catch { try { $Job.Runspace.Dispose() } catch { <# Stopping or disposing a discovery runspace object is best-effort cleanup. #> $null = $_ } }
+        try { Close-SuiteBgRunspace -Runspace $Job.Runspace } catch { try { $Job.Runspace.Dispose() } catch { <# Stopping or disposing a discovery runspace object is best-effort cleanup. #> $null = $_ } }
         $Job.Runspace = $null
     }
 }
@@ -2537,16 +2556,24 @@ function Get-SupersedenceRunAnswer {
             return (& $outcome '')
         }
 
+        # An answer counts only with the id of this request: the window clears the request when it takes it, and an answer that
+        # arrives late for an earlier request carries another id and is dropped.
+        $requestId = [guid]::NewGuid().ToString('N')
         $State.SupersedenceResponse = $null
         $State.SupersedenceRequest = [pscustomobject]@{
+            Id = $requestId
             AppLabel = $AppLabel; NewTitle = [string]$Identity.AppName; NewVersion = [string]$Identity.Version
             OldTitle = [string]$found.Old.Title; OldVersion = [string]$found.Old.SoftwareVersion; Mode = $mode; Notice = $notice
         }
-        while ($null -eq $State.SupersedenceResponse -and -not [bool]$State.CancelRequested) {
+        while (-not [bool]$State.CancelRequested) {
+            $reply = $State.SupersedenceResponse
+            if ($null -ne $reply -and [string]$reply.Id -eq $requestId) { break }
+            if ($null -ne $reply) { $State.SupersedenceResponse = $null }
             $State.Step = ('Waiting for the supersedence answer: {0}' -f $AppLabel)
             Start-Sleep -Milliseconds 150
         }
         $answer = $State.SupersedenceResponse
+        if ($null -ne $answer -and [string]$answer.Id -ne $requestId) { $answer = $null }
         $State.SupersedenceRequest = $null
         $State.SupersedenceResponse = $null
         if ($null -eq $answer -or [string]$answer.Choice -eq 'No') {
@@ -2587,6 +2614,8 @@ function Invoke-PackagerPackageWithConflictPrompt {
     $identityMatch = [regex]::Match([string]$res.StdOut, '(?m)^\[APP_PACKAGER_PREFLIGHT\] (.+)$')
     if (-not $identityMatch.Success) { throw 'Package preflight did not return an application identity; refusing to package without a conflict check.' }
     $identity = $identityMatch.Groups[1].Value | ConvertFrom-Json -ErrorAction Stop
+    # A Cancel or a close during the publish records this version: the one that the preflight read from the staged build.
+    Set-RunPublishVersion -Version ([string]$identity.Version)
     # Supersedence: asked once for this application, before anything is written. No cancels the whole run.
     $supersede = Get-SupersedenceRunAnswer -State $State -AppLabel $AppLabel -PackageArgs $PackageArgs -Identity $identity
     if ($supersede.Cancel) {
@@ -2613,18 +2642,24 @@ function Invoke-PackagerPackageWithConflictPrompt {
     # An apply-to-all answer lives for this run only and is never persisted.
     $decision = [string]$State.ConflictDecisionForAll
     if ([string]::IsNullOrWhiteSpace($decision)) {
+        $requestId = [guid]::NewGuid().ToString('N')
         $State.ConflictResponse = $null
         $State.ConflictRequest = [pscustomobject]@{
+            Id = $requestId
             AppLabel = $AppLabel
             AppName  = $conflict.AppName
             Version  = $conflict.Version
             IncomingVersion = $conflict.IncomingVersion
         }
-        while ($null -eq $State.ConflictResponse -and -not [bool]$State.CancelRequested) {
+        while (-not [bool]$State.CancelRequested) {
+            $reply = $State.ConflictResponse
+            if ($null -ne $reply -and [string]$reply.Id -eq $requestId) { break }
+            if ($null -ne $reply) { $State.ConflictResponse = $null }
             $State.Step = ('Waiting for overwrite decision: {0}' -f $AppLabel)
             Start-Sleep -Milliseconds 150
         }
         $answer = $State.ConflictResponse
+        if ($null -ne $answer -and [string]$answer.Id -ne $requestId) { $answer = $null }
         $State.ConflictRequest = $null
         $State.ConflictResponse = $null
         if ($null -eq $answer) { $res.PackageOutcome = 'Canceled'; $State.Canceled = $true; return $res }
@@ -2653,7 +2688,9 @@ function Invoke-PackagerPackageWithConflictPrompt {
             # The WSUS destination does not depend on the ConfigMgr application,
             # so a skipped application still publishes the manifest the probe read.
             if (Test-DeploymentTargetPublishesToWsus -DeploymentTarget ([string]$PackageArgs.DeploymentTarget)) {
+                Set-RunPublishStep -Destination 'WSUS'
                 $wsusNote = Invoke-PackagerWsusPostStep -Result $res -PackagerPath ([string]$PackageArgs.PackagerPath) -DownloadRoot ([string]$PackageArgs.DownloadRoot) -Config $PackageArgs.WsusPublishConfig
+                Set-RunPublishStep -Destination ''
                 $res | Add-Member -NotePropertyName WsusPublish -NotePropertyValue $wsusNote -Force
             }
             return $res
@@ -2932,6 +2969,8 @@ function Invoke-PackagerGetLatestVersion {
     }
     finally {
         if ($p) {
+            # An error between the start and the wait (a failed read, a throw) must not leave the child and its children running.
+            try { if (-not $p.HasExited) { Stop-ProcessTreeById -ProcessId $p.Id } } catch { <# The process may have ended already, or it never started. #> $null = $_ }
             try { Unregister-RunChild -ProcessId $p.Id } catch { <# The process id is read once for the registry; a process that never started has none. #> $null = $_ }
             try { $p.Dispose() } catch { <# Disposing the process object is cleanup. #> $null = $_ }
         }
@@ -3177,12 +3216,14 @@ function Invoke-ProcessWithStreaming {
             while ($lineTask.IsCompleted -and $null -ne $lineTask.Result) { $outLines.Add($lineTask.Result); $lineTask = $reader.ReadLineAsync() }
         }
         elseif ($timedOut) {
-            try { $p.Kill() } catch { <# Killing a timed-out process is best-effort; the code logs the timeout. #> $null = $_ }
+            # taskkill ends the child and what it started; Kill alone leaves the grandchildren (curl.exe) running.
+            try { Stop-ProcessTreeById -ProcessId $p.Id } catch { <# Killing a timed-out process is best-effort; the code logs the timeout. #> $null = $_ }
             [void]$p.WaitForExit(5000)
             $outLines.Add("[ERROR] Packager idle for $IdleTimeoutSeconds seconds; killed by Invoke-ProcessWithStreaming.")
         }
         elseif (-not $p.WaitForExit(15000)) {
-            try { $p.Kill() } catch { <# Killing a timed-out process is best-effort; the code logs the timeout. #> $null = $_ }
+            # taskkill ends the child and what it started; Kill alone leaves the grandchildren (curl.exe) running.
+            try { Stop-ProcessTreeById -ProcessId $p.Id } catch { <# Killing a timed-out process is best-effort; the code logs the timeout. #> $null = $_ }
             [void]$p.WaitForExit(5000)
         }
 
@@ -3207,6 +3248,8 @@ function Invoke-ProcessWithStreaming {
     }
     finally {
         if ($p) {
+            # An error between the start and the wait (a failed read, a throw) must not leave the child and its children running.
+            try { if (-not $p.HasExited) { Stop-ProcessTreeById -ProcessId $p.Id } } catch { <# The process may have ended already, or it never started. #> $null = $_ }
             try { Unregister-RunChild -ProcessId $p.Id } catch { <# The process id is read once for the registry; a process that never started has none. #> $null = $_ }
             try { $p.Dispose() } catch { <# Disposing the process object is cleanup. #> $null = $_ }
         }
@@ -3307,6 +3350,39 @@ function Invoke-PackagerStage {
     }
 }
 
+function Set-RunPublishVersion {
+    # The version that the publish of this product writes (the version of the staged build), or '' when it is not known.
+    param([AllowEmptyString()][string]$Version)
+    $state = Get-RunState
+    if ($state) { $state['PublishVersion'] = $Version }
+}
+
+function Set-RunPublishStep {
+    # Names the destination (ConfigMgr, Intune, WSUS) that the run writes to now, or '' between destinations. A Cancel in the
+    # middle of a destination reads it: that destination can hold a part of the application.
+    param([AllowEmptyString()][string]$Destination)
+    $state = Get-RunState
+    if ($state) { $state['PublishStep'] = $Destination }
+}
+
+function Save-PublishCancelRecord {
+    # Records that a Cancel (or the close of the window) stopped the publish to the destination in $State.PublishStep. The
+    # record needs no publish receipt: One Click reads it and publishes the version again. Returns $true when it wrote one.
+    param([Parameter(Mandatory)]$State, [Parameter(Mandatory)][string]$BaseName, $InstanceKeys)
+    $step = [string]$State['PublishStep']
+    if (-not $step) { return $false }
+    $version = [string]$State['PublishVersion']
+    Update-PackagerHistoryData -Arguments @{
+        Name = $BaseName; Destination = $step; Version = $version
+        Instance = [string]$(if ($InstanceKeys) { $InstanceKeys[$step] } else { '' })
+    } -Change {
+        param($h, $a)
+        [void](Set-OneClickPublishCancelled -History $h -PackagerName $a.Name -Destination $a.Destination -Version $a.Version -Instance $a.Instance)
+    }
+    $State['PublishStep'] = ''
+    return $true
+}
+
 function Invoke-PackagerPackage {
     param(
         [Parameter(Mandatory)][string]$PackagerPath,
@@ -3398,8 +3474,10 @@ function Invoke-PackagerPackage {
     $psi.EnvironmentVariables['APP_PACKAGER_SUPERSEDENCE_ANSWER'] = $(if ($SupersedenceAnswer -eq 'Yes') { 'Yes' } else { 'Skip' })
     $psi.EnvironmentVariables['APP_PACKAGER_PACKAGE_PREFLIGHT'] = $(if ($Preflight) { '1' } else { '0' })
 
+    if (-not $skipsSite -and -not $Preflight) { Set-RunPublishStep -Destination 'ConfigMgr' }
     $result = Invoke-ProcessWithStreaming -StartInfo $psi -OutLog $outLog -ErrLog $errLog -StructuredLog $structuredLog -LogTextBox $LogTextBox
     if ($Preflight) { return $result }
+    if (-not [bool]$result.Cancelled) { Set-RunPublishStep -Destination '' }
     if (-not $skipsSite) {
         # Network-copy verification; an Intune-only or WSUS-only run never
         # copies to the share (stage integrity is verified when the manifest
@@ -3418,7 +3496,9 @@ function Invoke-PackagerPackage {
             $result | Add-Member -NotePropertyName IntunePublish -NotePropertyValue ([pscustomobject]@{ Ok = $false; Message = 'Intune credentials not configured; set Tenant ID, Client ID and Client secret in Options, Connections, Intune.' }) -Force
         }
         if ($publishesToIntune -and $IntunePublishConfig -and $intuneNote.Ok) {
+            Set-RunPublishStep -Destination 'Intune'
             $pubNote = Invoke-PackagerIntunePublish -IntuneNote $intuneNote -Config $IntunePublishConfig -Comment $Comment -RequirementsJson $RequirementsJson -SupersedenceAnswer $SupersedenceAnswer
+            Set-RunPublishStep -Destination ''
             $result | Add-Member -NotePropertyName IntunePublish -NotePropertyValue $pubNote -Force
         }
         if ($intuneNote) {
@@ -3430,7 +3510,9 @@ function Invoke-PackagerPackage {
     # update. Same contract as the Intune publish: the note carries the
     # outcome and nothing here throws past the ConfigMgr application.
     if ((Test-DeploymentTargetPublishesToWsus -DeploymentTarget $DeploymentTarget) -and $result.ExitCode -eq 0) {
+        Set-RunPublishStep -Destination 'WSUS'
         $wsusNote = Invoke-PackagerWsusPostStep -Result $result -PackagerPath $PackagerPath -DownloadRoot $DownloadRoot -Config $WsusPublishConfig -SelectedManifestPath $selectedManifestPath -SkipsSite:$skipsSite
+        Set-RunPublishStep -Destination ''
         $result | Add-Member -NotePropertyName WsusPublish -NotePropertyValue $wsusNote -Force
     }
     return $result
@@ -4181,7 +4263,8 @@ function Read-UpdateCheckCache {
     $path = Get-UpdateCheckCachePath
     if (-not (Test-Path -LiteralPath $path)) { return $null }
     try {
-        return (Get-Content -LiteralPath $path -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop)
+        # A file that is cut is set aside and the last good copy is read.
+        return (Read-JsonFileLastGood -Path $path)
     } catch {
         return $null
     }
@@ -4193,19 +4276,22 @@ function Save-UpdateCheckCache {
         [AllowNull()][string]$ReleaseUrl
     )
 
+    $lock = $null
     try {
         $path = Get-UpdateCheckCachePath
-        $dir  = Split-Path -Parent $path
-        if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-        [pscustomobject]@{
+        $text = [pscustomobject]@{
             LastCheckUtc  = (Get-Date).ToUniversalTime().ToString('o')
             LatestVersion = $LatestVersion
             ReleaseUrl    = $ReleaseUrl
-        } | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath $path -Encoding UTF8
+        } | ConvertTo-Json -Depth 3
+        # A temp file and a swap, under the lock of the file, because a second window writes it too.
+        $lock = Enter-SuiteFileLock -Path $path -TimeoutMs 2000
+        Write-TextFileAtomic -Path $path -Text $text
     } catch {
         # A cache that cannot be written only costs an extra query next launch.
         $null = $_
     }
+    finally { if ($lock) { Exit-SuiteFileLock -Lock $lock } }
 }
 
 function Get-UpdateReleaseUrl {
@@ -4366,15 +4452,27 @@ function Invoke-SelfUpdate {
         return
     }
 
+    # The update closes the window and replaces the files that a run reads and writes.
+    if (Test-RunActive) {
+        [void](Show-ThemedMessage -Owner $Owner -Title 'Update AppPackager' -Message 'A run is in progress. Wait for it to finish, then update.' -Buttons OK -Icon Info)
+        return
+    }
+
     $answer = Show-ThemedMessage -Owner $Owner -Title 'Update AppPackager' `
         -Message ("AppPackager v{0} will be downloaded and installed over {1}.`n`nThe application closes and relaunches itself when the update finishes. Preferences, window state, and logs are preserved.`n`nContinue?" -f $latest, $PSScriptRoot) `
         -Buttons YesNo -Icon Question
     if ($answer -ne 'Yes') { return }
 
     try {
+        # The downloaded script runs with this account's rights. A folder of the user, not the shared temp folder, holds it and
+        # the bootstrap, so no other account can replace either file between the download and the start.
+        $updateDir = Join-Path (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'AppPackager') 'update'
+        if (-not (Test-Path -LiteralPath $updateDir)) { New-Item -ItemType Directory -Path $updateDir -Force | Out-Null }
+        $downloaded = $false
         $installer = Join-Path $PSScriptRoot 'install.ps1'
         if (-not (Test-Path -LiteralPath $installer)) {
-            $installer = Join-Path ([IO.Path]::GetTempPath()) ('apinstall-' + [Guid]::NewGuid().ToString('N') + '.ps1')
+            $downloaded = $true
+            $installer = Join-Path $updateDir ('apinstall-' + [Guid]::NewGuid().ToString('N') + '.ps1')
             [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
             # Release-asset host, not raw.githubusercontent.com - proxies that
             # block the raw host allow the asset host the packagers use.
@@ -4395,12 +4493,20 @@ function Invoke-SelfUpdate {
         # installs and relaunches. Wait-Process is bounded so a hung shutdown
         # cannot leave the child waiting forever.
         $relaunch = Join-Path $PSScriptRoot 'start-apppackager.ps1'
+        # The window can stay open (a Close While Running answer of No). The install must not start over a window that still runs.
+        $cleanup = $(if ($downloaded) { "Remove-Item -LiteralPath '$($installer.Replace("'","''"))' -Force -ErrorAction SilentlyContinue`r`n" } else { '' })
         $script = @"
 Wait-Process -Id $PID -Timeout 120 -ErrorAction SilentlyContinue
-& '$($installer.Replace("'","''"))' -InstallPath '$($PSScriptRoot.Replace("'","''"))'
-Start-Process -FilePath 'powershell.exe' -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','"$($relaunch.Replace("'","''"))"'
+try {
+    if (Get-Process -Id $PID -ErrorAction SilentlyContinue) { return }
+    & '$($installer.Replace("'","''"))' -InstallPath '$($PSScriptRoot.Replace("'","''"))'
+    Start-Process -FilePath 'powershell.exe' -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','"$($relaunch.Replace("'","''"))"'
+}
+finally {
+    ${cleanup}Remove-Item -LiteralPath `$PSCommandPath -Force -ErrorAction SilentlyContinue
+}
 "@
-        $bootstrap = Join-Path ([IO.Path]::GetTempPath()) ('apupdate-' + [Guid]::NewGuid().ToString('N') + '.ps1')
+        $bootstrap = Join-Path $updateDir ('apupdate-' + [Guid]::NewGuid().ToString('N') + '.ps1')
         Set-Content -LiteralPath $bootstrap -Value $script -Encoding UTF8
 
         Start-Process -FilePath 'powershell.exe' `
@@ -4417,7 +4523,7 @@ function Open-UpdateReleasePage {
     try {
         $url = $script:UpdateReleaseUrl
         if ([string]::IsNullOrWhiteSpace($url)) { $url = Get-UpdateReleaseUrl -Version $script:UpdateLatestVersion }
-        Start-Process $url
+        Open-ExternalUrl -Url $url
     } catch {
         Add-LogLine -Message ("Could not open the release page: {0}" -f (Get-UserErrorText -ErrorRecord $_ -Fallback 'The action failed. See the log file.'))
     }
@@ -4962,7 +5068,8 @@ function Save-CwaSwitches {
     param([Parameter(Mandatory)][pscustomobject]$Switches)
     $path = Get-CwaSwitchesPath
     $json = $Switches | ConvertTo-Json -Depth 3
-    Set-Content -LiteralPath $path -Value $json -Encoding UTF8
+    # A temp file and a swap: the packager child that reads this file never sees a short one.
+    Write-TextFileAtomic -Path $path -Text $json
 }
 
 # ----- TeamViewer Host mass-deployment config -----
@@ -5000,7 +5107,8 @@ function Save-TvHostConfig {
     param([Parameter(Mandatory)][pscustomobject]$Config)
     $path = Get-TvHostConfigPath
     $json = $Config | ConvertTo-Json -Depth 2
-    Set-Content -LiteralPath $path -Value $json -Encoding UTF8
+    # A temp file and a swap: the packager child that reads this file never sees a short one.
+    Write-TextFileAtomic -Path $path -Text $json
 }
 
 # =============================================================================
@@ -6146,6 +6254,46 @@ $window = [System.Windows.Markup.XamlReader]::Load($reader)
 # =============================================================================
 Install-TitleBarDragFallback -Window $window
 
+# =============================================================================
+# Global exception handlers. A handler that throws on the window thread writes to the log file with its stack, and the
+# window stays. A fault on any other thread (a thread pool thread has no PowerShell runspace to run a script block)
+# goes through a compiled handler that appends to the same log file.
+# =============================================================================
+function Write-UnhandledFault {
+    param([string]$Source, $Exception)
+    try {
+        $text = if ($Exception) { $Exception.ToString() } else { 'no exception object' }
+        Write-Log ('Unhandled fault ({0}): {1}' -f $Source, $text) -Level ERROR
+    } catch { <# The log is the only place that can report a fault of the log. #> $null = $_ }
+}
+
+$script:WindowFaultHandler = [System.Windows.Threading.DispatcherUnhandledExceptionEventHandler]{
+    param($sender, $e)
+    Write-UnhandledFault -Source 'window thread' -Exception $e.Exception
+    try { Add-LogLine -Message ('An action failed: ' + $e.Exception.Message + ' See the log file.') } catch { $null = $_ }
+    $e.Handled = $true
+}
+$window.Dispatcher.add_UnhandledException($script:WindowFaultHandler)
+
+if (-not ('AppPackagerFaultLog' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+public static class AppPackagerFaultLog {
+    public static string Path;
+    public static void Handler(object sender, UnhandledExceptionEventArgs e) {
+        try {
+            if (String.IsNullOrEmpty(Path)) { return; }
+            File.AppendAllText(Path, String.Format("[{0:yyyy-MM-dd HH:mm:ss}] [ERROR] Unhandled fault (process, ending: {1}): {2}{3}", DateTime.Now, e.IsTerminating, e.ExceptionObject, Environment.NewLine));
+        } catch (Exception) { }
+    }
+}
+'@
+}
+[AppPackagerFaultLog]::Path = [string]$script:GuiLogPath
+$script:DomainFaultHandler = [System.Delegate]::CreateDelegate([System.UnhandledExceptionEventHandler], [AppPackagerFaultLog].GetMethod('Handler'))
+[AppDomain]::CurrentDomain.add_UnhandledException($script:DomainFaultHandler)
+
 # No window icon - the old .ico lacks transparency and doesn't fit the MahApps theme.
 # Taskbar shows the PowerShell icon (PS5.1 WPF limitation without a compiled Application).
 
@@ -6621,7 +6769,7 @@ $dataGrid.Add_PreviewMouseLeftButtonUp({
         if ($row) {
             $url = [string]$row.VendorURL
             if (-not [string]::IsNullOrWhiteSpace($url)) {
-                Start-Process $url
+                Open-ExternalUrl -Url $url
             }
         }
     }
@@ -6849,6 +6997,7 @@ function Set-ActionButtonsEnabled {
     $script:ActionButtonsEnabled = $Enabled
     $btnCheckLatest.IsEnabled   = $Enabled
     $btnCheckMECM.IsEnabled     = $Enabled
+    $btnAddInstaller.IsEnabled  = $Enabled
     $btnDiscover.IsEnabled      = $Enabled
     $btnDiscoverAll.IsEnabled   = $Enabled
     $btnConvertCm.IsEnabled     = $Enabled
@@ -7053,6 +7202,68 @@ function Test-UiRunCancelled {
     if (-not $script:UiRun) { return $false }
     Invoke-UiPump
     return [bool]$script:UiRun.CancelRequested
+}
+
+function Wait-BackgroundCall {
+    # Waits for a pipeline that runs in another runspace. The window keeps handling its messages while it waits, so a click on
+    # Cancel, closing the window and painting all work. ShouldStop is asked on every pass: $true ends the wait at once and the
+    # result is Cancelled. Returns Completed or Cancelled.
+    param(
+        [Parameter(Mandatory)]$Handle,
+        [Parameter(Mandatory)][scriptblock]$ShouldStop,
+        [int]$PollMilliseconds = 30
+    )
+    while (-not $Handle.IsCompleted) {
+        if (& $ShouldStop) { return 'Cancelled' }
+        Start-Sleep -Milliseconds $PollMilliseconds
+    }
+    return 'Completed'
+}
+
+function Invoke-CommandOffWindowThread {
+    # Runs one command in the background runspace, so that a call that stands still (the SMS Provider, a listing of a large
+    # installer) does not freeze the window. No run may use the runspace at the same time: Test-PipelineBusy is the gate.
+    # Returns Cancelled, Output and ErrorText (the text that the window may show, or $null). A call that Cancel gave up on is stopped without
+    # waiting; a runspace that stays busy after that is dropped, so that the next call gets a new one.
+    param(
+        [Parameter(Mandatory)][string]$Command,
+        [hashtable]$Parameters = @{},
+        [scriptblock]$ShouldStop = { Test-UiRunCancelled }
+    )
+    # The first call of a session builds the runspace (it reads this script and loads the modules). The busy panel is on
+    # screen before that starts.
+    if (-not ($script:BgRunspace -and $script:BgRunspace.RunspaceStateInfo.State -eq 'Opened')) { Update-UiNow }
+    Initialize-BackgroundWorker
+    $ps = [powershell]::Create()
+    $ps.Runspace = $script:BgRunspace
+    [void]$ps.AddCommand($Command).AddParameters($Parameters)
+    $handle = $ps.BeginInvoke()
+    $outcome = Wait-BackgroundCall -Handle $handle -ShouldStop $ShouldStop
+    if ($outcome -eq 'Cancelled') {
+        $script:BgGraveyard = @(Stop-SuiteBgWork -PowerShell $ps -Graveyard $script:BgGraveyard)
+        $clock = [System.Diagnostics.Stopwatch]::StartNew()
+        while ([string]$ps.InvocationStateInfo.State -in @('Running', 'Stopping') -and $clock.ElapsedMilliseconds -lt 500) { Start-Sleep -Milliseconds 20 }
+        if ([string]$ps.InvocationStateInfo.State -in @('Running', 'Stopping')) {
+            Close-SuiteBgRunspace -Runspace $script:BgRunspace
+            $script:BgRunspace = $null
+        }
+        return [pscustomobject]@{ Cancelled = $true; Output = @(); Error = $null }
+    }
+    $errorText = $null
+    $output = @()
+    try { $output = @($ps.EndInvoke($handle)) }
+    catch { $errorText = Get-UserErrorText -ErrorRecord (Resolve-BackgroundCallError -ErrorRecord $_) -Fallback 'The action failed. See the log file.' }
+    finally { try { $ps.Dispose() } catch { $null = $_ } }
+    return [pscustomobject]@{ Cancelled = $false; Output = $output; ErrorText = $errorText }
+}
+
+function Resolve-BackgroundCallError {
+    # EndInvoke wraps the error of the command in a MethodInvocationException. The caller reads the error of the command.
+    param([Parameter(Mandatory)]$ErrorRecord)
+    $ex = $ErrorRecord.Exception
+    while ($ex -is [System.Management.Automation.MethodInvocationException] -and $ex.InnerException) { $ex = $ex.InnerException }
+    if ($ex -is [System.Management.Automation.IContainsErrorRecord]) { return $ex.ErrorRecord }
+    return (New-Object System.Management.Automation.ErrorRecord($ex, 'BackgroundCallFailed', [System.Management.Automation.ErrorCategory]::NotSpecified, $null))
 }
 
 function Set-DialogBusyStatus {
@@ -7787,6 +7998,74 @@ function Show-SupersedenceConfirmDialog {
     $dlg.FindName('btnNo').Add_Click({ $script:SupersedenceDialogChoice = 'No'; $dlg.Close() })
     [void]$dlg.ShowDialog()
     return @{ Choice = [string]$script:SupersedenceDialogChoice; Remember = [bool]$chkRemember.IsChecked }
+}
+
+function Get-RunCloseQuestionText {
+    # The words of the Close While Running question. The default answer is No: Enter and Escape keep the window open.
+    [pscustomobject]@{
+        Title   = 'Close While Running'
+        Message = "A run is in progress. If you close the window now, the run stops. A publish can stay incomplete.`n`nDo you want to close the window?"
+        YesTip  = 'Stop the run and close the window.'
+        NoTip   = 'Keep the window open and let the run continue.'
+    }
+}
+
+function Show-RunCloseQuestion {
+    # Modal question when the window closes during a run. Returns $true only when the user answers Yes.
+    # Probe: a window probe gets the dialog and its two buttons and answers it; no user is there to press one.
+    param([Parameter(Mandatory)][AllowNull()]$Owner, [scriptblock]$Probe = $null)
+    $text = Get-RunCloseQuestionText
+    $dlgXaml = @'
+<Controls:MetroWindow
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:Controls="clr-namespace:MahApps.Metro.Controls;assembly=MahApps.Metro"
+    Title="" Width="520" SizeToContent="Height" MinWidth="420"
+    WindowStartupLocation="CenterOwner" TitleCharacterCasing="Normal"
+    GlowBrush="{DynamicResource MahApps.Brushes.Accent}"
+    NonActiveGlowBrush="{DynamicResource MahApps.Brushes.Accent}"
+    BorderThickness="1" ResizeMode="NoResize" ShowIconOnTitleBar="False">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="pack://application:,,,/MahApps.Metro;component/Styles/Controls.xaml" />
+                <ResourceDictionary Source="pack://application:,,,/MahApps.Metro;component/Styles/Fonts.xaml" />
+                <ResourceDictionary Source="pack://application:,,,/MahApps.Metro;component/Styles/Themes/Dark.Steel.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <!--SHARED_STYLES-->
+        </ResourceDictionary>
+    </Window.Resources>
+    <Grid Margin="16,12,16,12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <TextBlock x:Name="txtIntro" Grid.Row="0" TextWrapping="Wrap" FontSize="12" Margin="0,4,0,16"/>
+        <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button x:Name="btnYes" Content="Yes" ToolTip="Stop the run and close the window." Style="{DynamicResource DialogButton}"/>
+            <Button x:Name="btnNo" Content="No" ToolTip="Keep the window open and let the run continue." Style="{DynamicResource DialogAccentButton}" IsDefault="True" IsCancel="True"/>
+        </StackPanel>
+    </Grid>
+</Controls:MetroWindow>
+'@
+    [xml]$dx = Expand-SharedStyle $dlgXaml
+    $reader = New-Object System.Xml.XmlNodeReader $dx
+    $dlg = [System.Windows.Markup.XamlReader]::Load($reader)
+    $dlg.Title = $text.Title
+    Install-TitleBarDragFallback -Window $dlg
+    Set-DialogChromeFromOwner -Dialog $dlg -Owner $Owner
+    $dlg.FindName('txtIntro').Text = $text.Message
+    # The handlers keep the scope of this function while ShowDialog runs; the answer goes through a script variable.
+    $script:RunCloseAnswer = $false
+    $btnYes = $dlg.FindName('btnYes')
+    $btnNo = $dlg.FindName('btnNo')
+    $btnYes.Add_Click({ $script:RunCloseAnswer = $true; $dlg.Close() })
+    $btnNo.Add_Click({ $script:RunCloseAnswer = $false; $dlg.Close() })
+    if ($Probe) {
+        $dlg.Add_ContentRendered({ & $Probe ([pscustomobject]@{ Dialog = $dlg; Yes = $btnYes; No = $btnNo; Text = $dlg.FindName('txtIntro') }) }.GetNewClosure())
+    }
+    [void]$dlg.ShowDialog()
+    return [bool]$script:RunCloseAnswer
 }
 
 function Show-ExistingConflictDialog {
@@ -9590,6 +9869,8 @@ function Start-OptionsGitHubCheck {
                 finally { $State.Done = $true }
             }).AddArgument($state).AddArgument((Join-Path $PSScriptRoot 'Packagers\AppPackagerCommon.psd1'))
         $handle = $shell.BeginInvoke()
+        # The timer handler is a closure: it cannot see a function of this script, so it gets the command itself.
+        $closeRunspace = Get-Command -Name Close-SuiteBgRunspace
         $timer = New-Object System.Windows.Threading.DispatcherTimer
         $timer.Interval = [TimeSpan]::FromMilliseconds(250)
         $deadline = [DateTime]::UtcNow.AddSeconds(20)
@@ -9600,7 +9881,7 @@ function Start-OptionsGitHubCheck {
                     $StatusText.Text = 'GitHub access could not be checked: no answer within 20 seconds.'
                     # Stopping a pipeline that waits on a network call blocks until it returns, so the stop is asynchronous.
                     try { [void]$shell.BeginStop($null, $null) } catch { <# Stopping and closing the GitHub check runspace is best-effort cleanup. #> $null = $_ }
-                    try { [void]$runspace.CloseAsync() } catch { <# Stopping and closing the GitHub check runspace is best-effort cleanup. #> $null = $_ }
+                    try { & $closeRunspace -Runspace $runspace } catch { <# Stopping and closing the GitHub check runspace is best-effort cleanup. #> $null = $_ }
                     return
                 }
                 $timer.Stop()
@@ -9614,7 +9895,7 @@ function Start-OptionsGitHubCheck {
     catch {
         $StatusText.Text = 'GitHub access could not be checked.'
         if ($shell) { try { [void]$shell.BeginStop($null, $null) } catch { <# Stopping and closing the GitHub check runspace is best-effort cleanup. #> $null = $_ } }
-        if ($runspace) { try { [void]$runspace.CloseAsync() } catch { <# Stopping and closing the GitHub check runspace is best-effort cleanup. #> $null = $_ } }
+        if ($runspace) { try { Close-SuiteBgRunspace -Runspace $runspace } catch { <# Stopping and closing the GitHub check runspace is best-effort cleanup. #> $null = $_ } }
     }
 }
 
@@ -12006,7 +12287,38 @@ function Test-PipelineBusy {
     # The state stays set until the completion tick has run every hook and
     # cleared it; Done alone leaves a gap in which a new run would drop
     # the pending hooks. A discovery scan shows the same display, so it counts.
-    [bool]($null -ne $script:BgState) -or [bool]$script:CmImportRunning -or [bool]($null -ne $script:DiscoveryJob)
+    # A run on the window thread (Start-UiRun) counts too: its loop handles clicks while it works.
+    [bool]($null -ne $script:BgState) -or [bool]$script:CmImportRunning -or [bool]($null -ne $script:DiscoveryJob) -or [bool]($null -ne $script:UiRun)
+}
+
+function Test-RunStartBlocked {
+    # The check at the top of every handler that starts a run. A handler can be reached while a run is in flight (a key, a
+    # menu, a drop, a window that was open before the run): the buttons are disabled, but that is not the only way in.
+    param([Parameter(Mandatory)][string]$Name)
+    if (-not (Test-PipelineBusy)) { return $false }
+    Add-LogLine -Message ('{0}: another run is in progress. Wait for it to finish.' -f $Name)
+    $txtStatus.Text = 'Another run is in progress.'
+    return $true
+}
+
+function Test-RunActive {
+    # True while a run that writes is in flight: a background run or a loop on the window thread. A discovery scan only reads, so it does not count.
+    [bool]($null -ne $script:BgState) -or [bool]($null -ne $script:UiRun)
+}
+
+function Complete-PipelineUi {
+    # The one place that ends a run on screen: overlay, cursor, buttons, timer, run state and child processes. The completion
+    # tick calls it from a finally block, so a fault in the summary code cannot leave the window locked.
+    $progressOverlay.Visibility = [System.Windows.Visibility]::Collapsed
+    $window.Cursor = $null
+    Set-ActionButtonsEnabled -Enabled $true
+    $btnPausePipeline.Content = 'Pause'
+    $btnPausePipeline.IsEnabled = $true
+    $btnCancelPipeline.IsEnabled = $true
+    $script:BgTimer = $null
+    $script:BgState = $null
+    Set-RunState -State $null
+    [void](Stop-RunChildren)
 }
 
 function Invoke-MultiAppPipeline {
@@ -12020,12 +12332,17 @@ function Invoke-MultiAppPipeline {
         [hashtable]$Context
     )
 
-    Initialize-BackgroundWorker
+    # One run at a time. Every start passes this gate: a second start would drop the timer and the completion hooks of the run in
+    # flight, and the packager child process of that run would go on with nobody to wait for it.
+    if (Test-PipelineBusy) {
+        Add-LogLine -Message ('{0}: another run is in progress. Wait for it to finish.' -f $Operation)
+        $txtStatus.Text = 'Another run is in progress.'
+        return $false
+    }
 
-    # Cancel any in-flight pipeline. BeginStop is best-effort and
-    # non-blocking; the stopping pipeline parks in the graveyard until it
-    # actually stops instead of freezing the UI thread on a stuck CM call.
-    $script:BgGraveyard = @(Stop-SuiteBgWork -PowerShell $script:BgPS -Timer $script:BgTimer -Graveyard $script:BgGraveyard)
+    # Reap the pipelines that an earlier stop parked. BeginStop is best-effort and non-blocking; the stopping
+    # pipeline stays in the graveyard until it has stopped instead of freezing the UI thread on a stuck CM call.
+    $script:BgGraveyard = @(Stop-SuiteBgWork -Graveyard $script:BgGraveyard)
     $script:BgTimer  = $null
     $script:BgPS     = $null
     $script:BgHandle = $null
@@ -12043,6 +12360,8 @@ function Invoke-MultiAppPipeline {
         Canceled        = $false
         # Cancel stopped the product in flight (a child process ended); DoneCount and TotalCount feed the cancelled line.
         Aborted         = $false
+        PublishStep     = ''
+        PublishVersion  = ''
         DoneCount       = 0
         TotalCount      = 0
         LogQueue        = New-Object 'System.Collections.Concurrent.ConcurrentQueue[string]'
@@ -12094,6 +12413,14 @@ function Invoke-MultiAppPipeline {
     $btnPausePipeline.IsEnabled = $true
     $btnCancelPipeline.IsEnabled = $true
     $progressOverlay.Visibility = [System.Windows.Visibility]::Visible
+    # The first run of a session builds the background runspace (it reads this script and loads seven modules). The overlay is on
+    # screen before that starts, so the window does not stand still with the old picture.
+    Update-UiNow
+    try { Initialize-BackgroundWorker }
+    catch {
+        Complete-PipelineUi
+        throw
+    }
 
     $rowsArray = @($Rows)
 
@@ -12151,6 +12478,9 @@ function Invoke-MultiAppPipeline {
                 }
                 $planSigning = [string]$Ctx.SigningJson
 
+                $State.PublishStep = ''
+                $State.PublishVersion = ''
+                $State.CurrentBase = $baseName
                 # What the product looked like before this step: Cancel that stops it in flight puts this back.
                 $snapStatus = $row.Status
                 $snapLatest = $row.LatestVersion
@@ -12547,11 +12877,21 @@ function Invoke-MultiAppPipeline {
                         $cveLine = Invoke-OneClickCveStep -Row $row -PackagerName $baseName -Context $Ctx -State $State
                         if ($cveLine) { [void]$State.LogQueue.Enqueue($cveLine) }
 
+                        $overwriteAfterCancel = $false
                         if ($Ctx.Action -eq 'StageAndPackage') {
                             foreach ($d in $wanted) {
                                 $instance = [string]$(if ($Ctx.InstanceKeys) { $Ctx.InstanceKeys[$d] } else { '' })
                                 $rec = Get-OneClickPublishedVersion -HistoryEntry $entry -Destination $d -Instance $instance
-                                if (-not $Ctx.ForceFlag -and $rec -and (Compare-SemVer -A ([string]$rec.Version) -B ([string]$latest) -Strict) -gt 0) {
+                                # A Cancel stopped an earlier publish of this version at this destination. The destination can hold a
+                                # part of the application, so the version counts as not published, and a ConfigMgr application that
+                                # exists is replaced instead of skipped.
+                                $cancelRec = Get-OneClickPublishCancelled -HistoryEntry $entry -Destination $d -Instance $instance
+                                $cancelledBefore = [bool]($cancelRec -and ([string]::IsNullOrWhiteSpace([string]$cancelRec.Version) -or [string]$cancelRec.Version -eq [string]$latest))
+                                if ($cancelledBefore) {
+                                    [void]$State.LogQueue.Enqueue(('{0}: an earlier publish of {1} to {2} was cancelled. The run publishes it again.' -f $app, $latest, $d))
+                                    if ($d -eq 'ConfigMgr') { $overwriteAfterCancel = $true }
+                                }
+                                if (-not $Ctx.ForceFlag -and -not $cancelledBefore -and $rec -and (Compare-SemVer -A ([string]$rec.Version) -B ([string]$latest) -Strict) -gt 0) {
                                     $skipReasons += ('{0}: published {1} is newer than {2}' -f $d, $rec.Version, $latest)
                                     if ($pr) { $pr.('Result' + $d) = ('published {0} is newer than {1}' -f $rec.Version, $latest) }
                                     continue
@@ -12564,7 +12904,7 @@ function Invoke-MultiAppPipeline {
                                         if ($pr) { $pr.('Result' + $d) = 'site version could not be read' }
                                         continue
                                     }
-                                    $siteSkip = Get-OneClickObservedSkipReason -Destination $d -Observed $observedCm -Latest ([string]$latest) -Force:([bool]$Ctx.ForceFlag)
+                                    $siteSkip = Get-OneClickObservedSkipReason -Destination $d -Observed $observedCm -Latest ([string]$latest) -Force:([bool]$Ctx.ForceFlag -or $cancelledBefore)
                                     if ($siteSkip) {
                                         $skipReasons += $siteSkip
                                         if ($pr) { $pr.('Result' + $d) = $siteSkip }
@@ -12572,7 +12912,7 @@ function Invoke-MultiAppPipeline {
                                     }
                                 }
                                 $sameBuild = (-not $buildKey) -or (-not $rec) -or (-not $rec.Build) -or ($rec.Build -eq $buildKey)
-                                if (-not $Ctx.ForceFlag -and -not $buildStale -and $sameBuild -and $rec -and $rec.Version -eq [string]$latest) {
+                                if (-not $Ctx.ForceFlag -and -not $cancelledBefore -and -not $buildStale -and $sameBuild -and $rec -and $rec.Version -eq [string]$latest) {
                                     $skipReasons += ('{0}: {1} already published' -f $d, $latest)
                                     if ($pr) { $pr.('Result' + $d) = ('already published ' + $latest) }
                                     continue
@@ -12652,8 +12992,11 @@ function Invoke-MultiAppPipeline {
                         $published = 0; $failed = 0; $notSupported = 0
                         $intuneWinNote = $null
                         foreach ($d in $publishTo) {
+                            if ([bool]$State.Aborted) { break }
                             & $setStep ('publishing {0} to {1}' -f $app, $d)
                             $row.Status = ('Publishing to {0}...' -f $d)
+                            $State.PublishStep = $d
+                            $State.PublishVersion = [string]$latest
                             $resultText = ''
                             $detail = ''
                             $id = ''
@@ -12689,7 +13032,7 @@ function Invoke-MultiAppPipeline {
                                             RequirementsJson     = $reqJson
                                             VariantsJson         = $varJson
                                             CommandsJson         = $cmdJson
-                                            OnExisting           = $onExisting
+                                            OnExisting           = $(if ($overwriteAfterCancel) { 'Overwrite' } else { $onExisting })
                                             InstallMode          = $(if ($Ctx.InstallModesByApp) { [string]$Ctx.InstallModesByApp[$baseName] } else { '' })
                                             InstallerType      = $(if ($Ctx.InstallerTypesByApp) { [string]$Ctx.InstallerTypesByApp[$baseName] } else { '' })
                                             TitleMode            = $(if ($Ctx.TitleModesByApp -and [string]$Ctx.TitleModesByApp[$baseName]) { [string]$Ctx.TitleModesByApp[$baseName] } else { [string]$Ctx.DefaultTitleMode })
@@ -12739,10 +13082,13 @@ function Invoke-MultiAppPipeline {
                                             $resultText = $(if ($note.Message -match '^(not supported: [A-Za-z]+)') { $Matches[1] } else { [string]$note.Message })
                                             $detail = [string]$note.Message
                                             try {
-                                                $h = Read-PackagerHistory
-                                                [void](Set-OneClickNotSupported -History $h -PackagerName $baseName -Destination 'WSUS' -Version ([string]$latest) -Reason $resultText `
-                                                    -Instance ([string]$(if ($Ctx.InstanceKeys) { $Ctx.InstanceKeys['WSUS'] } else { '' })))
-                                                Save-PackagerHistory -History $h
+                                                Update-PackagerHistoryData -Arguments @{
+                                                    Name = $baseName; Version = [string]$latest; Reason = $resultText
+                                                    Instance = [string]$(if ($Ctx.InstanceKeys) { $Ctx.InstanceKeys['WSUS'] } else { '' })
+                                                } -Change {
+                                                    param($h, $a)
+                                                    [void](Set-OneClickNotSupported -History $h -PackagerName $a.Name -Destination 'WSUS' -Version $a.Version -Reason $a.Reason -Instance $a.Instance)
+                                                }
                                             } catch { [void]$State.LogQueue.Enqueue(('History write failed: ' + (Get-UserErrorText -ErrorRecord $_ -Fallback 'The action failed. See the log file.'))) }
                                         }
                                         else { $resultText = [string]$note.Message }
@@ -12768,17 +13114,24 @@ function Invoke-MultiAppPipeline {
                             if ($pr) { $pr.('Result' + $d) = $resultText; $pr.('Id' + $d) = $id; $pr.('Detail' + $d) = $detail }
                             if ($ok) {
                                 if (-not $present) { $published++ }
+                                $State.PublishStep = ''
                                 try {
-                                    $h = Read-PackagerHistory
-                                    [void](Set-OneClickPublishedVersion -History $h -PackagerName $baseName -Destination $d -Version ([string]$latest) -Id $id `
-                                        -Instance ([string]$(if ($Ctx.InstanceKeys) { $Ctx.InstanceKeys[$d] } else { '' })) -Build $buildKey `
-                                        -SupersedenceNotApplied:([bool]$supersedenceFailure) -SupersedenceReason ([string]$supersedenceFailure))
-                                    Save-PackagerHistory -History $h
+                                    # The read, the change and the write happen under the lock of the history file.
+                                    Update-PackagerHistoryData -Arguments @{
+                                        Name = $baseName; Destination = $d; Version = [string]$latest; Id = $id; Build = $buildKey
+                                        Instance = [string]$(if ($Ctx.InstanceKeys) { $Ctx.InstanceKeys[$d] } else { '' })
+                                        SupersedenceNotApplied = [bool]$supersedenceFailure; SupersedenceReason = [string]$supersedenceFailure
+                                    } -Change {
+                                        param($h, $a)
+                                        [void](Set-OneClickPublishedVersion -History $h -PackagerName $a.Name -Destination $a.Destination -Version $a.Version -Id $a.Id `
+                                            -Instance $a.Instance -Build $a.Build -SupersedenceNotApplied:([bool]$a.SupersedenceNotApplied) -SupersedenceReason $a.SupersedenceReason)
+                                    }
                                 } catch { [void]$State.LogQueue.Enqueue(('History write failed: ' + (Get-UserErrorText -ErrorRecord $_ -Fallback 'The action failed. See the log file.'))) }
                             }
                             elseif ($resultText -notmatch '^(skipped|not supported)') { $failed++ }
                         }
 
+                        if (-not [bool]$State.Aborted) { $State.PublishStep = '' }
                         if ($published -gt 0) {
                             try { Update-PackagerHistory -PackagerName $baseName -Event Packaged -Version $latest -Result Updated } catch { <# Reading or writing packager history or cadence data is bookkeeping; the main flow does not depend on it. #> $null = $_ }
                             [void]$State.Succeeded.Enqueue($scrName)
@@ -13140,6 +13493,15 @@ function Invoke-MultiAppPipeline {
                     }
                 }
                 if ([bool]$State.Aborted) {
+                    # Cancel stopped this product in flight. A destination that was being written can hold a part of the application:
+                    # the run says so and records it, so that One Click publishes this version again instead of treating it as done.
+                    $cancelStep = [string]$State.PublishStep
+                    if ($cancelStep -and $Op -in @('Package', 'FullRun', 'OneClick')) {
+                        [void]$State.LogQueue.Enqueue(('{0}: Cancel stopped the publish to {1}. {1} can hold a part of the application. Check it and delete it, or run the publish again with the overwrite option.' -f $app, $cancelStep))
+                        try { [void](Save-PublishCancelRecord -State $State -BaseName $baseName -InstanceKeys $Ctx.InstanceKeys) }
+                        catch { [void]$State.LogQueue.Enqueue(('History write failed: ' + (Get-UserErrorText -ErrorRecord $_ -Fallback 'The action failed. See the log file.'))) }
+                        $State.PublishStep = ''
+                    }
                     # Cancel stopped this product in flight. It keeps what it had before, and the finished products keep their results.
                     $row.Status = $snapStatus
                     $row.LatestVersion = $snapLatest
@@ -13212,13 +13574,15 @@ function Invoke-MultiAppPipeline {
         if ($script:BgState -and $script:BgState.SupersedenceRequest -and -not $script:SupersedencePromptOpen) {
             $script:SupersedencePromptOpen = $true
             try {
+                # The window takes the request before it shows the dialog: the next tick must not see it again.
                 $req = $script:BgState.SupersedenceRequest
+                $script:BgState.SupersedenceRequest = $null
                 $answer = Show-SupersedenceConfirmDialog -NewTitle ([string]$req.NewTitle) -NewVersion ([string]$req.NewVersion) -OldTitle ([string]$req.OldTitle) -OldVersion ([string]$req.OldVersion) -Mode ([string]$req.Mode) -Notice ([string]$req.Notice) -Owner $window
-                $script:BgState.SupersedenceResponse = [pscustomobject]@{ Choice = [string]$answer.Choice; Remember = [bool]$answer.Remember }
+                $script:BgState.SupersedenceResponse = [pscustomobject]@{ Id = [string]$req.Id; Choice = [string]$answer.Choice; Remember = [bool]$answer.Remember }
             }
             catch {
                 # A dialog failure must not park the pipeline forever: the application is packaged without the supersedence.
-                $script:BgState.SupersedenceResponse = [pscustomobject]@{ Choice = 'Skip'; Remember = $false }
+                $script:BgState.SupersedenceResponse = [pscustomobject]@{ Id = [string]$req.Id; Choice = 'Skip'; Remember = $false }
                 Add-LogLine -Message ('Supersedence prompt failed, packaging without it: ' + (Get-UserErrorText -ErrorRecord $_ -Fallback 'The action failed. See the log file.'))
             }
             finally { $script:SupersedencePromptOpen = $false }
@@ -13230,15 +13594,17 @@ function Invoke-MultiAppPipeline {
             $script:ConflictPromptOpen = $true
             try {
                 $req = $script:BgState.ConflictRequest
+                $script:BgState.ConflictRequest = $null
                 $answer = Show-ExistingConflictDialog -AppName ([string]$req.AppName) -Version ([string]$req.Version) -IncomingVersion ([string]$req.IncomingVersion) -Owner $window
                 $script:BgState.ConflictResponse = [pscustomobject]@{
+                    Id         = [string]$req.Id
                     Choice     = [string]$answer.Choice
                     ApplyToAll = [bool]$answer.ApplyToAll
                 }
             }
             catch {
                 # A dialog failure must not park the pipeline forever.
-                $script:BgState.ConflictResponse = [pscustomobject]@{ Choice = 'Skip'; ApplyToAll = $false }
+                $script:BgState.ConflictResponse = [pscustomobject]@{ Id = [string]$req.Id; Choice = 'Skip'; ApplyToAll = $false }
                 Add-LogLine -Message ('Conflict prompt failed, keeping the existing application: ' + (Get-UserErrorText -ErrorRecord $_ -Fallback 'The action failed. See the log file.'))
             }
             finally {
@@ -13253,74 +13619,68 @@ function Invoke-MultiAppPipeline {
         if ($script:BgState -and $script:BgState.Done) {
             $doneState = $script:BgState
             $script:BgTimer.Stop()
-            try { Complete-GridUpdates -Grid $dataGrid } catch { <# Refreshing the grid view is cosmetic. #> $null = $_ }
-            try { [void]$script:BgPS.EndInvoke($script:BgHandle) } catch { $null = $_ }
-            try { $script:BgPS.Dispose() } catch { $null = $_ }
-            $script:BgPS     = $null
-            $script:BgHandle = $null
+            try {
+                try { Complete-GridUpdates -Grid $dataGrid } catch { <# Refreshing the grid view is cosmetic. #> $null = $_ }
+                try { [void]$script:BgPS.EndInvoke($script:BgHandle) } catch { $null = $_ }
+                try { $script:BgPS.Dispose() } catch { $null = $_ }
+                $script:BgPS     = $null
+                $script:BgHandle = $null
 
-            # Final drain (anything enqueued after the last tick before Done).
-            $line = $null
-            if ($doneState.LogQueue) {
-                while ($doneState.LogQueue.TryDequeue([ref]$line)) {
-                    Add-LogLine -Message $line
-                }
-            }
-
-            if ($doneState.ErrorMsg) {
-                Add-LogLine -Message ('Pipeline failed: ' + $doneState.ErrorMsg)
-                $txtStatus.Text = 'Failed.'
-            } else {
-                # A cancelled check shows no summary of its partial counts; the cancelled line already said how far it got.
-                if ($doneState.Counts -and -not ([bool]$doneState.Canceled -and $script:BgOperation -in @('CheckLatest', 'CheckCve'))) {
-                    $summaryEntries = @($doneState.Counts.GetEnumerator() | Where-Object { $_.Value -gt 0 })
-                    if ($summaryEntries.Count -gt 0) {
-                        $summaryLabel = switch ($script:BgOperation) {
-                            'CheckLatest' { 'Check Latest summary:'; break }
-                            'CheckCve'    { 'Check CVEs summary:'; break }
-                            'Stage'       { 'Stage summary:'; break }
-                            'Package'     { 'Package summary:'; break }
-                            'FullRun'     { 'One Click summary:'; break }
-                            'OneClick'    { 'One Click summary:'; break }
-                            default       { 'Operation summary:'; break }
-                        }
-                        Add-LogSeparator
-                        Add-LogLine -Message $summaryLabel
-                        foreach ($entry in $summaryEntries) {
-                            Add-LogLine -Message ('  {0,-18} {1}' -f $entry.Key, $entry.Value)
-                        }
+                # Final drain (anything enqueued after the last tick before Done).
+                $line = $null
+                if ($doneState.LogQueue) {
+                    while ($doneState.LogQueue.TryDequeue([ref]$line)) {
+                        Add-LogLine -Message $line
                     }
                 }
-                # One line with the count of the products that need an update. Check Latest selects nothing, so the line has no selection count.
-                if ($script:BgOperation -eq 'CheckLatest' -and -not [bool]$doneState.Canceled) { Add-LogLine -Message (Get-CheckResultSummaryLine -Check 'Check Latest' -Rows @($script:BgRows)) }
-                if ([bool]$doneState.Canceled) {
-                    $txtStatus.Text = Get-RunCancelledLine -Operation $script:BgOperation -Done ([int]$doneState.DoneCount) -Total ([int]$doneState.TotalCount)
-                }
-                elseif ($doneState.Notice) {
-                    $txtStatus.Text = [string]$doneState.Notice
-                }
-                else {
-                    $txtStatus.Text = 'Complete.'
-                }
-            }
 
-            # A staged app stays checked: Stage then Publish is one workflow on
-            # the same selection. A publish clears its rows.
-            if ($doneState.Succeeded -and $script:BgOperation -ne 'Stage') {
-                Clear-SucceededSelection -Rows $script:PackagerData -Scripts $doneState.Succeeded.ToArray()
+                if ($doneState.ErrorMsg) {
+                    Add-LogLine -Message ('Pipeline failed: ' + $doneState.ErrorMsg)
+                    $txtStatus.Text = 'Failed.'
+                } else {
+                    # A cancelled check shows no summary of its partial counts; the cancelled line already said how far it got.
+                    if ($doneState.Counts -and -not ([bool]$doneState.Canceled -and $script:BgOperation -in @('CheckLatest', 'CheckCve'))) {
+                        $summaryEntries = @($doneState.Counts.GetEnumerator() | Where-Object { $_.Value -gt 0 })
+                        if ($summaryEntries.Count -gt 0) {
+                            $summaryLabel = switch ($script:BgOperation) {
+                                'CheckLatest' { 'Check Latest summary:'; break }
+                                'CheckCve'    { 'Check CVEs summary:'; break }
+                                'Stage'       { 'Stage summary:'; break }
+                                'Package'     { 'Package summary:'; break }
+                                'FullRun'     { 'One Click summary:'; break }
+                                'OneClick'    { 'One Click summary:'; break }
+                                default       { 'Operation summary:'; break }
+                            }
+                            Add-LogSeparator
+                            Add-LogLine -Message $summaryLabel
+                            foreach ($entry in $summaryEntries) {
+                                Add-LogLine -Message ('  {0,-18} {1}' -f $entry.Key, $entry.Value)
+                            }
+                        }
+                    }
+                    # One line with the count of the products that need an update. Check Latest selects nothing, so the line has no selection count.
+                    if ($script:BgOperation -eq 'CheckLatest' -and -not [bool]$doneState.Canceled) { Add-LogLine -Message (Get-CheckResultSummaryLine -Check 'Check Latest' -Rows @($script:BgRows)) }
+                    if ([bool]$doneState.Canceled) {
+                        $txtStatus.Text = Get-RunCancelledLine -Operation $script:BgOperation -Done ([int]$doneState.DoneCount) -Total ([int]$doneState.TotalCount)
+                    }
+                    elseif ($doneState.Notice) {
+                        $txtStatus.Text = [string]$doneState.Notice
+                    }
+                    else {
+                        $txtStatus.Text = 'Complete.'
+                    }
+                }
+
+                # A staged app stays checked: Stage then Publish is one workflow on
+                # the same selection. A publish clears its rows.
+                if ($doneState.Succeeded -and $script:BgOperation -ne 'Stage') {
+                    Clear-SucceededSelection -Rows $script:PackagerData -Scripts $doneState.Succeeded.ToArray()
+                }
+                # The unchecked rows of a finished publish are read again cell by cell; a sorted grid is placed once.
+                try { [void](Update-GridWhenChanged -Grid $dataGrid -Rows @($script:PackagerData)); Complete-GridUpdates -Grid $dataGrid } catch { <# Refreshing the grid view is cosmetic. #> $null = $_ }
             }
-            # The unchecked rows of a finished publish are read again cell by cell; a sorted grid is placed once.
-            try { [void](Update-GridWhenChanged -Grid $dataGrid -Rows @($script:PackagerData)); Complete-GridUpdates -Grid $dataGrid } catch { <# Refreshing the grid view is cosmetic. #> $null = $_ }
-            $progressOverlay.Visibility = [System.Windows.Visibility]::Collapsed
-            $window.Cursor = $null
-            Set-ActionButtonsEnabled -Enabled $true
-            $btnPausePipeline.Content = 'Pause'
-            $btnPausePipeline.IsEnabled = $true
-            $btnCancelPipeline.IsEnabled = $true
-            $script:BgTimer = $null
-            $script:BgState = $null
-            Set-RunState -State $null
-            [void](Stop-RunChildren)
+            catch { Add-LogLine -Message ('The end of the run could not be shown: ' + (Get-UserErrorText -ErrorRecord $_ -Fallback 'The action failed. See the log file.')) }
+            finally { Complete-PipelineUi }
             if ($script:BgContext -and $script:BgContext.ContainsKey('OneClickDone')) { try { & $script:BgContext.OneClickDone $doneState } catch { Add-LogLine -Message ('One Click report failed: ' + (Get-UserErrorText -ErrorRecord $_ -Fallback 'The action failed. See the log file.')) } }
             if ($script:BgContext -and $script:BgContext.ContainsKey('AfterDone')) { try { & $script:BgContext.AfterDone $doneState } catch { Add-LogLine -Message ('The step after the run failed: ' + (Get-UserErrorText -ErrorRecord $_ -Fallback 'The action failed. See the log file.')) } }
             if ($script:BgContext -and $script:BgContext.ContainsKey('CveDone')) { try { & $script:BgContext.CveDone $doneState } catch { Add-LogLine -Message ('CVE window update failed: ' + (Get-UserErrorText -ErrorRecord $_ -Fallback 'The action failed. See the log file.')) } }
@@ -13625,9 +13985,14 @@ function Invoke-AdHocPipeline {
         [Parameter(Mandatory)][hashtable]$Context
     )
 
-    Initialize-BackgroundWorker
+    # One run at a time (see Invoke-MultiAppPipeline).
+    if (Test-PipelineBusy) {
+        Add-LogLine -Message 'Dropped installers: another run is in progress. Wait for it to finish.'
+        $txtStatus.Text = 'Another run is in progress.'
+        return $false
+    }
 
-    $script:BgGraveyard = @(Stop-SuiteBgWork -PowerShell $script:BgPS -Timer $script:BgTimer -Graveyard $script:BgGraveyard)
+    $script:BgGraveyard = @(Stop-SuiteBgWork -Graveyard $script:BgGraveyard)
     $script:BgTimer  = $null
     $script:BgPS     = $null
     $script:BgHandle = $null
@@ -13656,6 +14021,12 @@ function Invoke-AdHocPipeline {
     $btnPausePipeline.IsEnabled = $true
     $btnCancelPipeline.IsEnabled = $true
     $progressOverlay.Visibility = [System.Windows.Visibility]::Visible
+    Update-UiNow
+    try { Initialize-BackgroundWorker }
+    catch {
+        Complete-PipelineUi
+        throw
+    }
 
     $jobsArray = @($Jobs)
 
@@ -13776,48 +14147,42 @@ function Invoke-AdHocPipeline {
         if ($script:BgState -and $script:BgState.Done) {
             $doneState = $script:BgState
             $script:BgTimer.Stop()
-            try { [void]$script:BgPS.EndInvoke($script:BgHandle) } catch { $null = $_ }
-            try { $script:BgPS.Dispose() } catch { $null = $_ }
-            $script:BgPS     = $null
-            $script:BgHandle = $null
+            try {
+                try { [void]$script:BgPS.EndInvoke($script:BgHandle) } catch { $null = $_ }
+                try { $script:BgPS.Dispose() } catch { $null = $_ }
+                $script:BgPS     = $null
+                $script:BgHandle = $null
 
-            $line = $null
-            if ($doneState.LogQueue) {
-                while ($doneState.LogQueue.TryDequeue([ref]$line)) {
-                    Add-LogLine -Message $line
-                }
-            }
-
-            if ($doneState.ErrorMsg) {
-                Add-LogLine -Message ('Drop intake failed: ' + $doneState.ErrorMsg)
-                $txtStatus.Text = 'Failed.'
-            }
-            else {
-                if ($doneState.Counts) {
-                    $summaryEntries = @($doneState.Counts.GetEnumerator() | Where-Object { $_.Value -gt 0 })
-                    if ($summaryEntries.Count -gt 0) {
-                        Add-LogSeparator
-                        Add-LogLine -Message 'Drop intake summary:'
-                        foreach ($entry in $summaryEntries) {
-                            Add-LogLine -Message ('  {0,-18} {1}' -f $entry.Key, $entry.Value)
-                        }
+                $line = $null
+                if ($doneState.LogQueue) {
+                    while ($doneState.LogQueue.TryDequeue([ref]$line)) {
+                        Add-LogLine -Message $line
                     }
                 }
-                # One line with the count of the products that need an update. Check Latest selects nothing, so the line has no selection count.
-                if ($script:BgOperation -eq 'CheckLatest' -and -not [bool]$doneState.Canceled) { Add-LogLine -Message (Get-CheckResultSummaryLine -Check 'Check Latest' -Rows @($script:BgRows)) }
-                $txtStatus.Text = if ([bool]$doneState.Canceled) { Get-CancelledSummaryLine -Done ([int]$doneState.DoneCount) -Total ([int]$doneState.TotalCount) } else { 'Complete.' }
-            }
 
-            $progressOverlay.Visibility = [System.Windows.Visibility]::Collapsed
-            $window.Cursor = $null
-            Set-ActionButtonsEnabled -Enabled $true
-            $btnPausePipeline.Content = 'Pause'
-            $btnPausePipeline.IsEnabled = $true
-            $btnCancelPipeline.IsEnabled = $true
-            $script:BgTimer = $null
-            $script:BgState = $null
-            Set-RunState -State $null
-            [void](Stop-RunChildren)
+                if ($doneState.ErrorMsg) {
+                    Add-LogLine -Message ('Drop intake failed: ' + $doneState.ErrorMsg)
+                    $txtStatus.Text = 'Failed.'
+                }
+                else {
+                    if ($doneState.Counts) {
+                        $summaryEntries = @($doneState.Counts.GetEnumerator() | Where-Object { $_.Value -gt 0 })
+                        if ($summaryEntries.Count -gt 0) {
+                            Add-LogSeparator
+                            Add-LogLine -Message 'Drop intake summary:'
+                            foreach ($entry in $summaryEntries) {
+                                Add-LogLine -Message ('  {0,-18} {1}' -f $entry.Key, $entry.Value)
+                            }
+                        }
+                    }
+                    # One line with the count of the products that need an update. Check Latest selects nothing, so the line has no selection count.
+                    if ($script:BgOperation -eq 'CheckLatest' -and -not [bool]$doneState.Canceled) { Add-LogLine -Message (Get-CheckResultSummaryLine -Check 'Check Latest' -Rows @($script:BgRows)) }
+                    $txtStatus.Text = if ([bool]$doneState.Canceled) { Get-CancelledSummaryLine -Done ([int]$doneState.DoneCount) -Total ([int]$doneState.TotalCount) } else { 'Complete.' }
+                }
+
+            }
+            catch { Add-LogLine -Message ('The end of the run could not be shown: ' + (Get-UserErrorText -ErrorRecord $_ -Fallback 'The action failed. See the log file.')) }
+            finally { Complete-PipelineUi }
         }
     })
     $script:BgTimer.Start()
@@ -13879,16 +14244,20 @@ function Invoke-DropIntake {
             Show-BusyIndicator -Title 'Analyzing Dropped Installers' -Step (Format-BusyStep -Verb 'Analyze' -Index $installerIndex -Total $installerTotal -Name (Split-Path -Leaf $installer)) -AllowCancel
             $analysis = $null
             $analysisError = $null
+            # The analysis reads the whole installer (an archive listing, a version resource). It runs in the background runspace,
+            # so the window handles a click on Cancel and the close of the window while it works.
+            $analysisCall = $null
             try {
-                $analysis = Get-InstallerAnalysis -Path $installer
+                $analysisCall = Invoke-CommandOffWindowThread -Command 'Get-InstallerAnalysis' -Parameters @{ Path = $installer }
+                if ($analysisCall.ErrorText) { throw $analysisCall.ErrorText }
+                $analysis = @($analysisCall.Output) | Select-Object -Last 1
             }
             catch {
                 $analysisError = Get-UserErrorText -ErrorRecord $_ -Fallback 'The action failed. See the log file.'
             }
-            # The analysis blocks the window thread, so a click on Cancel waits in the input queue. The window handles it here,
-            # while the busy panel still covers the window: a click that is handled after the panel is hidden would hit the grid below it.
-            # A click on Cancel while this installer was analyzed: its result is dropped and the dialog does not open.
-            $cancelledInFlight = Test-UiRunCancelled
+            # The busy panel still covers the window here: a click on Cancel that is handled after the panel is hidden would hit
+            # the grid below it. A click on Cancel while this installer was analyzed: its result is dropped and the dialog does not open.
+            $cancelledInFlight = ($analysisCall -and $analysisCall.Cancelled) -or (Test-UiRunCancelled)
             Hide-BusyIndicator
             if ($cancelledInFlight) { $dropCancelled = $true; $dropDone = $installerIndex - 1; break }
             if ($analysisError) {
@@ -13968,6 +14337,7 @@ $script:PendingDropQueue = New-Object System.Collections.Queue
 # Browse fallback for the drop target: a drag from Explorer is silently
 # blocked when the processes run at different elevation levels.
 $btnAddInstaller.Add_Click({
+    if (Test-RunStartBlocked -Name 'Add Installer') { return }
     $dlg = New-Object Microsoft.Win32.OpenFileDialog
     $dlg.Title  = 'Select Installers to Package'
     $dlg.Filter = 'Installers (*.msi;*.exe)|*.msi;*.exe'
@@ -14005,6 +14375,7 @@ $window.Add_PreviewDrop({
 
 # --- 1. Check Latest ---
 $btnCheckLatest.Add_Click({
+    if (Test-RunStartBlocked -Name 'Check Latest') { return }
     # Packagers take a site code parameter that a version check never reads;
     # without ConfigMgr in use the packager default stands in.
     $siteCodeValue = $script:Prefs.SiteCode
@@ -14051,6 +14422,10 @@ function Save-CheckConfigMgrResult {
 
 # --- 2. Check ConfigMgr ---
 $btnCheckMECM.Add_Click({
+    if (Test-PipelineBusy) {
+        Add-LogLine -Message 'Check ConfigMgr: another run is in progress. Wait for it to finish.'
+        return
+    }
     # The check reads the saved site code and site server. The footer shows the same values.
     Update-ApFooter
     if (-not $script:Prefs.DetectedTools.ConfigMgrConsole.Found) {
@@ -14095,13 +14470,21 @@ $btnCheckMECM.Add_Click({
             $cmName = [string]$row.CMName
 
             Add-LogLine -Message ("ConfigMgr: {0}" -f $app)
+            $statusBeforeQuery = [string]$row.Status
             $row.Status = "Querying ConfigMgr..."
             # Only the cells of the changed row are read again; the rows and the icon column stay as they are.
             [void](Update-GridWhenChanged -Grid $dataGrid -Rows @($script:PackagerData))
             Update-UiNow
 
             try {
-                $res = Get-MecmCurrentVersionByCMName -SiteCode $siteCodeValue -ProviderMachineName $script:Prefs.ProviderMachineName -CMName $cmName -ArpName (Get-RowArpName $row)
+                # The query runs in the background runspace: a provider that does not answer leaves the window free, so Cancel
+                # and Close work during the call.
+                $call = Invoke-CommandOffWindowThread -Command 'Get-MecmCurrentVersionByCMName' -Parameters @{
+                    SiteCode = $siteCodeValue; ProviderMachineName = [string]$script:Prefs.ProviderMachineName; CMName = $cmName; ArpName = (Get-RowArpName $row)
+                }
+                if ($call.Cancelled) { $row.Status = $statusBeforeQuery; $cmCancelled = $true; break }
+                if ($call.ErrorText) { throw $call.ErrorText }
+                $res = @($call.Output) | Select-Object -Last 1
 
                 $baseName = [System.IO.Path]::GetFileNameWithoutExtension([string]$row.Script)
                 if (-not $res.Found) {
@@ -14878,6 +15261,7 @@ $btnConvertCm.Add_Click({
 
 # --- 3. Stage Packages ---
 $btnStage.Add_Click({
+    if (Test-RunStartBlocked -Name 'Stage') { return }
     $dlRootValue = $script:Prefs.DownloadRoot
     if ([string]::IsNullOrWhiteSpace($dlRootValue)) {
         Add-LogLine -Message "Download root is required for staging. Set it in Options, Packaging, Folders."
@@ -15072,6 +15456,7 @@ function Confirm-IntuneRequirementReview {
 function Start-PublishRun {
     param([Parameter(Mandatory)][ValidateSet('ConfigMgr', 'ConfigMgrAndIntune', 'IntuneOnly', 'ConfigMgrAndWSUS', 'WSUSOnly', 'IntuneAndWSUS', 'ConfigMgrAndIntuneAndWSUS', 'MECM', 'MECMAndIntune', 'MECMAndWSUS')][string]$Target)
 
+    if (Test-RunStartBlocked -Name 'Publish') { return }
     $Target = ConvertTo-CurrentDeploymentTarget -Value $Target
 
     # Intune and WSUS runs never touch the site or the share, so the console,
@@ -15169,6 +15554,7 @@ $btnPublishIntune.Add_Click({ Start-PublishRun -Target 'IntuneOnly' })
 $btnPublishWsus.Add_Click({ Start-PublishRun -Target 'WSUSOnly' })
 
 $btnWsusUpdates.Add_Click({
+    if (Test-RunStartBlocked -Name 'WSUS Updates') { return }
     $settings = Get-WsusPublishConfigForContext -Target 'WSUSOnly'
     if (-not $settings) {
         Add-LogLine -Message "WSUS Updates needs a WSUS server. Set it in Options, Connections, WSUS."
@@ -15192,12 +15578,15 @@ $btnWsusUpdates.Add_Click({
 function Open-ExternalUrl {
     # Only https URLs leave the application; everything else is logged and
     # dropped (a vendor reference can be any string).
+    # A parsed absolute https URI with a host and no user info: a string such as "https://x@evil" or "https:\\share\file" is refused.
     param([AllowNull()][AllowEmptyString()][string]$Url)
-    if ([string]::IsNullOrWhiteSpace($Url) -or $Url -notmatch '^https://') {
+    $uri = $null
+    $text = if ($null -eq $Url) { '' } else { $Url.Trim() }
+    if (-not [Uri]::TryCreate($text, [UriKind]::Absolute, [ref]$uri) -or $uri.Scheme -ne 'https' -or [string]::IsNullOrEmpty($uri.Host) -or -not [string]::IsNullOrEmpty($uri.UserInfo)) {
         Add-LogLine -Message ('Link not opened (not https): {0}' -f $Url)
         return
     }
-    try { Start-Process $Url } catch { Add-LogLine -Message ('Link failed: {0}' -f (Get-UserErrorText -ErrorRecord $_ -Fallback 'The action failed. See the log file.')) }
+    try { Start-Process $uri.AbsoluteUri } catch { Add-LogLine -Message ('Link failed: {0}' -f (Get-UserErrorText -ErrorRecord $_ -Fallback 'The action failed. See the log file.')) }
 }
 
 function Write-CveReportForRows {
@@ -15504,6 +15893,7 @@ $dataGrid.AddHandler(
     })
 
 $btnCheckCve.Add_Click({
+    if (Test-RunStartBlocked -Name 'Check CVEs') { return }
     $selectedRows = Get-SelectedRows
     if ($selectedRows.Count -eq 0) {
         Add-LogLine -Message "No rows selected."
@@ -15993,6 +16383,7 @@ function Show-OneClickPlanDialog {
 }
 
 $btnFullRun.Add_Click({
+    if (Test-RunStartBlocked -Name 'One Click') { return }
     # One Click always runs the whole chain: version check, Check ConfigMgr, Check CVEs, stage, package (D-47).
     $action = 'StageAndPackage'
     $trackedBases = @($script:Prefs.AppFlow.Tracked)
@@ -17998,7 +18389,7 @@ function Show-ApplicationWorkbench {
         param([string]$operation, [string]$target = '')
         # The Workbench can open while a run on the window thread is active (the dropped-installer intake saves an application and
         # offers the Workbench). A second run would replace the shared run state of the first one.
-        if ($script:UiRun) {
+        if (Test-PipelineBusy) {
             [void](Show-ThemedMessage -Owner $win -Title $operation `
                 -Message 'A run is already in progress. Close this window, let that run finish, then run the application again.' -Buttons OK -Icon Info)
             return
@@ -18169,6 +18560,7 @@ function Invoke-WorkbenchRun {
         [AllowEmptyString()][string]$BuildId = '',
         [AllowEmptyString()][string]$Target = ''
     )
+    if (Test-RunStartBlocked -Name $Operation) { return }
     $review = $null
     if ($Operation -eq 'Stage') {
         $Rows = @(Confirm-LocalSourceFolders -Rows $Rows)
@@ -19049,10 +19441,36 @@ $window.Add_Closing({
             -Message 'A ConfigMgr conversion is running. Wait for it to finish, then close the window.' -Buttons OK -Icon Info)
         return
     }
+    # A run that writes (publish, package, stage) stops when the window closes, and a publish can stay incomplete. The default is No.
+    if (Test-RunActive) {
+        if (-not (Show-RunCloseQuestion -Owner $window)) {
+            $closingArgs.Cancel = $true
+            return
+        }
+        # A loop on the window thread reads this flag after the window is gone.
+        if ($script:UiRun) { $script:UiRun.CancelRequested = $true }
+        if ($script:BgState) {
+            $script:BgState.CancelRequested = $true; $script:BgState.Paused = $false
+            # The run stops with the window and cannot write its own record, so the window writes it.
+            try {
+                $closeBase = [string]$script:BgState.CurrentBase
+                if ($closeBase -and [string]$script:BgState.PublishStep) {
+                    $closeRow = @($script:BgRows | Where-Object { [System.IO.Path]::GetFileNameWithoutExtension([string]$_.Script) -eq $closeBase }) | Select-Object -First 1
+                    $closeKeys = $(if ($script:BgContext) { $script:BgContext['InstanceKeys'] } else { $null })
+                    [void](Save-PublishCancelRecord -State $script:BgState -BaseName $closeBase -InstanceKeys $closeKeys)
+                }
+            } catch { try { Write-Log ('The cancelled publish was not recorded: ' + $_.Exception.Message) -Level WARN } catch { $null = $_ } }
+        }
+    }
     if ($script:UpdateCheckTimer) { $script:UpdateCheckTimer.Stop(); $script:UpdateCheckTimer = $null }
     if ($script:DiscoveryTimer) { $script:DiscoveryTimer.Stop(); $script:DiscoveryTimer = $null }
     Stop-DiscoveryRunspace -Job $script:DiscoveryJob
     $script:DiscoveryJob = $null
+    # The release check of the update runs in a runspace of its own: it ends with the window.
+    try { if ($script:UpdateCheckPS) { [void]$script:UpdateCheckPS.BeginStop($null, $null) } } catch { $null = $_ }
+    try { Close-SuiteBgRunspace -Runspace $script:UpdateCheckRunspace } catch { $null = $_ }
+    $script:UpdateCheckPS = $null
+    $script:UpdateCheckRunspace = $null
 
     Save-WindowState -Window $window -Path (Get-WindowStatePath) -ExtraState @{
         DarkTheme    = ($toggleTheme.IsOn -eq $true)

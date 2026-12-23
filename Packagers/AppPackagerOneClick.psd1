@@ -22,6 +22,8 @@
         'Get-OneClickNotSupportedVersion'
         'Get-OneClickNotSupportedReason'
         'Set-OneClickNotSupported'
+        'Set-OneClickPublishCancelled'
+        'Get-OneClickPublishCancelled'
         'Get-OneClickCadenceDays'
         'Get-OneClickPlan'
         'Get-OneClickPlanSummary'
