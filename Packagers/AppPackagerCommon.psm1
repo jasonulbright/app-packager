@@ -1368,10 +1368,9 @@ function Invoke-DownloadWithRetry {
         # check, so these end the attempt: only a connect, name, time or reset failure falls back.
         $tlsRefusals = @(1, 35, 51, 53, 54, 58, 59, 60, 64, 66, 77, 80, 82, 83, 90, 91, 95)
         if ($exitCode -in $tlsRefusals) {
-            Write-Log ("curl.exe stopped on a TLS, certificate or protocol error (exit code {0}); Invoke-WebRequest is not tried." -f $exitCode) -Level WARN -Quiet:$Quiet
             if (Test-Path -LiteralPath $OutFile) { Remove-Item -LiteralPath $OutFile -Force -ErrorAction SilentlyContinue }
-            if ($attempt -lt $maxAttempts) { Write-Log ("Download attempt {0} failed. Will retry." -f $attempt) -Level WARN -Quiet:$Quiet }
-            continue
+            # A refusal does not change on a retry.
+            throw ("Download failed: curl.exe stopped on a TLS, certificate or protocol error (exit code {0}). Invoke-WebRequest is not tried, because it checks less. Download address: {1}" -f $exitCode, $Url)
         }
         Write-Log ("curl.exe failed (exit code {0}); falling back to Invoke-WebRequest." -f $exitCode) -Level WARN -Quiet:$Quiet
 
@@ -2054,12 +2053,21 @@ function Expand-ArchiveBounded {
     # One run at a time writes a destination folder: a second run (a version check next to a Stage run) waits for the first, so
     # neither reads a half-written tree.
     $lockName = 'Global\AppPackager-' + [System.BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash([System.Text.Encoding]::UTF8.GetBytes($root.ToLowerInvariant()))).Replace('-', '').Substring(0, 32)
-    $mutex = New-Object System.Threading.Mutex($false, $lockName)
+    $mutex = $null
     $held = $false
-    try { $held = $mutex.WaitOne([TimeSpan]::FromMinutes(10)) } catch [System.Threading.AbandonedMutexException] { $held = $true }
-    if (-not $held) { $mutex.Dispose(); throw ('Another run is writing {0}. The wait ended after 10 minutes.' -f $root) }
-    $zip = [System.IO.Compression.ZipFile]::OpenRead($Path)
     try {
+        $mutex = New-Object System.Threading.Mutex($false, $lockName)
+        try { $held = $mutex.WaitOne([TimeSpan]::FromMinutes(10)) } catch [System.Threading.AbandonedMutexException] { $held = $true }
+        if (-not $held) { throw ('Another run is writing {0}. The wait ended after 10 minutes.' -f $root) }
+    }
+    catch [System.UnauthorizedAccessException] {
+        # A mutex of another account cannot be opened. The run goes on without the lock.
+        Write-Log 'The folder lock belongs to another account; extracting without it.' -Level WARN
+        $held = $false; $mutex = $null
+    }
+    $zip = $null
+    try {
+        $zip = [System.IO.Compression.ZipFile]::OpenRead($Path)
         if ($zip.Entries.Count -gt $MaxEntries) { throw ('The archive {0} has {1} entries; the limit is {2}.' -f $zipName, $zip.Entries.Count, $MaxEntries) }
         if (-not $TestOnly) { [void][System.IO.Directory]::CreateDirectory($root) }
         $total = 0L
@@ -2099,9 +2107,11 @@ function Expand-ArchiveBounded {
         throw
     }
     finally {
-        $zip.Dispose()
-        $mutex.ReleaseMutex()
-        $mutex.Dispose()
+        if ($zip) { $zip.Dispose() }
+        if ($mutex) {
+            if ($held) { $mutex.ReleaseMutex() }
+            $mutex.Dispose()
+        }
     }
 }
 
@@ -2163,8 +2173,7 @@ namespace AppPackager {
                 int read;
                 try {
                     while ((read = reader.Read(buffer, 0, buffer.Length)) > 0) {
-                        int room = this.limit - text.Length;
-                        if (room > 0) { text.Append(buffer, 0, Math.Min(room, read)); }
+                        lock (text) { int room = this.limit - text.Length; if (room > 0) { text.Append(buffer, 0, Math.Min(room, read)); } }
                     }
                 } catch (IOException) { } catch (ObjectDisposedException) { }
             });
@@ -2172,7 +2181,7 @@ namespace AppPackager {
             thread.Start();
         }
         public static BoundedStreamReader Start(TextReader reader, int limit) { return new BoundedStreamReader(reader, limit); }
-        public string GetText(int waitMilliseconds) { thread.Join(waitMilliseconds); return text.ToString(); }
+        public string GetText(int waitMilliseconds) { thread.Join(waitMilliseconds); lock (text) { return text.ToString(); } }
     }
 }
 '@

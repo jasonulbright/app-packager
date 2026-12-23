@@ -697,6 +697,13 @@ function Invoke-SigningWithTimeout {
         [string]$TimestampServer = '',
         [int]$TimeoutSec = 180
     )
+    # A certificate that is not in a My store of this computer (a file, a token) cannot be found again in a job: it signs here.
+    if ([string]$Certificate.PSParentPath -notmatch '(?:CurrentUser|LocalMachine)\\My$') {
+        $inline = @{ FilePath = $Path; Certificate = $Certificate; HashAlgorithm = $HashAlgorithm; ErrorAction = 'Stop' }
+        if (-not [string]::IsNullOrWhiteSpace($TimestampServer)) { $inline['TimestampServer'] = $TimestampServer }
+        $null = Set-AuthenticodeSignature @inline
+        return
+    }
     $store = if ([string]$Certificate.PSParentPath -match 'LocalMachine') { 'LocalMachine' } else { 'CurrentUser' }
     $job = Start-Job -ScriptBlock {
         param($JobPath, $Thumbprint, $StoreLocation, $Algorithm, $Server)
