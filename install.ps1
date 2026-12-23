@@ -80,10 +80,10 @@ function Invoke-InstallerDownloadText {
 
     $curl = Get-Command curl.exe -ErrorAction SilentlyContinue
     if ($curl) {
-        $text = (& $curl.Source -L --fail --silent --show-error -A $script:UserAgent $Url) -join "`n"
+        $text = (& $curl.Source -L --fail --silent --show-error --proto '=https' --proto-redir '=https' --connect-timeout 20 --max-time 120 -A $script:UserAgent $Url) -join "`n"
         if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($text)) { return $text }
     }
-    $response = Invoke-WebRequest -Uri $Url -Headers @{ 'User-Agent' = $script:UserAgent } -UseBasicParsing
+    $response = Invoke-WebRequest -Uri $Url -Headers @{ 'User-Agent' = $script:UserAgent } -UseBasicParsing -TimeoutSec 120
     if ($response.Content -is [byte[]]) { return [System.Text.Encoding]::UTF8.GetString($response.Content) }
     return [string]$response.Content
 }
@@ -96,10 +96,10 @@ function Invoke-InstallerDownloadFile {
 
     $curl = Get-Command curl.exe -ErrorAction SilentlyContinue
     if ($curl) {
-        & $curl.Source -L --fail --silent --show-error -A $script:UserAgent -o $OutFile $Url
+        & $curl.Source -L --fail --silent --show-error --proto '=https' --proto-redir '=https' --connect-timeout 20 --max-time 900 -A $script:UserAgent -o $OutFile $Url
         if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $OutFile)) { return }
     }
-    Invoke-WebRequest -Uri $Url -OutFile $OutFile -UseBasicParsing -Headers @{ 'User-Agent' = $script:UserAgent }
+    Invoke-WebRequest -Uri $Url -OutFile $OutFile -UseBasicParsing -TimeoutSec 900 -Headers @{ 'User-Agent' = $script:UserAgent }
 }
 
 function Get-ReleaseAssetUrl {

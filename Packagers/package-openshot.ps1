@@ -214,8 +214,10 @@ function Invoke-StageOpenShot {
     # Inno Setup: /ALLUSERS forces the machine-wide install context, and
     # /SUPPRESSMSGBOXES keeps a failed prerequisite check from blocking on a
     # dialog no one can answer under the SYSTEM account.
+    # The file name comes from the release asset: it enters the generated script as an escaped literal.
+    $installerFileNameLiteral = ConvertTo-SingleQuotedContent $installerFileName
     $installScript = @"
-`$exePath = Join-Path `$PSScriptRoot '$installerFileName'
+`$exePath = Join-Path `$PSScriptRoot '$installerFileNameLiteral'
 `$proc = Start-Process -FilePath `$exePath -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/ALLUSERS') -Wait -PassThru -NoNewWindow
 exit `$proc.ExitCode
 "@

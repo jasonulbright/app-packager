@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Refuse a staged installer whose signature is revoked, distrusted or changed after signing.
+- Check each staged installer and record its SHA-256 after a valid signature.
+- Check the file behind a refreshed download by its real extension.
+- Require Microsoft as signer of the Office Deployment Tool in six packagers.
+- Protect the stage folder and refuse a manifest in a folder others can write.
+- Limit ZIP extraction and MSIX manifest reads by entries, size and ratio.
+- Escape vendor text in the generated scripts of NVIDIA, OpenShot and Beyond Compare.
+- Stop 7-Zip, expand.exe and child PowerShell runs that wait for input or never end.
+- Pass 7-Zip entry names in a list file and drop the newest-file fallback.
+- Escape the update bootstrap, check the update signer for revocation and run the system PowerShell.
+- Allow only HTTPS in the installer script downloads and add time limits.
+
 ## [2026.12.20.0190] - 2026-12-20
 
 ## 82 test failures fixed

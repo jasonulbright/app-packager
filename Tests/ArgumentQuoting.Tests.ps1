@@ -34,8 +34,8 @@ Describe 'Packager path arguments' {
 
     It 'quotes the Adobe extraction paths and the GeoGebra MSI path' {
         $adobe = & $script:Read 'Packagers\package-adobereader.ps1'
-        $adobe | Should -Match ([regex]::Escape('(''"-o{0}"'' -f $localContentPath)'))
-        $adobe | Should -Match ([regex]::Escape('(''"{0}"'' -f $localExe)'))
+        # Invoke-BoundedProcess quotes each array element by the CommandLineToArgvW rules.
+        $adobe | Should -Match ([regex]::Escape('Invoke-BoundedProcess -FilePath $sevenZip -ArgumentList @(''x'', (''-o'' + $localContentPath), ''-y'', $localExe)'))
         (& $script:Read 'Packagers\package-geogebra.ps1') | Should -Match ([regex]::Escape('"`"$msiPath`""'))
     }
 

@@ -228,14 +228,16 @@ function Invoke-StageNvidiaGeForce {
     #   -clean     clean install: removes prior driver settings + profiles
     # Uninstall:
     #   -uninstall -s -noreboot
+    # The file name comes from the vendor answer: it enters the generated scripts as an escaped literal.
+    $installerNameLiteral = ConvertTo-SingleQuotedContent $installerName
     $installPs1 = @"
-`$exePath = Join-Path `$PSScriptRoot '$installerName'
+`$exePath = Join-Path `$PSScriptRoot '$installerNameLiteral'
 `$proc = Start-Process -FilePath `$exePath -ArgumentList @('-s','-noreboot','-clean') -Wait -PassThru -NoNewWindow
 exit `$proc.ExitCode
 "@
 
     $uninstallPs1 = @"
-`$exePath = Join-Path `$PSScriptRoot '$installerName'
+`$exePath = Join-Path `$PSScriptRoot '$installerNameLiteral'
 `$proc = Start-Process -FilePath `$exePath -ArgumentList @('-uninstall','-s','-noreboot') -Wait -PassThru -NoNewWindow
 exit `$proc.ExitCode
 "@

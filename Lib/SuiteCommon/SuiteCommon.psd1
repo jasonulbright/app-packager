@@ -137,6 +137,7 @@
         'Get-SuiteUpdateState'
         'Get-SuiteUpdateDownload'
         'Start-SuiteUpdateInstaller'
+        'ConvertTo-SuiteNativeArgument'
         'Start-SuiteUpdateNotice'
     )
 

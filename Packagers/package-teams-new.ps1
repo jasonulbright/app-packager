@@ -118,7 +118,7 @@ function Get-MsixIdentity {
         if (-not $entry) { throw "AppxManifest.xml not found in MSIX." }
 
         $reader = New-Object System.IO.StreamReader($entry.Open())
-        try { [xml]$manifest = $reader.ReadToEnd() }
+        try { $manifest = ConvertTo-SafeXml -Text (Read-BoundedText -Reader $reader) }
         finally { $reader.Dispose() }
 
         $identity = $manifest.Package.Identity

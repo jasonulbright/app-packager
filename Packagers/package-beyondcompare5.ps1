@@ -265,7 +265,7 @@ function Invoke-StageBeyondCompare5 {
     if (Test-Path -LiteralPath $extractDir) {
         Remove-Item -LiteralPath $extractDir -Recurse -Force -ErrorAction SilentlyContinue
     }
-    Expand-Archive -LiteralPath $localZip -DestinationPath $extractDir -Force -ErrorAction Stop
+    Expand-ArchiveBounded -Path $localZip -DestinationPath $extractDir
 
     $exeFiles = @(Get-ChildItem -LiteralPath $extractDir -Filter "*.exe" -Recurse -File)
     if ($exeFiles.Count -ne 1) {
@@ -307,20 +307,23 @@ function Invoke-StageBeyondCompare5 {
     # --- Generate content wrappers ---
     $InstallSwitches = Get-BeyondCompare5InstallSwitch -Preferences (Get-PackagerPreferences)
     Write-Log ("Install switches             : {0}" -f ($InstallSwitches -join ' '))
-    $installArgList = ($InstallSwitches | ForEach-Object { "'$_'" }) -join ', '
+    # Every vendor-derived value enters the generated scripts as an escaped literal.
+    $installArgList = ($InstallSwitches | ForEach-Object { "'{0}'" -f (ConvertTo-SingleQuotedContent ([string]$_)) }) -join ', '
+    $installerFileNameLiteral = ConvertTo-SingleQuotedContent $installerFileName
+    $arpKeyLiteral = ConvertTo-SingleQuotedContent $arpKey
     $installScript = @"
-`$exePath = Join-Path `$PSScriptRoot '$installerFileName'
+`$exePath = Join-Path `$PSScriptRoot '$installerFileNameLiteral'
 `$proc = Start-Process -FilePath `$exePath -ArgumentList @($installArgList) -WorkingDirectory `$PSScriptRoot -Wait -PassThru -NoNewWindow
 exit `$proc.ExitCode
 "@
 
     # The install folder is not known at stage time, so uninstall resolves
     # unins000.exe from the ARP entry the installer writes.
-    $uninstallArgList = ($UninstallSwitches | ForEach-Object { "'$_'" }) -join ', '
+    $uninstallArgList = ($UninstallSwitches | ForEach-Object { "'{0}'" -f (ConvertTo-SingleQuotedContent ([string]$_)) }) -join ', '
     $registryView = if ($is64Bit) { 'Registry64' } else { 'Registry32' }
     $uninstallScript = @"
 `$base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::$registryView)
-`$entry = `$base.OpenSubKey('$arpKey')
+`$entry = `$base.OpenSubKey('$arpKeyLiteral')
 if (-not `$entry) {
     Write-Error 'Beyond Compare 5 uninstall entry not found.'
     exit 1
