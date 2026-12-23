@@ -8110,11 +8110,16 @@ function New-IntuneWinPackage {
     [void](Assert-InstallerTrust -Path $ToolPath -ExpectedSigner 'Microsoft Corporation' -RequireSigned -Quiet -NoRemove)
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $proc = [System.Diagnostics.Process]::Start($psi)
+    # Cancel and closing the window stop the registered children by process id, so the tool does not outlive the run.
+    Register-RunChild -Process $proc
     try {
         $stdOutTask = $proc.StandardOutput.ReadToEndAsync()
         $stdErrTask = $proc.StandardError.ReadToEndAsync()
-        if (-not $proc.WaitForExit($TimeoutSec * 1000)) {
-            try { Stop-ProcessTreeById -ProcessId $proc.Id } catch { <# Killing a timed-out process is best-effort; the timeout is reported after. #> $null = $_ }
+        $waited = Wait-RunChild -Process $proc -TimeoutSeconds $TimeoutSec
+        if ($waited -eq 'Cancelled') { throw (New-Object System.OperationCanceledException 'The run was cancelled.') }
+        if ($waited -eq 'TimedOut') {
+            # The tool starts child processes of its own; the whole tree ends with it.
+            Stop-ProcessTreeById -ProcessId $proc.Id
             throw ("IntuneWinAppUtil.exe did not finish within {0}s; process terminated." -f $TimeoutSec)
         }
         $sw.Stop()
@@ -8123,6 +8128,7 @@ function New-IntuneWinPackage {
         $stdErr = [string]$stdErrTask.Result
     }
     finally {
+        try { Unregister-RunChild -ProcessId $proc.Id } catch { <# The process id is read once for the registry. #> $null = $_ }
         $proc.Dispose()
     }
 
@@ -10161,6 +10167,134 @@ function Get-PackagerHistoryPath {
     Join-Path $dir 'app-history.json'
 }
 
+function Write-FileBytesAtomic {
+    <#
+    .SYNOPSIS
+        Writes a file through a temp file and a swap, so that a cut write never leaves a short file.
+    .DESCRIPTION
+        The bytes go to a temp file beside the target. File.Replace then swaps it in. The file that was there stays as
+        <name>.bak: the last good copy that Read-JsonFileLastGood reads when the new file cannot be read. A failed swap
+        throws and leaves the old file.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][AllowEmptyCollection()][byte[]]$Bytes)
+    $dir = Split-Path -Path $Path -Parent
+    if ($dir -and -not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Path $dir -Force) }
+    $temp = '{0}.{1}.tmp' -f $Path, [guid]::NewGuid().ToString('N')
+    try {
+        [System.IO.File]::WriteAllBytes($temp, $Bytes)
+        if (Test-Path -LiteralPath $Path -PathType Leaf) { [System.IO.File]::Replace($temp, $Path, ($Path + '.bak')) }
+        else { [System.IO.File]::Move($temp, $Path) }
+        $temp = $null
+    }
+    finally { if ($temp -and (Test-Path -LiteralPath $temp)) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue } }
+}
+
+function Write-TextFileAtomic {
+    <#
+    .SYNOPSIS
+        Writes a text file as UTF-8 with a byte order mark through Write-FileBytesAtomic.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][AllowEmptyString()][string]$Text)
+    $encoding = New-Object System.Text.UTF8Encoding($true)
+    Write-FileBytesAtomic -Path $Path -Bytes ($encoding.GetPreamble() + $encoding.GetBytes($Text))
+}
+
+function Read-JsonFileLastGood {
+    <#
+    .SYNOPSIS
+        Returns the parsed JSON of a file, or the last good copy when the file cannot be read.
+    .DESCRIPTION
+        A file that is missing gives $null. A file that is there but empty or not JSON is moved to <name>.corrupt-<time>,
+        and <name>.bak (written by Write-TextFileAtomic) is read in its place and put back as the file. When neither reads,
+        the result is $null and the corrupt file stays beside the path for a person to look at: the next save does not
+        destroy it.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Path)
+    # Busy means that another program holds the file for a moment (a swap in progress): that is not a corrupt file.
+    $parse = {
+        param($file)
+        for ($try = 0; $try -lt 6; $try++) {
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return [pscustomobject]@{ Ok = $false; Busy = $false } }
+            try { $raw = [System.IO.File]::ReadAllText($file) }
+            catch [System.IO.IOException] { Start-Sleep -Milliseconds 50; continue }
+            catch [System.UnauthorizedAccessException] { Start-Sleep -Milliseconds 50; continue }
+            catch { return [pscustomobject]@{ Ok = $false; Busy = $false } }
+            if ([string]::IsNullOrWhiteSpace($raw)) { return [pscustomobject]@{ Ok = $false; Busy = $false } }
+            try { return [pscustomobject]@{ Ok = $true; Busy = $false; Value = ($raw | ConvertFrom-Json -ErrorAction Stop) } }
+            catch { return [pscustomobject]@{ Ok = $false; Busy = $false } }
+        }
+        return [pscustomobject]@{ Ok = $false; Busy = $true }
+    }
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
+    $main = & $parse $Path
+    if ($main.Ok) { return $main.Value }
+    if ($main.Busy) {
+        # The file stays where it is. The last good copy answers for now.
+        $held = & $parse ($Path + '.bak')
+        if ($held.Ok) { return $held.Value }
+        # An empty answer here would be saved over the file by the next change.
+        throw (New-Object System.IO.IOException ('The file {0} is in use by another program. Try again.' -f (Split-Path -Leaf $Path)))
+    }
+    # The recovery changes files, so it runs under the lock of the file that a save takes. Another window can have saved a
+    # good file since the read above: the file is read again under the lock before anything moves.
+    $lock = $null
+    if (Get-Command -Name Enter-SuiteFileLock -ErrorAction SilentlyContinue) {
+        $lock = Enter-SuiteFileLock -Path $Path -TimeoutMs 2000
+        if (-not $lock) {
+            $held = & $parse ($Path + '.bak')
+            if ($held.Ok) { return $held.Value }
+            throw (New-Object System.IO.IOException ('The file {0} is in use by another program. Try again.' -f (Split-Path -Leaf $Path)))
+        }
+    }
+    try {
+        $again = & $parse $Path
+        if ($again.Ok) { return $again.Value }
+        if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
+        $aside = '{0}.corrupt-{1}' -f $Path, (Get-Date).ToString('yyyyMMdd-HHmmss')
+        $backup = & $parse ($Path + '.bak')
+        $moved = $false
+        if ($backup.Ok) {
+            # The good copy is complete beside the file before the swap, and the swap keeps the unreadable file as $aside:
+            # a stop in the middle leaves the old file or the new file, never a missing or short one.
+            $temp = '{0}.{1}.tmp' -f $Path, [guid]::NewGuid().ToString('N')
+            try {
+                [System.IO.File]::WriteAllBytes($temp, [System.IO.File]::ReadAllBytes($Path + '.bak'))
+                [System.IO.File]::Replace($temp, $Path, $aside)
+                $temp = $null; $moved = $true
+            }
+            catch { <# The good copy is read now; the next save writes the file again. #> $null = $_ }
+            finally { if ($temp -and (Test-Path -LiteralPath $temp)) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue } }
+            $asideText = $(if ($moved) { 'The unreadable file is ' + $aside + '.' } else { 'The unreadable file could not be replaced and stays in place.' })
+            Write-Log ('{0} could not be read; the last good copy is used. {1}' -f $Path, $asideText) -Level WARN
+            return $backup.Value
+        }
+        try { Move-Item -LiteralPath $Path -Destination $aside -Force -ErrorAction Stop; $moved = $true } catch { $null = $_ }
+        $asideText = $(if ($moved) { 'The unreadable file is ' + $aside + '.' } else { 'The unreadable file could not be moved and stays in place.' })
+        Write-Log ('{0} could not be read and no good copy exists. {1}' -f $Path, $asideText) -Level WARN
+        return $null
+    }
+    finally { if ($lock) { Exit-SuiteFileLock -Lock $lock } }
+}
+
+function Invoke-WithFileLock {
+    <#
+    .SYNOPSIS
+        Runs a script block while this process holds the named lock of one file (Enter-SuiteFileLock), so that two windows
+        do not read, change and replace the file at the same time. A lock that is not free in time is an error.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][scriptblock]$Script, [int]$TimeoutMs = 10000)
+    $lock = $null
+    if (Get-Command -Name Enter-SuiteFileLock -ErrorAction SilentlyContinue) {
+        $lock = Enter-SuiteFileLock -Path $Path -TimeoutMs $TimeoutMs
+        if (-not $lock) { throw ('Another program holds the file {0}. Try again.' -f (Split-Path -Leaf $Path)) }
+    }
+    try { & $Script } finally { if ($lock) { Exit-SuiteFileLock -Lock $lock } }
+}
+
 function Convert-PackagerHistoryTimestampToString {
     param($Value)
 
@@ -10180,9 +10314,9 @@ function Read-PackagerHistory {
     $path = Get-PackagerHistoryPath
     if (-not (Test-Path -LiteralPath $path)) { return @{} }
     try {
-        $raw  = Get-Content -LiteralPath $path -Raw -Encoding UTF8 -ErrorAction Stop
-        if ([string]::IsNullOrWhiteSpace($raw)) { return @{} }
-        $obj  = $raw | ConvertFrom-Json -ErrorAction Stop
+        # A file that is cut or not JSON is set aside and the last good copy is read: an empty table here would be saved over the history.
+        $obj  = Read-JsonFileLastGood -Path $path
+        if ($null -eq $obj) { return @{} }
         $hash = @{}
         foreach ($p in $obj.PSObject.Properties) {
             $entry = $p.Value
@@ -10198,6 +10332,10 @@ function Read-PackagerHistory {
         }
         if (Get-AppSiteName) { Merge-AppSiteStateIntoHistory -History $hash }
         return $hash
+    }
+    catch [System.IO.IOException] {
+        # A file that is in use gives no empty table: a change that starts from one would replace the history.
+        throw
     }
     catch {
         Write-Log ("Read-PackagerHistory: could not read {0}: {1}" -f $path, $_.Exception.Message) -Level WARN
@@ -10220,12 +10358,39 @@ function Save-PackagerHistory {
             Save-AppSiteState -History $History
             $toWrite = Get-AppHistoryWithoutSiteState -History $History -Path $path
         }
-        ($toWrite | ConvertTo-Json -Depth 6) | Set-Content -LiteralPath $path -Encoding UTF8
+        $text = ($toWrite | ConvertTo-Json -Depth 6)
+        $target = $path
+        Invoke-WithFileLock -Path $target -Script { Write-TextFileAtomic -Path $target -Text $text }
     }
     catch {
         Write-Log ("Save-PackagerHistory: could not write {0}: {1}" -f $path, $_.Exception.Message) -Level ERROR
         throw
     }
+}
+
+function Update-PackagerHistoryData {
+    <#
+    .SYNOPSIS
+        Changes the history dictionary while this process holds the history lock: read, Change, save.
+    .DESCRIPTION
+        Change gets the dictionary that Read-PackagerHistory returns and the Arguments hashtable (its values are passed in,
+        because a script block that runs from a module does not see the variables of its caller). Two windows, or the run
+        and the window, do not replace each other's change. Unlike Update-PackagerHistory it also writes while a run is
+        aborted: a Cancel in the middle of a publish has to leave its mark.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][scriptblock]$Change, [hashtable]$Arguments = @{})
+    $lock = $null
+    if (Get-Command -Name Enter-SuiteFileLock -ErrorAction SilentlyContinue) {
+        $lock = Enter-SuiteFileLock -Path (Get-PackagerHistoryPath)
+        if (-not $lock) { throw 'Another program holds the history file. Try again.' }
+    }
+    try {
+        $history = Read-PackagerHistory
+        [void](& $Change $history $Arguments)
+        Save-PackagerHistory -History $history
+    }
+    finally { if ($lock) { Exit-SuiteFileLock -Lock $lock } }
 }
 
 function Get-PackagerHistoryActedVersion {
@@ -10311,56 +10476,64 @@ function Update-PackagerHistory {
     # A product that Cancel stopped in flight leaves no trace in the history (the run reverts its row).
     if (Test-RunAborted) { return }
 
-
-    $history = Read-PackagerHistory
-    if (-not $history.ContainsKey($PackagerName)) {
-        $history[$PackagerName] = [pscustomobject]@{
-            LastChecked      = $null
-            LastStaged       = $null
-            LastPackaged     = $null
-            LastKnownVersion = $null
-            LastResult       = $null
+    # Two windows, or the background run and the window, do not read, change and replace the file at the same time.
+    $historyLock = $null
+    if (Get-Command -Name Enter-SuiteFileLock -ErrorAction SilentlyContinue) {
+        $historyLock = Enter-SuiteFileLock -Path (Get-PackagerHistoryPath)
+        if (-not $historyLock) { throw 'Another program holds the history file. Try again.' }
+    }
+    try {
+        $history = Read-PackagerHistory
+        if (-not $history.ContainsKey($PackagerName)) {
+            $history[$PackagerName] = [pscustomobject]@{
+                LastChecked      = $null
+                LastStaged       = $null
+                LastPackaged     = $null
+                LastKnownVersion = $null
+                LastResult       = $null
+            }
         }
-    }
-    $entry = $history[$PackagerName]
+        $entry = $history[$PackagerName]
 
-    # PSCustomObject from ConvertFrom-Json is read-only for property-set; normalize to hashtable-like.
-    if ($entry -isnot [hashtable]) {
-        $h = @{}
-        foreach ($p in $entry.PSObject.Properties) { $h[$p.Name] = $p.Value }
-        $entry = $h
-        $history[$PackagerName] = $entry
-    }
-
-    $nowUtc = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
-    switch ($Event) {
-        'Checked'     { $entry['LastChecked']  = $nowUtc }
-        'Staged'      { $entry['LastStaged']   = $nowUtc }
-        'Packaged'    { $entry['LastPackaged'] = $nowUtc }
-        'CmChecked'   {
-            $entry['LastCmChecked'] = $nowUtc
-            $entry['LastCmVersion'] = $(if ($PSBoundParameters.ContainsKey('Version')) { [string]$Version } else { '' })
-            if ($Data -and $Data.Contains('SiteCode')) { $entry['LastCmSite'] = [string]$Data['SiteCode'] }
+        # PSCustomObject from ConvertFrom-Json is read-only for property-set; normalize to hashtable-like.
+        if ($entry -isnot [hashtable]) {
+            $h = @{}
+            foreach ($p in $entry.PSObject.Properties) { $h[$p.Name] = $p.Value }
+            $entry = $h
+            $history[$PackagerName] = $entry
         }
-        'VulnChecked' {
-            $entry['VulnSummary'] = $(if ($Data) { [pscustomobject]$Data } else { $null })
-        }
-    }
-    if ($Event -notin @('CmChecked', 'VulnChecked') -and $PSBoundParameters.ContainsKey('Version') -and -not [string]::IsNullOrWhiteSpace($Version)) {
-        $entry['LastKnownVersion'] = $Version
-    }
-    # LastKnownVersion is the newest version seen; these two are the versions
-    # a stage or a publish actually completed for, which is what decides
-    # whether a run still has work to do.
-    if ($Event -in @('Staged', 'Packaged') -and -not [string]::IsNullOrWhiteSpace($Version)) {
-        $entry["Last${Event}Version"] = $Version
-        $entry["Last${Event}Scope"]   = $Scope
-    }
-    if ($PSBoundParameters.ContainsKey('Result')) {
-        $entry['LastResult'] = $Result
-    }
 
-    Save-PackagerHistory -History $history
+        $nowUtc = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+        switch ($Event) {
+            'Checked'     { $entry['LastChecked']  = $nowUtc }
+            'Staged'      { $entry['LastStaged']   = $nowUtc }
+            'Packaged'    { $entry['LastPackaged'] = $nowUtc }
+            'CmChecked'   {
+                $entry['LastCmChecked'] = $nowUtc
+                $entry['LastCmVersion'] = $(if ($PSBoundParameters.ContainsKey('Version')) { [string]$Version } else { '' })
+                if ($Data -and $Data.Contains('SiteCode')) { $entry['LastCmSite'] = [string]$Data['SiteCode'] }
+            }
+            'VulnChecked' {
+                $entry['VulnSummary'] = $(if ($Data) { [pscustomobject]$Data } else { $null })
+            }
+        }
+        if ($Event -notin @('CmChecked', 'VulnChecked') -and $PSBoundParameters.ContainsKey('Version') -and -not [string]::IsNullOrWhiteSpace($Version)) {
+            $entry['LastKnownVersion'] = $Version
+        }
+        # LastKnownVersion is the newest version seen; these two are the versions
+        # a stage or a publish actually completed for, which is what decides
+        # whether a run still has work to do.
+        if ($Event -in @('Staged', 'Packaged') -and -not [string]::IsNullOrWhiteSpace($Version)) {
+            $entry["Last${Event}Version"] = $Version
+            $entry["Last${Event}Scope"]   = $Scope
+        }
+        if ($PSBoundParameters.ContainsKey('Result')) {
+            $entry['LastResult'] = $Result
+        }
+
+        Save-PackagerHistory -History $history
+    }
+    finally { if ($historyLock) { Exit-SuiteFileLock -Lock $historyLock } }
 }
 
 

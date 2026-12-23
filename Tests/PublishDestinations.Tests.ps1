@@ -41,6 +41,7 @@ BeforeAll {
     function Test-PackagerSupportsFileServerPath { param($PackagerPath) $true }
     function Invoke-ProcessWithStreaming { param($StartInfo, $OutLog, $ErrLog, $StructuredLog, $LogTextBox) [pscustomobject]@{ ExitCode = 0; StdOut = 'ok' } }
     function Assert-PackagerPackageIntegrity { param([Parameter(ValueFromRemainingArguments)]$Rest) }
+    function Set-RunPublishStep { param([AllowEmptyString()][string]$Destination) }
     function Invoke-PackagerIntuneWinPostStep { param([switch]$SkipNetworkCopy, [Parameter(ValueFromRemainingArguments)]$Rest) [pscustomobject]@{ Ok = $true; Message = 'built' } }
     function Invoke-PackagerIntunePublish { param([Parameter(ValueFromRemainingArguments)]$Rest) [pscustomobject]@{ Ok = $true } }
     function Invoke-PackagerWsusPostStep { param([Parameter(ValueFromRemainingArguments)]$Rest) [pscustomobject]@{ Ok = $true; Refused = $false; Warnings = @() } }
@@ -320,6 +321,7 @@ Describe 'The Intune settings reach every target that names Intune' {
         $script:Ran = $false
         function Add-LogLine { param($Message) }
         function Confirm-WsusPublishPrerequisites { param($Target) $true }
+        function Test-RunStartBlocked { param($Name) $false }
         function New-WorkbenchPipelineContext { param($Operation, $Rows, $BuildId, $Target) @{} }
         function Invoke-MultiAppPipeline { param($Operation, $Rows, $Context) $script:Ran = $true }
         Invoke-WorkbenchRun -Operation Package -Rows @([pscustomobject]@{}) -Target $Target

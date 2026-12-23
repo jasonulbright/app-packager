@@ -20,6 +20,18 @@
 - Check the signer of IntuneWinAppUtil by its full name before each run.
 - Pin Dell Command Update to Dell and skip a catalog entry with a bad version.
 - Stop a signing run that never finishes and bound the output of child processes.
+- Refuse a second run while a run is in progress, from every start button.
+- Keep the window free during Check ConfigMgr and installer analysis, so Cancel works.
+- Ask before the window closes during a run. The default answer is No.
+- Stop IntuneWinAppUtil and the other child processes of a run when you cancel.
+- Record a cancelled publish, so One Click publishes that version again.
+- Save the history, preference, update cache and window state files safely.
+- Use the last good copy of a state file that is cut or empty.
+- Open the vendor URL and the release page only when they use https.
+- Match each answer in a run prompt to its own question.
+- Show the end of a run on screen even when the summary code fails.
+- Write faults that no handler catches to the log file.
+- Keep the Update Now installer files in your own folder and delete them afterwards.
 
 ## [2026.12.20.0190] - 2026-12-20
 

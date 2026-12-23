@@ -1877,7 +1877,10 @@ function Save-WindowState {
         if ($ExtraState) {
             foreach ($k in $ExtraState.Keys) { $state[$k] = $ExtraState[$k] }
         }
-        Set-Content -LiteralPath $Path -Value ($state | ConvertTo-Json -Depth 5) -Encoding UTF8
+        # A temp file and a swap, under the lock of the file: a close that is cut short leaves the old state, never a short file.
+        $lock = Enter-SuiteFileLock -Path $Path -TimeoutMs 2000
+        try { [void](Write-SuiteSiteJsonFile -Path $Path -Object ([pscustomobject]$state)) }
+        finally { Exit-SuiteFileLock -Lock $lock }
     } catch { $null = $_ }
 }
 

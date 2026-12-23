@@ -51,10 +51,17 @@ Describe 'The confirmation over a run of two applications' {
         $script:Lookups = 0
         $script:Asked = 0
         $script:NextAnswer = $null
+        $script:StaleFirst = $false
         $script:State = New-RunState
         # The operator: answers the parked request, as the window does.
         Mock Start-Sleep {
-            if ($script:State.SupersedenceRequest) { $script:Asked++; $script:State.SupersedenceResponse = $script:NextAnswer }
+            $req = $script:State.SupersedenceRequest
+            if ($req) {
+                $script:Asked++
+                # An answer to an earlier question comes first when StaleFirst is set: the run must drop it and keep waiting.
+                if ($script:StaleFirst -and $script:Asked -eq 1) { $script:State.SupersedenceResponse = [pscustomobject]@{ Id = 'old'; Choice = 'Yes'; Remember = $true } }
+                else { $script:State.SupersedenceResponse = [pscustomobject]@{ Id = $req.Id; Choice = $script:NextAnswer.Choice; Remember = $script:NextAnswer.Remember } }
+            }
         }
     }
 
@@ -67,6 +74,13 @@ Describe 'The confirmation over a run of two applications' {
         $second.Cancel | Should -BeFalse
         $script:Asked | Should -Be 1
         $script:Lookups | Should -Be 1
+    }
+
+    It 'drops an answer that carries the id of an earlier question and waits for the right one' {
+        $script:StaleFirst = $true
+        $script:NextAnswer = [pscustomobject]@{ Choice = 'Skip'; Remember = $false }
+        (Invoke-Answer -State $script:State -Name 'one').Answer | Should -Be 'Skip'
+        $script:Asked | Should -Be 2
     }
 
     It 'keeps a Skip for the run the same way' {
