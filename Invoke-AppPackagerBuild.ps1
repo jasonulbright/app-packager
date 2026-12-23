@@ -504,11 +504,13 @@ function Invoke-CliPackagerPhase {
     $startInfo.RedirectStandardInput = $true
     $process = [System.Diagnostics.Process]::Start($startInfo)
     $process.StandardInput.Close()
-    # A phase ends within the maximum run time of the application when it has one, and within four hours otherwise.
-    $phaseMinutes = 240
-    if ($runOverrides.ContainsKey('MaximumMinutes') -and [int]$runOverrides['MaximumMinutes'] -gt 0) { $phaseMinutes = [int]$runOverrides['MaximumMinutes'] + 5 }
-    try { Wait-CliProcess -Process $process -TimeoutMinutes $phaseMinutes }
-    finally { $exit = if ($process.HasExited) { $process.ExitCode } else { -1 } }
+    # A phase ends within four hours. The maximum run time of the deployment type is a client value and sets no limit here.
+    $exit = -1
+    try {
+        Wait-CliProcess -Process $process -TimeoutMinutes 240
+        $exit = $process.ExitCode
+    }
+    catch { Write-Warning $_.Exception.Message }
     return [pscustomobject]@{ Phase = $Phase; ExitCode = $exit; StructuredLog = $structuredLog }
 }
 

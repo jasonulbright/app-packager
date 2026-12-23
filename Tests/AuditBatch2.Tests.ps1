@@ -44,6 +44,11 @@ Describe 'Get-InstallerTrustVerdict' {
         $v.State | Should -Be 'Refuse'
         $v.Reason | Should -Be 'Revoked'
     }
+    It 'does not refuse a timestamped signature that Windows still reads as Valid when the certificate was revoked later' {
+        $flag = [int][System.Security.Cryptography.X509Certificates.X509ChainStatusFlags]::Revoked
+        (Get-InstallerTrustVerdict -SignatureStatus 'Valid' -ChainStatusFlags $flag -Timestamped $true).State | Should -Be 'Unverifiable'
+        (Get-InstallerTrustVerdict -SignatureStatus 'UnknownError' -ChainStatusFlags $flag -Timestamped $true).State | Should -Be 'Refuse'
+    }
     It 'refuses an explicitly distrusted chain' {
         (Get-InstallerTrustVerdict -SignatureStatus 'Valid' -ChainStatusFlags ([int][System.Security.Cryptography.X509Certificates.X509ChainStatusFlags]::ExplicitDistrust)).State | Should -Be 'Refuse'
     }
@@ -186,6 +191,12 @@ Describe 'The staged-copy gate' {
         $child = Join-Path $parent 'app\1.0'
         Initialize-Folder -Path $child
         Get-StageFolderTrustProblem -Folder $child | Should -BeNullOrEmpty
+    }
+    It 'keeps the inherited rights of a content source folder made with -NoProtect' {
+        $parent = Join-Path $script:Work ('src-' + [guid]::NewGuid().ToString('N'))
+        Initialize-Folder -Path (Join-Path $parent 'content') -NoProtect
+        $inherits = -not (Get-Acl -LiteralPath $parent).AreAccessRulesProtected
+        $inherits | Should -BeTrue
     }
     It 'reports a folder that Users can write to' {
         $folder = Join-Path $script:Work ('open-' + [guid]::NewGuid().ToString('N'))

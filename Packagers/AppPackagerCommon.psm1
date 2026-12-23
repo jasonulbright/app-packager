@@ -501,7 +501,7 @@ function Assert-InstallerSignature {
     if ($signature.Status -ne 'Valid') {
         & $fail ("The installer {0} has no valid Authenticode signature (status: {1}). It may be damaged or not from the vendor. Nothing was staged." -f $name, $signature.Status)
     }
-    $verdict = Get-InstallerTrustVerdict -SignatureStatus ([string]$signature.Status) -HasSigner ($null -ne $signature.SignerCertificate) -ChainStatusFlags (Get-SignerChainStatusFlags -Certificate $signature.SignerCertificate)
+    $verdict = Get-InstallerTrustVerdict -SignatureStatus ([string]$signature.Status) -HasSigner ($null -ne $signature.SignerCertificate) -ChainStatusFlags (Get-SignerChainStatusFlags -Certificate $signature.SignerCertificate) -Timestamped ($null -ne $signature.TimeStamperCertificate)
     if ($verdict.State -eq 'Refuse') {
         & $fail ("The installer {0} has an Authenticode signature that does not pass (status: {1}). Nothing was staged." -f $name, $verdict.Reason)
     }
@@ -925,7 +925,8 @@ function Get-InstallerTrustVerdict {
     param(
         [Parameter(Mandatory)][string]$SignatureStatus,
         [bool]$HasSigner = $true,
-        [int]$ChainStatusFlags = 0
+        [int]$ChainStatusFlags = 0,
+        [bool]$Timestamped = $false
     )
     $revoked = [int][System.Security.Cryptography.X509Certificates.X509ChainStatusFlags]::Revoked
     $distrust = [int][System.Security.Cryptography.X509Certificates.X509ChainStatusFlags]::ExplicitDistrust
@@ -934,7 +935,11 @@ function Get-InstallerTrustVerdict {
         return [pscustomobject]@{ State = $state; Reason = $SignatureStatus }
     }
     if ($SignatureStatus -eq 'HashMismatch') { return [pscustomobject]@{ State = 'Refuse'; Reason = 'HashMismatch' } }
-    if (($ChainStatusFlags -band $revoked) -ne 0) { return [pscustomobject]@{ State = 'Refuse'; Reason = 'Revoked' } }
+    if (($ChainStatusFlags -band $revoked) -ne 0) {
+        # A timestamped signature that Windows still reads as Valid was made before the revocation: it warns and does not refuse.
+        if ($Timestamped -and $SignatureStatus -eq 'Valid') { return [pscustomobject]@{ State = 'Unverifiable'; Reason = 'RevokedAfterSigning' } }
+        return [pscustomobject]@{ State = 'Refuse'; Reason = 'Revoked' }
+    }
     if (($ChainStatusFlags -band $distrust) -ne 0) { return [pscustomobject]@{ State = 'Refuse'; Reason = 'Distrusted' } }
     if ($SignatureStatus -eq 'Valid') { return [pscustomobject]@{ State = 'Valid'; Reason = 'Valid' } }
     return [pscustomobject]@{ State = 'Unverifiable'; Reason = $SignatureStatus }
@@ -1006,7 +1011,7 @@ function Assert-InstallerTrust {
     $certificate = $signature.SignerCertificate
     $flags = 0
     if ($certificate -and $status -ne 'HashMismatch' -and $status -ne 'NotSigned') { $flags = Get-SignerChainStatusFlags -Certificate $certificate }
-    $verdict = Get-InstallerTrustVerdict -SignatureStatus $status -HasSigner ($null -ne $certificate) -ChainStatusFlags $flags
+    $verdict = Get-InstallerTrustVerdict -SignatureStatus $status -HasSigner ($null -ne $certificate) -ChainStatusFlags $flags -Timestamped ($null -ne $signature.TimeStamperCertificate)
     if ($verdict.State -eq 'Refuse') {
         & $fail ("The download {0} has an Authenticode signature that does not pass (status: {1}). The file may be damaged or changed after signing. The file was removed and nothing was staged." -f $name, $verdict.Reason)
     }
@@ -1763,14 +1768,14 @@ function Get-NetworkContentPath {
     if ($Layout -eq 'Flat') {
         $appsRoot    = Join-Path $FileServerPath 'Applications'
         $contentPath = Join-Path $appsRoot (('{0}-{1}-{2}' -f $VendorFolder, $AppFolder, $versionFolder).TrimEnd([char]'.', [char]' '))
-        Initialize-Folder -Path $appsRoot
-        Initialize-Folder -Path $contentPath
+        Initialize-Folder -Path $appsRoot -NoProtect
+        Initialize-Folder -Path $contentPath -NoProtect
         return $contentPath
     }
 
     $appRoot     = Get-NetworkAppRoot -FileServerPath $FileServerPath -VendorFolder $VendorFolder -AppFolder $AppFolder
     $contentPath = Join-Path $appRoot $versionFolder
-    Initialize-Folder -Path $contentPath
+    Initialize-Folder -Path $contentPath -NoProtect
     return $contentPath
 }
 
@@ -1877,7 +1882,8 @@ function Protect-StageFolder {
 }
 
 function Initialize-Folder {
-    param([Parameter(Mandatory)][string]$Path)
+    # -NoProtect is for a content source that the site server and the distribution points read: it keeps the inherited rights.
+    param([Parameter(Mandatory)][string]$Path, [switch]$NoProtect)
 
     $origLocation = Get-Location
     try {
@@ -1886,7 +1892,7 @@ function Initialize-Folder {
             # The first folder that this call creates is protected: it is the root of what the run writes. A folder that already
             # exists keeps its rights, and a share is left to its own ACL.
             $firstNew = $null
-            if ($Path -match '^[A-Za-z]:\\') {
+            if (-not $NoProtect -and $Path -match '^[A-Za-z]:\\') {
                 $probe = $Path.TrimEnd('\')
                 while ($probe -and -not (Test-Path -LiteralPath $probe)) { $firstNew = $probe; $probe = Split-Path -Path $probe -Parent }
             }
@@ -4022,9 +4028,9 @@ function Get-NetworkAppRoot {
     $vendorPath = Join-Path $appsRoot ($VendorFolder.TrimEnd([char]'.', [char]' '))
     $appPath    = Join-Path $vendorPath ($AppFolder.TrimEnd([char]'.', [char]' '))
 
-    Initialize-Folder -Path $appsRoot
-    Initialize-Folder -Path $vendorPath
-    Initialize-Folder -Path $appPath
+    Initialize-Folder -Path $appsRoot -NoProtect
+    Initialize-Folder -Path $vendorPath -NoProtect
+    Initialize-Folder -Path $appPath -NoProtect
 
     return $appPath
 }
@@ -4337,7 +4343,7 @@ function New-MsixWrapperContent {
         '    $entry = $zip.GetEntry(''AppxManifest.xml'')',
         '    if (-not $entry) { Write-Error ''AppxManifest.xml not found in MSIX''; exit 4 }',
         '    $reader = New-Object System.IO.StreamReader($entry.Open())',
-        '    try { [xml]$manifest = $reader.ReadToEnd() } finally { $reader.Dispose() }',
+        '    try { $manifest = New-Object System.Xml.XmlDocument; $manifest.XmlResolver = $null; $manifest.LoadXml($reader.ReadToEnd()) } finally { $reader.Dispose() }',
         '} finally { $zip.Dispose() }',
         '$name = $manifest.Package.Identity.Name'
     )
@@ -10704,7 +10710,7 @@ function Invoke-AdHocPackage {
         $networkContentPath = Get-NetworkContentPath -FileServerPath $FileServerPath `
             -VendorFolder $VendorFolder -AppFolder $AppFolder `
             -Version $versionSegment -Layout $ContentLayout
-        Initialize-Folder -Path $networkContentPath
+        Initialize-Folder -Path $networkContentPath -NoProtect
 
         Sync-StagedContentToNetwork -LocalContentPath $StagedPath -NetworkContentPath $networkContentPath -Manifest $manifest
         Write-Log "Ad-hoc content on network    : $networkContentPath"

@@ -4101,6 +4101,7 @@ function Start-SuiteUpdateInstaller {
     $quotedInstaller = & $escape $InstallerPath
     $verifiedHash = ''
     if ($script:SuiteUpdateVerified.ContainsKey($InstallerPath)) { $verifiedHash = [string]$script:SuiteUpdateVerified[$InstallerPath] }
+    if (-not $verifiedHash) { throw ('The installer {0} was not verified by Get-SuiteUpdateDownload, so it is not started.' -f $InstallerPath) }
     $signer = & $escape $script:SuiteUpdateSigner
     $lines = @(
         ('Wait-Process -Id {0} -Timeout 120 -ErrorAction SilentlyContinue' -f $WaitForProcessId)
@@ -4108,7 +4109,7 @@ function Start-SuiteUpdateInstaller {
         ("`$installer = '{0}'" -f $quotedInstaller)
         ("`$expectedHash = '{0}'" -f $verifiedHash)
         '$sig = Get-AuthenticodeSignature -LiteralPath $installer'
-        ('if ($sig.Status -ne ' + "'Valid'" + ' -or -not $sig.SignerCertificate -or -not ($sig.SignerCertificate.Subject.StartsWith(' + ("'{0},'" -f $signer) + '))) { exit 1 }')
+        ('if ($sig.Status -ne ' + "'Valid'" + ' -or -not $sig.SignerCertificate -or -not ($sig.SignerCertificate.Subject -eq ' + ("'{0}'" -f $signer) + ' -or $sig.SignerCertificate.Subject.StartsWith(' + ("'{0},'" -f $signer) + '))) { exit 1 }')
         'if ($expectedHash -and (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash -ne $expectedHash) { exit 1 }'
         ('$p = Start-Process -FilePath $installer -ArgumentList ' + "'/S'" + ' -PassThru -Wait')
     )
