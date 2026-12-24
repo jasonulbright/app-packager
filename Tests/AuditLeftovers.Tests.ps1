@@ -105,7 +105,16 @@ Describe 'Split-CurlSecretArgument (B2-17)' {
 }
 
 Describe 'A token reaches the server and not the command line (B2-17)' -Skip:(-not $script:HasCurlAtDiscovery) {
-    It 'sends the Authorization header of Invoke-QueryCurl and leaves it out of the curl.exe command line' {
+    It 'sends the Authorization header of Invoke-QueryCurl and leaves it out of the curl.exe command line (console input encoding with a byte order mark: <Bom>)' -ForEach @(@{ Bom = $false }, @{ Bom = $true }) {
+        $savedInput = $null
+        if ($Bom) {
+            # A console with code page 65001 has an input encoding with a byte order mark: the config must still reach curl without it.
+            try { $savedInput = [Console]::InputEncoding; [Console]::InputEncoding = [System.Text.Encoding]::UTF8 }
+            catch {
+                Set-ItResult -Skipped -Because ('The host has no console, so the input encoding with a byte order mark cannot be set ({0}).' -f $_.Exception.Message)
+                return
+            }
+        }
         $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0)
         $listener.Start()
         $port = $listener.LocalEndpoint.Port
@@ -126,11 +135,7 @@ Describe 'A token reaches the server and not the command line (B2-17)' -Skip:(-n
                     [pscustomobject]@{ Request = $request; CommandLine = $commandLines }
                 }).AddArgument($listener)
             $async = $ps.BeginInvoke()
-            # A console with code page 65001 has an input encoding with a byte order mark: the config must still reach curl without it.
-            $savedInput = $null
-            try { $savedInput = [Console]::InputEncoding; [Console]::InputEncoding = [System.Text.Encoding]::UTF8 } catch { $null = $_ }
-            try { $out = Invoke-QueryCurl --silent -H 'Authorization: Bearer SECRET-TOKEN-4711' -H ('apiKey: caf' + [char]0xE9) -H 'X-Test: visible' ('http://127.0.0.1:{0}/x' -f $port) }
-            finally { if ($savedInput) { try { [Console]::InputEncoding = $savedInput } catch { $null = $_ } } }
+            $out = Invoke-QueryCurl --silent -H 'Authorization: Bearer SECRET-TOKEN-4711' -H ('apiKey: caf' + [char]0xE9) -H 'X-Test: visible' ('http://127.0.0.1:{0}/x' -f $port)
             $seen = $ps.EndInvoke($async)
             ($out -join '') | Should -Be 'ok'
             $seen.Request | Should -Match 'Authorization: Bearer SECRET-TOKEN-4711'
@@ -141,6 +146,7 @@ Describe 'A token reaches the server and not the command line (B2-17)' -Skip:(-n
             ($seen.CommandLine -join "`n") | Should -Not -Match 'SECRET-TOKEN-4711'
         }
         finally {
+            if ($savedInput) { try { [Console]::InputEncoding = $savedInput } catch { Write-Verbose 'The console input encoding was not restored.' } }
             $ps.Dispose()
             $listener.Stop()
         }
@@ -148,7 +154,10 @@ Describe 'A token reaches the server and not the command line (B2-17)' -Skip:(-n
 }
 
 Describe 'Invoke-CurlProtected runs curl in the PowerShell location' {
-    It 'gives the process the current PowerShell folder as its working folder' {
+    It 'gives the process the current PowerShell folder as its working folder (<Name>)' -ForEach @(
+        @{ Name = 'with a secret'; Arguments = @('-u', 'name:secret') }
+        @{ Name = 'without a secret'; Arguments = @('--silent', 'x') }
+    ) {
         $dir = Join-Path $script:Work ('wd-' + [guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Path $dir -Force | Out-Null
         $fake = Join-Path $script:Work 'pwd.cmd'
@@ -156,7 +165,7 @@ Describe 'Invoke-CurlProtected runs curl in the PowerShell location' {
         $originalLocation = (Get-Location).ProviderPath
         $driveLocation = (Get-Location -PSDrive (Split-Path -Qualifier $script:Work).TrimEnd(':')).Path
         Set-Location -LiteralPath $dir
-        try { $out = InModuleScope AppPackagerCommon -Parameters @{ Fake = $fake } { param($Fake) Invoke-CurlProtected -CurlPath $Fake -Arguments @('-u', 'name:secret') } }
+        try { $out = InModuleScope AppPackagerCommon -Parameters @{ Fake = $fake; Arguments = $Arguments } { param($Fake, $Arguments) Invoke-CurlProtected -CurlPath $Fake -Arguments $Arguments } }
         finally { Set-Location -LiteralPath $driveLocation; Set-Location -LiteralPath $originalLocation }
         ($out -join '').Trim() | Should -Be $dir
     }

@@ -448,9 +448,33 @@ Describe 'Expand-PayloadEntry passes the entry name in a list file' {
         finally { Remove-Variable -Name IaHardStopOut -Scope Global -ErrorAction SilentlyContinue }
     }
 
-    It 'gives no result for a cancelled listing or a cancelled payload extraction' {
-        Mock -ModuleName InstallerAnalysisCommon Invoke-SevenZipBounded { $State['SevenZipStopped'] = $true; -1 }
+    It 'gives no result for a cancelled listing, although the listing file holds a complete table' {
+        Mock -ModuleName InstallerAnalysisCommon Invoke-SevenZipBounded {
+            Set-Content -LiteralPath $StdOutFile -Encoding ASCII -Value @(
+                '   Date      Time    Attr         Size   Compressed  Name'
+                '------------------- ----- ------------ ------------  ------------------------'
+                '2024-01-01 00:00:00 ....A         1234         1000  inner.msi'
+                '------------------- ----- ------------ ------------  ------------------------')
+            $State['SevenZipStopped'] = $true
+            -1
+        }
         Get-PayloadContents -Path $script:Archive -SevenZipPath $script:PowerShellExe -State @{ Cancel = $true } | Should -BeNullOrEmpty
+    }
+
+    It 'gives the items of the same listing when the run is not cancelled' {
+        Mock -ModuleName InstallerAnalysisCommon Invoke-SevenZipBounded {
+            Set-Content -LiteralPath $StdOutFile -Encoding ASCII -Value @(
+                '   Date      Time    Attr         Size   Compressed  Name'
+                '------------------- ----- ------------ ------------  ------------------------'
+                '2024-01-01 00:00:00 ....A         1234         1000  inner.msi'
+                '------------------- ----- ------------ ------------  ------------------------')
+            0
+        }
+        @(Get-PayloadContents -Path $script:Archive -SevenZipPath $script:PowerShellExe -State @{ Cancel = $false }).Name | Should -Be @('inner.msi')
+    }
+
+    It 'gives no result for a cancelled payload extraction' {
+        Mock -ModuleName InstallerAnalysisCommon Invoke-SevenZipBounded { $State['SevenZipStopped'] = $true; -1 }
         Expand-InstallerPayload -Path $script:Archive -OutputPath $script:Out -SevenZipPath $script:PowerShellExe -State @{ Cancel = $true } | Should -BeNullOrEmpty
     }
 
