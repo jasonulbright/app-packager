@@ -872,6 +872,7 @@ function Protect-AppPackagerSecret {
     .SYNOPSIS
         Protects a secret text for the current Windows user (DPAPI) and returns the protected text. An empty text gives an empty text.
     #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingConvertToSecureStringWithPlainText', '', Justification='The text is protected with DPAPI at once.')]
     param([AllowEmptyString()][AllowNull()][string]$Text)
     if ([string]::IsNullOrWhiteSpace($Text)) { return '' }
     return (ConvertTo-SecureString -String $Text.Trim() -AsPlainText -Force | ConvertFrom-SecureString)
@@ -1029,6 +1030,19 @@ function Split-CurlSecretArgument {
     return [pscustomobject]@{ Arguments = (@('-K', '-') + $rest.ToArray()); ConfigText = (($config -join "`n") + "`n") }
 }
 
+function ConvertTo-CommandLineArgument {
+    <#
+    .SYNOPSIS
+        Quotes one value for a Windows command line, by the rules that CommandLineToArgvW reads.
+    #>
+    param([AllowEmptyString()][string]$Value)
+    if ($Value -eq '') { return '""' }
+    if ($Value -notmatch '[\s"]') { return $Value }
+    $escaped = [regex]::Replace($Value, '(\\*)"', '$1$1\"')
+    $escaped = [regex]::Replace($escaped, '(\\+)$', '$1$1')
+    return '"' + $escaped + '"'
+}
+
 function Invoke-CurlProtected {
     <#
     .SYNOPSIS
@@ -1045,11 +1059,37 @@ function Invoke-CurlProtected {
     $split = Split-CurlSecretArgument -Arguments $Arguments
     $curlArguments = [string[]]@($split.Arguments)
     if ($split.ConfigText) {
-        # Windows PowerShell 5.1 sends piped text as ASCII; a password or a cookie with another character needs UTF-8 (no byte order mark).
-        $savedEncoding = $global:OutputEncoding
-        $global:OutputEncoding = New-Object System.Text.UTF8Encoding($false)
-        try { $split.ConfigText | & $CurlPath @curlArguments }
-        finally { $global:OutputEncoding = $savedEncoding }
+        # The config text goes to the standard input as UTF-8 bytes with no byte order mark. A pipe from PowerShell depends on
+        # the host encoding: Windows PowerShell 5.1 sends ASCII or a byte order mark that curl rejects as an unknown option.
+        $info = New-Object System.Diagnostics.ProcessStartInfo
+        $info.FileName = $CurlPath
+        $info.Arguments = (@($curlArguments | ForEach-Object { ConvertTo-CommandLineArgument -Value $_ }) -join ' ')
+        $info.UseShellExecute = $false
+        $info.CreateNoWindow = $true
+        $info.RedirectStandardInput = $true
+        $info.RedirectStandardOutput = $true
+        $info.StandardOutputEncoding = New-Object System.Text.UTF8Encoding($false)
+        $process = [System.Diagnostics.Process]::Start($info)
+        try {
+            $bytes = (New-Object System.Text.UTF8Encoding($false)).GetBytes([string]$split.ConfigText)
+            # A curl that ends before it reads the config closes the pipe: its exit code tells what happened.
+            try {
+                $process.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+                $process.StandardInput.BaseStream.Flush()
+                $process.StandardInput.Close()
+            }
+            catch [System.IO.IOException] { Write-Verbose 'curl closed its input before it read the whole config.' }
+            $text = $process.StandardOutput.ReadToEnd()
+            $process.WaitForExit()
+            $global:LASTEXITCODE = $process.ExitCode
+        }
+        finally { $process.Dispose() }
+        if ($text) {
+            # One string per line, empty lines kept (a response has an empty line between its headers and its body), as a native call gives.
+            $lines = @($text -split "\r?\n")
+            if ($lines[-1] -eq '') { $lines = @($lines[0..($lines.Count - 2)]) }
+            $lines
+        }
     }
     else { & $CurlPath @curlArguments }
 }

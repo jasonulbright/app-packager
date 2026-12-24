@@ -143,6 +143,18 @@ Describe 'A token reaches the server and not the command line (B2-17)' -Skip:(-n
     }
 }
 
+Describe 'ConvertTo-CommandLineArgument quotes a value for a Windows command line' {
+    It 'gives <Expected> for <Value>' -ForEach @(
+        @{ Value = 'plain'; Expected = 'plain' }
+        @{ Value = ''; Expected = '""' }
+        @{ Value = 'a b'; Expected = '"a b"' }
+        @{ Value = 'say "hi"'; Expected = '"say \"hi\""' }
+        @{ Value = 'C:\dir with space\'; Expected = '"C:\dir with space\\"' }
+    ) {
+        InModuleScope AppPackagerCommon -Parameters @{ V = $Value; E = $Expected } { param($V, $E) ConvertTo-CommandLineArgument -Value $V | Should -BeExactly $E }
+    }
+}
+
 Describe 'Assert-VersionText (B2-18)' {
     It 'returns <Text>' -ForEach @(
         @{ Text = '1.2.3' }
@@ -218,9 +230,10 @@ Describe 'Folder locks (B2-11)' {
 
     It 'a relative path names the folder of the current location of the session' {
         New-Item -ItemType Directory -Path (Join-Path $script:Work 'rel') -Force | Out-Null
-        Push-Location -LiteralPath (Join-Path $script:Work 'rel')
+        $originalLocation = (Get-Location).ProviderPath
+        Set-Location -LiteralPath (Join-Path $script:Work 'rel')
         try { $lock = Enter-FolderLock -Path 'sub\folder' -TimeoutSeconds 2 }
-        finally { Pop-Location }
+        finally { Set-Location -LiteralPath $originalLocation }
         try { $lock.Root | Should -Be ((Join-Path $script:Work 'rel\sub\folder') + '\') } finally { Exit-FolderLock -Lock $lock }
     }
 
