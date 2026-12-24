@@ -185,7 +185,8 @@ function Get-M365VersionFromCdn {
     }
     finally {
         # The cab and the XML are removed on a failure too.
-        if ($tempDir) { Remove-Item -Path $tempDir -Recurse -Force -ErrorAction SilentlyContinue }
+        # Only the run that holds the lock removes the folder; a run whose wait ended must not delete the files of the other run.
+        if ($tempDir -and $cdnLock) { Remove-Item -Path $tempDir -Recurse -Force -ErrorAction SilentlyContinue }
         Exit-FolderLock -Lock $cdnLock
     }
 }

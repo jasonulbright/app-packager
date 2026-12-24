@@ -117,7 +117,7 @@ Describe 'A token reaches the server and not the command line (B2-17)' -Skip:(-n
                     $stream = $client.GetStream()
                     $buffer = New-Object byte[] 8192
                     $count = $stream.Read($buffer, 0, $buffer.Length)
-                    $request = [System.Text.Encoding]::ASCII.GetString($buffer, 0, $count)
+                    $request = [System.Text.Encoding]::UTF8.GetString($buffer, 0, $count)
                     $commandLines = @(Get-CimInstance -ClassName Win32_Process -Filter "Name='curl.exe'" | ForEach-Object { [string]$_.CommandLine })
                     $answer = [System.Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Length: 2`r`nConnection: close`r`n`r`nok")
                     $stream.Write($answer, 0, $answer.Length)
@@ -126,11 +126,13 @@ Describe 'A token reaches the server and not the command line (B2-17)' -Skip:(-n
                     [pscustomobject]@{ Request = $request; CommandLine = $commandLines }
                 }).AddArgument($listener)
             $async = $ps.BeginInvoke()
-            $out = Invoke-QueryCurl --silent -H 'Authorization: Bearer SECRET-TOKEN-4711' -H 'X-Test: visible' ('http://127.0.0.1:{0}/x' -f $port)
+            $out = Invoke-QueryCurl --silent -H 'Authorization: Bearer SECRET-TOKEN-4711' -H ('apiKey: caf' + [char]0xE9) -H 'X-Test: visible' ('http://127.0.0.1:{0}/x' -f $port)
             $seen = $ps.EndInvoke($async)
             ($out -join '') | Should -Be 'ok'
             $seen.Request | Should -Match 'Authorization: Bearer SECRET-TOKEN-4711'
             $seen.Request | Should -Match 'X-Test: visible'
+            # The config text goes out as UTF-8 on every host.
+            $seen.Request | Should -Match ('apiKey: caf' + [char]0xE9)
             @($seen.CommandLine).Count | Should -BeGreaterThan 0
             ($seen.CommandLine -join "`n") | Should -Not -Match 'SECRET-TOKEN-4711'
         }
@@ -159,6 +161,7 @@ Describe 'Assert-VersionText (B2-18)' {
         @{ Name = 'a space'; Text = '1.2 beta' }
         @{ Name = 'a quote'; Text = '1.2"3' }
         @{ Name = 'a line break'; Text = "1.2`n3" }
+        @{ Name = 'a line break at the end'; Text = "1.2.3`n" }
         @{ Name = 'a leading dot'; Text = '.1.2' }
         @{ Name = 'an empty text'; Text = '' }
         @{ Name = 'a text over 64 characters'; Text = ('1.' + ('2' * 70)) }
@@ -213,6 +216,14 @@ Describe 'Folder locks (B2-11)' {
         try { $lock.Held | Should -BeTrue } finally { Exit-FolderLock -Lock $lock }
     }
 
+    It 'a relative path names the folder of the current location of the session' {
+        New-Item -ItemType Directory -Path (Join-Path $script:Work 'rel') -Force | Out-Null
+        Push-Location -LiteralPath (Join-Path $script:Work 'rel')
+        try { $lock = Enter-FolderLock -Path 'sub\folder' -TimeoutSeconds 2 }
+        finally { Pop-Location }
+        try { $lock.Root | Should -Be ((Join-Path $script:Work 'rel\sub\folder') + '\') } finally { Exit-FolderLock -Lock $lock }
+    }
+
     It 'the same thread can take the lock twice' {
         $folder = Join-Path $script:Work ('twice-' + [guid]::NewGuid().ToString('N'))
         $first = Enter-FolderLock -Path $folder -TimeoutSeconds 2
@@ -265,6 +276,13 @@ Describe 'Folder locks (B2-11)' {
         Test-Path -LiteralPath (Join-Path $dest 'a.txt') | Should -BeTrue
     }
 
+    It '<File> deletes the shared folder only when it holds the lock' -ForEach @(
+        @{ File = 'package-m365apps-x64.ps1' }, @{ File = 'package-m365apps-x86.ps1' }, @{ File = 'package-m365project-x64.ps1' }
+        @{ File = 'package-m365project-x86.ps1' }, @{ File = 'package-m365visio-x64.ps1' }, @{ File = 'package-m365visio-x86.ps1' }
+    ) {
+        (Get-FunctionText -Path (Join-Path $script:Root ('Packagers\' + $File)) -Name 'Get-M365VersionFromCdn') | Should -Match '\$tempDir -and \$cdnLock\) \{ Remove-Item'
+    }
+
     It '<File> takes the lock of its shared folder and gives it back' -ForEach @(
         @{ File = 'package-m365apps-x64.ps1'; Function = 'Get-M365VersionFromCdn' }
         @{ File = 'package-m365apps-x86.ps1'; Function = 'Get-M365VersionFromCdn' }
@@ -307,6 +325,16 @@ Describe 'The log of a second instance is not erased' {
         New-Item -ItemType File -Path $log | Out-Null
         Initialize-AppPackagerLogging -LogPath $log
         (Get-Content -LiteralPath $log -Raw) | Should -Match 'Log initialized'
+    }
+
+    It 'starts over when the file is old, so a log with a fixed name does not grow without end' {
+        $log = Join-Path $script:Work 'old.log'
+        Set-Content -LiteralPath $log -Value 'line of an earlier run' -Encoding UTF8
+        (Get-Item -LiteralPath $log).LastWriteTime = (Get-Date).AddDays(-1)
+        Initialize-AppPackagerLogging -LogPath $log
+        $text = Get-Content -LiteralPath $log -Raw
+        $text | Should -Not -Match 'line of an earlier run'
+        $text | Should -Match 'Log initialized'
     }
 
     It 'the batch start of the app uses it' {
@@ -372,6 +400,19 @@ Describe 'The TeamViewer API token is protected for the current user (B3P-16)' {
         $copy | Should -Not -Match 'plain-secret-77'
         $copy | Should -Match 'ApiTokenProtected'
         $run.Json | Should -Not -Match 'plain-secret-77'
+    }
+
+    It 'keeps a protected token that this user cannot read when a save holds an empty token' {
+        Set-Content -LiteralPath $script:TvPath -Value '{ "ApiTokenProtected": "0123abcd", "CustomConfigId": "x" }' -Encoding UTF8
+        Save-TvHostConfig -Config ([pscustomobject]@{ ApiToken = ''; CustomConfigId = 'y'; AssignmentOptions = ''; RemoveDesktopShortcut = $true })
+        (Get-Content -LiteralPath $script:TvPath -Raw) | Should -Match '"ApiTokenProtected":\s*"0123abcd"'
+        (Get-Content -LiteralPath $script:TvPath -Raw) | Should -Match '"CustomConfigId":\s*"y"'
+    }
+
+    It 'clears a token that this user can read when a save holds an empty token' {
+        Save-TvHostConfig -Config ([pscustomobject]@{ ApiToken = 'plain-secret-77'; CustomConfigId = ''; AssignmentOptions = ''; RemoveDesktopShortcut = $true })
+        Save-TvHostConfig -Config ([pscustomobject]@{ ApiToken = ''; CustomConfigId = ''; AssignmentOptions = ''; RemoveDesktopShortcut = $true })
+        (Read-TvHostConfig).ApiToken | Should -Be ''
     }
 
     It 'the packager reads the protected token' {

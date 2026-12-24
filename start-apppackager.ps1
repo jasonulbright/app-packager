@@ -5103,6 +5103,8 @@ function Read-TvHostConfig {
         $migrate = $false
         if ($data.PSObject.Properties['ApiTokenProtected'] -and -not [string]::IsNullOrWhiteSpace([string]$data.ApiTokenProtected)) {
             $defaults.ApiToken = Unprotect-AppPackagerSecret -Protected ([string]$data.ApiTokenProtected)
+            # DPAPI text belongs to one Windows user on one computer. Another account gets an empty token, and says so.
+            if ([string]::IsNullOrEmpty($defaults.ApiToken)) { try { Write-Log 'The TeamViewer API token was saved by another Windows user or on another computer and is not read.' -Level WARN } catch { $null = $_ } }
         }
         elseif ($null -ne $data.ApiToken -and -not [string]::IsNullOrWhiteSpace([string]$data.ApiToken)) {
             $defaults.ApiToken = [string]$data.ApiToken
@@ -5131,7 +5133,16 @@ function ConvertTo-TvHostConfigFileObject {
 function Save-TvHostConfig {
     param([Parameter(Mandatory)][pscustomobject]$Config)
     $path = Get-TvHostConfigPath
-    $json = (ConvertTo-TvHostConfigFileObject -Config $Config) | ConvertTo-Json -Depth 2
+    $fileObject = ConvertTo-TvHostConfigFileObject -Config $Config
+    # A token that this user cannot read (saved by another account) is not erased by a save that holds an empty token.
+    if ([string]::IsNullOrEmpty([string]$Config.ApiToken) -and (Test-Path -LiteralPath $path)) {
+        try {
+            $old = Get-Content -LiteralPath $path -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+            if ($old.PSObject.Properties['ApiTokenProtected'] -and -not [string]::IsNullOrWhiteSpace([string]$old.ApiTokenProtected) -and
+                [string]::IsNullOrEmpty((Unprotect-AppPackagerSecret -Protected ([string]$old.ApiTokenProtected)))) { $fileObject.ApiTokenProtected = [string]$old.ApiTokenProtected }
+        } catch { $null = $_ }
+    }
+    $json = $fileObject | ConvertTo-Json -Depth 2
     # A temp file and a swap: the packager child that reads this file never sees a short one.
     Write-TextFileAtomic -Path $path -Text $json
 }

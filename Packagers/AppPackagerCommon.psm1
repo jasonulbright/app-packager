@@ -859,7 +859,7 @@ function Assert-VersionText {
     param([Parameter(Mandatory)][AllowEmptyString()][AllowNull()][string]$Version, [string]$Source = 'the vendor')
 
     $text = [string]$Version
-    if ($text -notmatch '^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$' -or $text.Contains('..')) {
+    if ($text -notmatch '^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}\z' -or $text.Contains('..')) {
         $shown = ($text -replace '[\x00-\x1F\x7F]', '?')
         if ($shown.Length -gt 80) { $shown = $shown.Substring(0, 80) + '...' }
         throw ("The version text from {0} is not a plain version and is not used: '{1}'" -f $Source, $shown)
@@ -929,7 +929,7 @@ function Enter-FolderLock {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$Path, [int]$TimeoutSeconds = $script:FolderLockTimeoutSec)
 
-    $root = [System.IO.Path]::GetFullPath($Path).TrimEnd('\') + '\'
+    $root = [System.IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)).TrimEnd('\') + '\'
     $sha = [System.Security.Cryptography.SHA256]::Create()
     try { $hash = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($root.ToLowerInvariant())) } finally { $sha.Dispose() }
     $name = 'Global\AppPackager-' + [System.BitConverter]::ToString($hash).Replace('-', '').Substring(0, 32)
@@ -968,17 +968,22 @@ function Initialize-AppPackagerLogging {
 
     .DESCRIPTION
         Initialize-Logging writes a new header over an existing file unless -Attach is given. A second instance of the app, or a
-        monitor run, that names a log that already has text would erase it. This function attaches when the file has text and
-        starts a new file otherwise. A lock on the log path makes the check and the start one step.
+        monitor run, that names a log that already has text would erase it. This function attaches when the file has text that was
+        written in the last ActiveMinutes minutes. An older or empty file, or no file, starts a new log. A lock on the log path makes the check and the start one step.
     #>
-    param([string]$LogPath, [switch]$VerboseLogging)
+    param([string]$LogPath, [switch]$VerboseLogging, [int]$ActiveMinutes = 10)
 
     if ([string]::IsNullOrWhiteSpace($LogPath)) { Initialize-Logging -LogPath $LogPath -VerboseLogging:$VerboseLogging; return }
-    $lock = Enter-FolderLock -Path ($LogPath.Trim() + '.lock') -TimeoutSeconds 30
+    $lock = $null
+    try { $lock = Enter-FolderLock -Path ($LogPath.Trim() + '.lock') -TimeoutSeconds 30 } catch { $lock = $null }
     try {
         $attach = $false
         $item = Get-Item -LiteralPath $LogPath.Trim() -ErrorAction SilentlyContinue
-        if ($item -and -not $item.PSIsContainer -and $item.Length -gt 0) { $attach = $true }
+        # A log that another instance wrote a short time ago belongs to a run that may still go on. An old log starts over, so a
+        # log with a fixed name does not grow without end.
+        if ($item -and -not $item.PSIsContainer -and $item.Length -gt 0 -and $item.LastWriteTime -gt (Get-Date).AddMinutes(-$ActiveMinutes)) { $attach = $true }
+        # A lock that could not be taken means another instance is starting: attach when the file exists.
+        if (-not $lock -and $item -and -not $item.PSIsContainer) { $attach = $true }
         Initialize-Logging -LogPath $LogPath -Attach:$attach -VerboseLogging:$VerboseLogging
     }
     finally { Exit-FolderLock -Lock $lock }
@@ -1039,7 +1044,13 @@ function Invoke-CurlProtected {
 
     $split = Split-CurlSecretArgument -Arguments $Arguments
     $curlArguments = [string[]]@($split.Arguments)
-    if ($split.ConfigText) { $split.ConfigText | & $CurlPath @curlArguments }
+    if ($split.ConfigText) {
+        # Windows PowerShell 5.1 sends piped text as ASCII; a password or a cookie with another character needs UTF-8 (no byte order mark).
+        $savedEncoding = $global:OutputEncoding
+        $global:OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+        try { $split.ConfigText | & $CurlPath @curlArguments }
+        finally { $global:OutputEncoding = $savedEncoding }
+    }
     else { & $CurlPath @curlArguments }
 }
 

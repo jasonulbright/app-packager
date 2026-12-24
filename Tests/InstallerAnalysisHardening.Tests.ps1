@@ -414,4 +414,28 @@ Describe 'Expand-PayloadEntry passes the entry name in a list file' {
         }
         finally { Remove-Variable -Name IaHardStopOut -Scope Global -ErrorAction SilentlyContinue }
     }
+
+    It 'removes a file that a stopped run overwrote' {
+        New-Item -ItemType Directory -Path $script:Out -Force | Out-Null
+        $target = Join-Path $script:Out 'inner.msi'
+        Set-Content -LiteralPath $target -Value 'complete earlier copy'
+        (Get-Item -LiteralPath $target).LastWriteTimeUtc = [datetime]'2020-01-01T00:00:00Z'
+        $global:IaHardStopOut = $script:Out
+        Mock -ModuleName InstallerAnalysisCommon Invoke-SevenZipBounded {
+            Set-Content -LiteralPath (Join-Path $global:IaHardStopOut 'inner.msi') -Value 'trunc'
+            throw '7-Zip did not finish in 600 seconds. It was stopped.'
+        }
+        try {
+            Expand-PayloadEntry -SevenZipPath $script:PowerShellExe -ArchivePath $script:Archive -EntryName 'inner.msi' -OutputDir $script:Out | Should -BeNullOrEmpty
+            Test-Path -LiteralPath $target | Should -BeFalse
+        }
+        finally { Remove-Variable -Name IaHardStopOut -Scope Global -ErrorAction SilentlyContinue }
+    }
+
+    It 'passes the cancel state of the caller to 7-Zip' {
+        $state = @{ Cancel = $false }
+        $null = Expand-PayloadEntry -SevenZipPath $script:PowerShellExe -ArchivePath $script:Archive -EntryName 'inner.msi' -OutputDir $script:Out -State $state
+        $null = Expand-InstallerEntries -Path $script:Archive -EntryName @('inner.msi') -OutputPath $script:Out -SevenZipPath $script:PowerShellExe -State $state
+        Should -Invoke -ModuleName InstallerAnalysisCommon Invoke-SevenZipBounded -Times 2 -Exactly -ParameterFilter { $null -ne $State -and $State -is [hashtable] }
+    }
 }

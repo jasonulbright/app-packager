@@ -183,6 +183,7 @@ function Read-TeamViewerHostConfig {
         # earlier version is still read.
         if ($config.PSObject.Properties['ApiTokenProtected'] -and -not [string]::IsNullOrWhiteSpace([string]$config.ApiTokenProtected)) {
             $token = Unprotect-AppPackagerSecret -Protected ([string]$config.ApiTokenProtected)
+            if ([string]::IsNullOrEmpty($token)) { Write-Log 'The TeamViewer API token was saved by another Windows user or on another computer and is not read.' -Level WARN }
             if ($config.PSObject.Properties['ApiToken']) { $config.ApiToken = $token }
             else { $config | Add-Member -NotePropertyName ApiToken -NotePropertyValue $token }
         }

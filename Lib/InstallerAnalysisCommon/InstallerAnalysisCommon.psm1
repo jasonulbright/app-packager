@@ -5315,7 +5315,8 @@ function Get-PayloadContents {
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification='Returns the full contents listing from 7z l; plural matches the collection being returned.')]
     param(
         [Parameter(Mandatory)][string]$Path,
-        [string]$SevenZipPath
+        [string]$SevenZipPath,
+        [hashtable]$State = $null
     )
 
     if (-not $SevenZipPath) { $SevenZipPath = Find-7ZipPath }
@@ -5329,7 +5330,7 @@ function Get-PayloadContents {
     $tempOut = [System.IO.Path]::GetTempFileName()
 
     try {
-        try { [void](Invoke-SevenZipBounded -SevenZipPath $SevenZipPath -ArgumentList @('l', $Path) -StdOutFile $tempOut -TimeoutSec $script:SevenZipListTimeoutSec) }
+        try { [void](Invoke-SevenZipBounded -SevenZipPath $SevenZipPath -ArgumentList @('l', $Path) -StdOutFile $tempOut -TimeoutSec $script:SevenZipListTimeoutSec -State $State) }
         catch {
             Write-Log ("Listing the payload stopped: {0}" -f $_.Exception.Message) -Level WARN
             return $null
@@ -5542,7 +5543,8 @@ function Expand-PayloadEntry {
         [Parameter(Mandatory)][string]$SevenZipPath,
         [Parameter(Mandatory)][string]$ArchivePath,
         [Parameter(Mandatory)][string]$EntryName,
-        [Parameter(Mandatory)][string]$OutputDir
+        [Parameter(Mandatory)][string]$OutputDir,
+        [hashtable]$State = $null
     )
 
     if (-not (Test-Path -LiteralPath $SevenZipPath)) {
@@ -5566,17 +5568,18 @@ function Expand-PayloadEntry {
         return $null
     }
     $existingBefore = @{}
-    foreach ($f in @(Get-ChildItem -LiteralPath $OutputDir -File -ErrorAction SilentlyContinue)) { $existingBefore[$f.FullName] = $true }
+    foreach ($f in @(Get-ChildItem -LiteralPath $OutputDir -File -ErrorAction SilentlyContinue)) { $existingBefore[$f.FullName] = $f.LastWriteTimeUtc.Ticks }
     $listFile = Join-Path ([System.IO.Path]::GetTempPath()) ('ia-entry-' + [guid]::NewGuid().ToString('N') + '.txt')
     try {
         [System.IO.File]::WriteAllLines($listFile, [string[]]@($includeName), (New-Object System.Text.UTF8Encoding($false)))
         $arglist = @('e', $ArchivePath, ('-o' + $OutputDir), ('-i@' + $listFile), '-scsUTF-8', '-spd', '-y')
-        try { $code = Invoke-SevenZipBounded -SevenZipPath $SevenZipPath -ArgumentList $arglist -TimeoutSec $script:SevenZipExtractTimeoutSec }
+        try { $code = Invoke-SevenZipBounded -SevenZipPath $SevenZipPath -ArgumentList $arglist -TimeoutSec $script:SevenZipExtractTimeoutSec -State $State }
         catch {
             Write-Log ("7z stopped extracting '{0}' from '{1}': {2}" -f $EntryName, $ArchivePath, $_.Exception.Message) -Level WARN
-            # A partial file must not be read later as a complete one. Only files that this call added are removed.
+            # A partial file must not be read later as a complete one. Files that this call added or overwrote are removed.
             foreach ($f in @(Get-ChildItem -LiteralPath $OutputDir -File -ErrorAction SilentlyContinue)) {
-                if (-not $existingBefore.ContainsKey($f.FullName)) {
+                # A file that this call added, or one that it overwrote (a changed write time), may be a partial file.
+                if (-not $existingBefore.ContainsKey($f.FullName) -or $existingBefore[$f.FullName] -ne $f.LastWriteTimeUtc.Ticks) {
                     Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue
                     if (Test-Path -LiteralPath $f.FullName) { Write-Log ('The partial file could not be removed: {0}' -f $f.FullName) -Level WARN }
                 }
@@ -5607,7 +5610,8 @@ function Expand-InstallerPayload {
     param(
         [Parameter(Mandatory)][string]$Path,
         [string]$OutputPath,
-        [string]$SevenZipPath
+        [string]$SevenZipPath,
+        [hashtable]$State = $null
     )
 
     if (-not $SevenZipPath) { $SevenZipPath = Find-7ZipPath }
@@ -5627,7 +5631,7 @@ function Expand-InstallerPayload {
 
     Write-Log "Extracting to: $OutputPath"
 
-    try { $code = Invoke-SevenZipBounded -SevenZipPath $SevenZipPath -ArgumentList @('x', $Path, ('-o' + $OutputPath), '-y') -TimeoutSec $script:SevenZipExtractTimeoutSec }
+    try { $code = Invoke-SevenZipBounded -SevenZipPath $SevenZipPath -ArgumentList @('x', $Path, ('-o' + $OutputPath), '-y') -TimeoutSec $script:SevenZipExtractTimeoutSec -State $State }
     catch {
         Write-Log ("7z stopped extracting the payload: {0}" -f $_.Exception.Message) -Level WARN
         return $null
@@ -5714,7 +5718,8 @@ function Expand-InstallerEntries {
         [Parameter(Mandatory)][string]$Path,
         [Parameter(Mandatory)][string[]]$EntryName,
         [Parameter(Mandatory)][string]$OutputPath,
-        [string]$SevenZipPath
+        [string]$SevenZipPath,
+        [hashtable]$State = $null
     )
 
     if (-not $SevenZipPath) { $SevenZipPath = Find-7ZipPath }
@@ -5728,7 +5733,7 @@ function Expand-InstallerEntries {
         if ($names.Count -eq 0) { throw 'No entry name is left to extract: a name with a double quote or a control character is not extracted.' }
         [System.IO.File]::WriteAllLines($listFile, [string[]]$names, (New-Object System.Text.UTF8Encoding($false)))
         $arglist = @('x', $Path, ('-o' + $OutputPath), ('-i@' + $listFile), '-scsUTF-8', '-y')
-        try { $code = Invoke-SevenZipBounded -SevenZipPath $SevenZipPath -ArgumentList $arglist -TimeoutSec $script:SevenZipExtractTimeoutSec }
+        try { $code = Invoke-SevenZipBounded -SevenZipPath $SevenZipPath -ArgumentList $arglist -TimeoutSec $script:SevenZipExtractTimeoutSec -State $State }
         catch {
             Write-Log ("7z stopped extracting entries from '{0}': {1}" -f $Path, $_.Exception.Message) -Level WARN
             $code = -1
