@@ -32,6 +32,16 @@
 - Show the end of a run on screen even when the summary code fails.
 - Write faults that no handler catches to the log file.
 - Keep the Update Now installer files in your own folder and delete them afterwards.
+- Trust 7-Zip 19.0 or newer with a valid signature, or unsigned in Program Files.
+- Read XML safely and refuse a zip entry text over 1 MB in Installer Analysis.
+- Accept an existing script signature only from the configured certificate or a trusted chain.
+- Refuse plain http addresses in curl downloads.
+- Pass GitHub tokens and API keys to curl through standard input, not the command line.
+- Check scraped version text before it becomes a folder, file or command text.
+- Stop a pattern that reads vendor text after a time limit in five packagers.
+- Lock the shared download cache, Microsoft 365 and Dell catalog folders against a second run.
+- Store the TeamViewer API token with DPAPI and protect an old plain token on read.
+- Keep the log of a second instance when a batch run names an existing log.
 
 ## [2026.12.20.0190] - 2026-12-20
 

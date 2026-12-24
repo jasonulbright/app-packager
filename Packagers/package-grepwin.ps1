@@ -135,7 +135,7 @@ function Get-LatestGrepWinRelease {
         $release = Select-GitHubReleaseByAsset -Releases @(ConvertFrom-Json $json) -AssetFilter { $_.name -match '(?i)^grepWin-[\d\.]+-x64\.msi$' }
         if ($release.prerelease) { throw "Latest grepWin release is flagged prerelease; refusing to stage." }
 
-        $tagVersion = $release.tag_name -replace '^v', ''
+        $tagVersion = Assert-VersionText ($release.tag_name -replace '^v', '')
         if ([string]::IsNullOrWhiteSpace($tagVersion)) {
             throw "Could not parse version from GitHub release tag."
         }

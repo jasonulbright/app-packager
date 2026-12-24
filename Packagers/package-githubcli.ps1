@@ -131,7 +131,7 @@ function Get-LatestGitHubCliRelease {
         if ($LASTEXITCODE -ne 0) { throw "Failed to query GitHub releases API." }
 
         $release = Select-GitHubReleaseByAsset -Releases @(ConvertFrom-Json $json) -AssetFilter { $_.name -like '*_windows_amd64.msi' }
-        $version = $release.tag_name -replace '^v', ''
+        $version = Assert-VersionText ($release.tag_name -replace '^v', '')
         if ([string]::IsNullOrWhiteSpace($version)) {
             throw "Could not parse version from GitHub release tag."
         }

@@ -170,22 +170,31 @@ function Test-ZipEntryExists {
 function ConvertTo-IaSafeXml {
     <#
     .SYNOPSIS
-        Parses XML text with DTD processing prohibited and the document size limited.
+        Parses XML text of an archive or an installer, with DTD processing off and the size limited.
+    .DESCRIPTION
+        The text of an installer is not trusted. A DTD, an external entity or a very large document is refused.
+        Returns the XmlDocument. Throws when the text is not well-formed XML or breaks a limit.
     #>
     param([Parameter(Mandatory)][AllowEmptyString()][string]$Text)
+
     $settings = New-Object System.Xml.XmlReaderSettings
     $settings.DtdProcessing = [System.Xml.DtdProcessing]::Prohibit
     $settings.XmlResolver = $null
+    $settings.MaxCharactersFromEntities = 1024
     $settings.MaxCharactersInDocument = 4194304
     $stringReader = New-Object System.IO.StringReader($Text)
-    $xmlReader = [System.Xml.XmlReader]::Create($stringReader, $settings)
+    $xmlReader = $null
     try {
+        $xmlReader = [System.Xml.XmlReader]::Create($stringReader, $settings)
         $document = New-Object System.Xml.XmlDocument
         $document.XmlResolver = $null
         $document.Load($xmlReader)
         return $document
     }
-    finally { $xmlReader.Dispose(); $stringReader.Dispose() }
+    finally {
+        if ($xmlReader) { $xmlReader.Dispose() }
+        $stringReader.Dispose()
+    }
 }
 
 function Get-ZipEntryText {
@@ -193,7 +202,8 @@ function Get-ZipEntryText {
     .SYNOPSIS
         Reads a text entry out of a ZIP archive and returns its contents as a string.
     .DESCRIPTION
-        Returns $null if the archive cannot be opened or the entry does not exist.
+        Returns $null if the archive cannot be opened, the entry does not exist or the entry is longer than 1 MB.
+        The text of an installer is small. A longer entry is not read.
     #>
     param(
         [Parameter(Mandatory)][string]$Path,
@@ -207,9 +217,12 @@ function Get-ZipEntryText {
         $archive = [System.IO.Compression.ZipFile]::OpenRead($Path)
         $entry = $archive.GetEntry($EntryName)
         if ($null -eq $entry) { return $null }
-        # A text entry of an installer is small. A longer entry is not read.
+        # The length in the archive can be false: the check here saves the read, the loop below bounds it.
         $limit = 1048576
-        if ($entry.Length -gt $limit) { return $null }
+        if ($entry.Length -gt $limit) {
+            Write-Log ("The entry '{0}' is longer than {1} bytes and is not read." -f $EntryName, $limit) -Level WARN
+            return $null
+        }
         $stream = $entry.Open()
         $reader = New-Object System.IO.StreamReader($stream)
         $buffer = New-Object char[] ($limit + 1)
@@ -219,7 +232,10 @@ function Get-ZipEntryText {
             if ($read -le 0) { break }
             $count += $read
         }
-        if ($count -gt $limit) { return $null }
+        if ($count -gt $limit) {
+            Write-Log ("The entry '{0}' is longer than {1} characters and is not read." -f $EntryName, $limit) -Level WARN
+            return $null
+        }
         return (New-Object System.String -ArgumentList $buffer, 0, $count)
     }
     catch {
@@ -5011,55 +5027,251 @@ function Get-SilentSwitches {
 # Payload Extraction
 # ---------------------------------------------------------------------------
 
+# Limits for 7-Zip runs. A listing is short. An extraction of a large installer takes longer.
+$script:SevenZipListTimeoutSec = 120
+$script:SevenZipExtractTimeoutSec = 600
+# The oldest 7-Zip that Find-7ZipPath accepts (file version).
+$script:SevenZipMinimumVersion = [version]'19.0'
+# Result of the check of one 7z.exe, by path, time stamp and length: the signature check can be slow.
+$script:SevenZipTrustCache = @{}
+
+function script:ConvertTo-IaNativeArgument {
+    # Quotes one argument by the rules of CommandLineToArgvW: a backslash doubles only in front of a quote, and a
+    # run of backslashes at the end doubles before the closing quote.
+    param([Parameter(Mandatory)][AllowEmptyString()][string]$Value)
+    $slash = [char]92
+    $builder = New-Object System.Text.StringBuilder
+    [void]$builder.Append('"')
+    $backslashes = 0
+    foreach ($ch in $Value.ToCharArray()) {
+        if ($ch -eq $slash) { $backslashes++; continue }
+        if ($ch -eq [char]34) { [void]$builder.Append($slash, ($backslashes * 2 + 1)) }
+        else { [void]$builder.Append($slash, $backslashes) }
+        $backslashes = 0
+        [void]$builder.Append($ch)
+    }
+    [void]$builder.Append($slash, ($backslashes * 2))
+    [void]$builder.Append('"')
+    return $builder.ToString()
+}
+
+function script:Get-IaFileVersionInfo {
+    # One place that reads the version resource of a file, so that a test can replace it.
+    param([Parameter(Mandatory)][string]$Path)
+    return [System.Diagnostics.FileVersionInfo]::GetVersionInfo($Path)
+}
+
+function script:Get-SevenZipProgramFilesRoot {
+    $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($root in @($env:ProgramFiles, $env:ProgramW6432, ${env:ProgramFiles(x86)}, 'C:\Program Files', 'C:\Program Files (x86)')) {
+        if (-not $root) { continue }
+        $trimmed = $root.TrimEnd('\')
+        if ($seen.Add($trimmed)) { $trimmed }
+    }
+}
+
+function script:Test-SevenZipTrust {
+    # Decides if a 7z.exe may start. Returns an object with Trusted and Reason.
+    # The official 7-Zip files carry no Authenticode signature, so the location decides for an unsigned file: a file in
+    # Program Files needs administrator rights to change. An unsigned file anywhere else is refused. A file with a
+    # signature must have a valid one. The file version must be 19.0 or newer.
+    param([Parameter(Mandatory)][string]$Path)
+
+    $full = $Path
+    try { $full = [System.IO.Path]::GetFullPath($Path) } catch { $null = $_ }
+    if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { return [pscustomobject]@{ Trusted = $false; Reason = 'The file does not exist.' } }
+    if ([System.IO.Path]::GetFileName($full) -ine '7z.exe') { return [pscustomobject]@{ Trusted = $false; Reason = 'The file name is not 7z.exe.' } }
+
+    $item = Get-Item -LiteralPath $full
+    $key = '{0}|{1}|{2}' -f $full.ToLowerInvariant(), $item.LastWriteTimeUtc.Ticks, $item.Length
+    if ($script:SevenZipTrustCache.ContainsKey($key)) { return $script:SevenZipTrustCache[$key] }
+
+    $inProgramFiles = $false
+    foreach ($root in (Get-SevenZipProgramFilesRoot)) {
+        if ($full.StartsWith($root + '\', [System.StringComparison]::OrdinalIgnoreCase)) { $inProgramFiles = $true; break }
+    }
+
+    $trusted = $true
+    $reason = ''
+    $versionText = ''
+    try { $versionText = [string](Get-IaFileVersionInfo -Path $full).FileVersion } catch { $versionText = '' }
+    $parsed = $null
+    if ($versionText -match '^\s*(\d+(\.\d+){0,3})') {
+        $versionPart = $Matches[1]
+        # [version] needs at least two parts: '23' becomes '23.0'. A number that is too large gives no version.
+        if ($versionPart -notmatch '\.') { $versionPart += '.0' }
+        try { $parsed = [version]$versionPart } catch { $parsed = $null }
+    }
+    if (-not $parsed) { $trusted = $false; $reason = 'The file has no readable file version.' }
+    elseif ($parsed -lt $script:SevenZipMinimumVersion) { $trusted = $false; $reason = ('The file version {0} is older than {1}.' -f $versionText.Trim(), $script:SevenZipMinimumVersion) }
+
+    if ($trusted) {
+        $status = ''
+        try { $status = [string](Get-AuthenticodeSignature -LiteralPath $full -ErrorAction Stop).Status } catch { $status = 'UnknownError' }
+        if ($status -eq 'NotSigned') {
+            if (-not $inProgramFiles) { $trusted = $false; $reason = 'The file has no signature and is not in Program Files.' }
+        }
+        elseif ($status -ne 'Valid') { $trusted = $false; $reason = ('The signature of the file is not valid (status {0}).' -f $status) }
+    }
+
+    $result = [pscustomobject]@{ Trusted = $trusted; Reason = $reason }
+    $script:SevenZipTrustCache[$key] = $result
+    return $result
+}
+
+function script:Stop-IaProcessTree {
+    # Stops a process and its child processes. PowerShell 7 does it with Kill($true). Windows PowerShell has no such
+    # method: the children are found by their parent process id and stopped by id, then the process itself.
+    param([Parameter(Mandatory)][System.Diagnostics.Process]$Process)
+    if ($Process.GetType().GetMethod('Kill', [Type[]]@([bool]))) {
+        try { $Process.Kill($true) } catch { $null = $_ }
+        return
+    }
+    $found = New-Object System.Collections.Generic.List[int]
+    $started = @{}
+    $queue = New-Object System.Collections.Generic.Queue[int]
+    $queue.Enqueue([int]$Process.Id)
+    try { $started[[int]$Process.Id] = $Process.StartTime } catch { $started[[int]$Process.Id] = $null }
+    while ($queue.Count -gt 0) {
+        $parent = $queue.Dequeue()
+        $children = @()
+        try { $children = @(Get-CimInstance -ClassName Win32_Process -Filter ('ParentProcessId = {0}' -f $parent) -ErrorAction Stop) } catch { $children = @() }
+        foreach ($child in $children) {
+            $id = [int]$child.ProcessId
+            # A process id can be used again. A process that started before its parent is not a child of it.
+            if ($started[$parent] -and $child.CreationDate -and $child.CreationDate -lt $started[$parent].AddSeconds(-1)) { continue }
+            if ($id -ne $parent -and -not $found.Contains($id)) { $found.Add($id); $started[$id] = $child.CreationDate; $queue.Enqueue($id) }
+        }
+    }
+    for ($i = $found.Count - 1; $i -ge 0; $i--) {
+        $victim = Get-Process -Id $found[$i] -ErrorAction SilentlyContinue
+        if (-not $victim) { continue }
+        # The process that has this id now must be the one that was found, not a new one that took the id.
+        $recorded = $started[$found[$i]]
+        $begin = $null
+        try { $begin = $victim.StartTime } catch { $begin = $null }
+        if ($recorded -and $begin -and [math]::Abs(($begin - $recorded).TotalSeconds) -gt 2) { continue }
+        Stop-Process -Id $found[$i] -Force -ErrorAction SilentlyContinue
+    }
+    try { $Process.Kill() } catch { $null = $_ }
+}
+
 function Invoke-SevenZipBounded {
     <#
     .SYNOPSIS
         Runs 7z.exe with its input closed, a time limit and a limit on its output, and returns its exit code.
     .DESCRIPTION
-        7-Zip asks for a password on its input when an archive is encrypted, so a child that inherits a console waits for ever.
-        The input here is an empty file: the prompt gets the end of the input. A run that passes TimeoutSec or writes more than
-        MaxOutputBytes to its output file is stopped with its child processes and the call throws. The arguments are quoted by
-        the rules of CommandLineToArgvW, one array element for each argument.
+        The input of the process is closed at once, so a password prompt of 7-Zip gets the end of the input and does not
+        wait. The output is read while the process runs. StdOutFile receives it, up to MaxOutputBytes. Without StdOutFile
+        the output is dropped. A run that passes TimeoutSec, or writes more than MaxOutputBytes, is stopped with its
+        child processes and the call throws. State is the state of the work dialog: when State['Cancel'] is set, the
+        process is stopped, State['SevenZipStopped'] is set and the result is -1. Each argument is one array element
+        and is quoted by the rules of CommandLineToArgvW.
     #>
     param(
         [Parameter(Mandatory)][string]$SevenZipPath,
         [Parameter(Mandatory)][string[]]$ArgumentList,
         [AllowEmptyString()][string]$StdOutFile = '',
         [int]$TimeoutSec = 600,
-        [long]$MaxOutputBytes = 67108864
+        [long]$MaxOutputBytes = 67108864,
+        $State
     )
-    $emptyInput = [System.IO.Path]::GetTempFileName()
-    $errFile = [System.IO.Path]::GetTempFileName()
-    $ownOut = $false
-    if (-not $StdOutFile) { $StdOutFile = [System.IO.Path]::GetTempFileName(); $ownOut = $true }
+
+    # The file is checked here too, so that a caller that passes its own path is checked before the first start.
+    $trust = Test-SevenZipTrust -Path $SevenZipPath
+    if (-not $trust.Trusted) { throw ("7-Zip at '{0}' is not used: {1}" -f $SevenZipPath, $trust.Reason) }
+
+    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+    $startInfo.FileName = $SevenZipPath
+    $startInfo.Arguments = (@($ArgumentList | ForEach-Object { ConvertTo-IaNativeArgument -Value ([string]$_) }) -join ' ')
+    $startInfo.UseShellExecute = $false
+    $startInfo.CreateNoWindow = $true
+    $startInfo.RedirectStandardInput = $true
+    $startInfo.RedirectStandardOutput = $true
+    $startInfo.RedirectStandardError = $true
+
     $process = $null
+    $sink = $null
+    $reason = ''
+    $cancelled = $false
     try {
-        $quoted = @($ArgumentList | ForEach-Object { SuiteCommon\ConvertTo-SuiteNativeArgument -Value ([string]$_) })
-        $process = Start-Process -FilePath $SevenZipPath -ArgumentList $quoted -NoNewWindow -PassThru `
-            -RedirectStandardInput $emptyInput -RedirectStandardOutput $StdOutFile -RedirectStandardError $errFile
-        # The handle is read once so that the exit code is known after the process has ended.
-        $null = $process.Handle
+        if ($StdOutFile) { $sink = New-Object System.IO.FileStream($StdOutFile, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write, [System.IO.FileShare]::Read) }
+        $process = [System.Diagnostics.Process]::Start($startInfo)
+        if ($null -eq $process) { throw 'The 7-Zip process did not start.' }
+        # Close the raw stream, not the writer: closing the writer can send the encoding preamble (a byte order mark) as input.
+        $process.StandardInput.BaseStream.Close()
+
+        $outStream = $process.StandardOutput.BaseStream
+        $errStream = $process.StandardError.BaseStream
+        $outBuffer = New-Object byte[] 65536
+        $errBuffer = New-Object byte[] 65536
+        $outTask = $outStream.ReadAsync($outBuffer, 0, $outBuffer.Length)
+        $errTask = $errStream.ReadAsync($errBuffer, 0, $errBuffer.Length)
+        $outOpen = $true
+        $errOpen = $true
+        $outTotal = 0L
+        $errTotal = 0L
+        $exitSeen = $null
         $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSec)
-        while (-not $process.WaitForExit(500)) {
-            $reason = ''
-            if ([DateTime]::UtcNow -ge $deadline) { $reason = ('7-Zip did not finish in {0} seconds.' -f $TimeoutSec) }
-            elseif ((Get-Item -LiteralPath $StdOutFile).Length -gt $MaxOutputBytes) { $reason = ('7-Zip wrote more than {0} bytes of output.' -f $MaxOutputBytes) }
-            if ($reason) {
-                $taskkill = Join-Path $env:SystemRoot 'System32\taskkill.exe'
-                $null = & $taskkill '/PID' ([string]$process.Id) '/T' '/F' 2>&1
-                try { $process.Kill() } catch { $null = $_ }
-                [void]$process.WaitForExit(10000)
-                throw ('{0} It was stopped.' -f $reason)
+
+        while ($true) {
+            if ($State -and $State['Cancel']) { $cancelled = $true; break }
+            if ([DateTime]::UtcNow -ge $deadline) { $reason = ('7-Zip did not finish in {0} seconds.' -f $TimeoutSec); break }
+
+            if ($outOpen -and $outTask.IsCompleted) {
+                $n = 0
+                try { $n = [int]$outTask.Result } catch { $n = 0 }
+                if ($n -le 0) { $outOpen = $false }
+                else {
+                    $outTotal += $n
+                    if ($sink -and $outTotal -le $MaxOutputBytes) { $sink.Write($outBuffer, 0, $n) }
+                    $outTask = $outStream.ReadAsync($outBuffer, 0, $outBuffer.Length)
+                }
             }
+            if ($errOpen -and $errTask.IsCompleted) {
+                $n = 0
+                try { $n = [int]$errTask.Result } catch { $n = 0 }
+                if ($n -le 0) { $errOpen = $false }
+                else {
+                    $errTotal += $n
+                    $errTask = $errStream.ReadAsync($errBuffer, 0, $errBuffer.Length)
+                }
+            }
+            if ($outTotal -gt $MaxOutputBytes -or $errTotal -gt $MaxOutputBytes) { $reason = ('7-Zip wrote more than {0} bytes of output.' -f $MaxOutputBytes); break }
+
+            if ($process.HasExited) {
+                # A child of 7-Zip can keep a pipe open after 7-Zip has ended: the read of the output stops after a short grace time.
+                if ($null -eq $exitSeen) { $exitSeen = [DateTime]::UtcNow }
+                if ((-not $outOpen -and -not $errOpen) -or ([DateTime]::UtcNow - $exitSeen).TotalSeconds -gt 2) { break }
+            }
+            elseif (-not $outOpen -and -not $errOpen) { [void]$process.WaitForExit(100) }
+
+            $pending = New-Object System.Collections.Generic.List[System.Threading.Tasks.Task]
+            if ($outOpen) { $pending.Add($outTask) }
+            if ($errOpen) { $pending.Add($errTask) }
+            if ($pending.Count -gt 0) { [void][System.Threading.Tasks.Task]::WaitAny($pending.ToArray(), 100) }
+            else { Start-Sleep -Milliseconds 20 }
         }
-        # A run that ends before the first poll still gets the output check.
-        if ((Get-Item -LiteralPath $StdOutFile).Length -gt $MaxOutputBytes) { throw ('7-Zip wrote more than {0} bytes of output.' -f $MaxOutputBytes) }
+
+        if ($reason -or $cancelled) {
+            Stop-IaProcessTree -Process $process
+            [void]$process.WaitForExit(10000)
+            if ($cancelled) {
+                if ($State) { $State['SevenZipStopped'] = $true }
+                Write-Log 'Cancel: the 7-Zip process of this call was stopped' -Level WARN
+                return -1
+            }
+            throw ('{0} It was stopped.' -f $reason)
+        }
+        [void]$process.WaitForExit(10000)
         return [int]$process.ExitCode
     }
     finally {
-        if ($process) { $process.Dispose() }
-        Remove-Item -LiteralPath $emptyInput, $errFile -Force -ErrorAction SilentlyContinue
-        if ($ownOut) { Remove-Item -LiteralPath $StdOutFile -Force -ErrorAction SilentlyContinue }
+        if ($process) {
+            if (-not $process.HasExited) { Stop-IaProcessTree -Process $process }
+            $process.Dispose()
+        }
+        if ($sink) { $sink.Dispose() }
     }
 }
 
@@ -5068,29 +5280,26 @@ function Find-7ZipPath {
     .SYNOPSIS
         Locates 7z.exe on the system.
     .DESCRIPTION
-        Preferred path wins if valid; otherwise the standard Program Files
-        locations; otherwise whatever `Get-Command 7z.exe` resolves from
-        PATH (covers scoop / chocolatey / user-local installs).
+        The path of the options (PreferredPath) wins when the file passes the check. Otherwise the 7-Zip folders in
+        Program Files are tried. The PATH is not used: a folder that the user can write must not give the program that
+        runs with the name of an installer. A file passes when its file version is 19.0 or newer and its signature is
+        valid, or when it has no signature and is in Program Files (the official 7-Zip files are not signed).
+        Returns $null when no file passes.
     #>
     param([string]$PreferredPath)
 
-    if ($PreferredPath -and (Test-Path -LiteralPath $PreferredPath)) { return $PreferredPath }
-
-    $candidates = @(
-        'C:\Program Files\7-Zip\7z.exe'
-        'C:\Program Files (x86)\7-Zip\7z.exe'
-    )
-    # Also consider whatever is on PATH (covers non-standard install locations
-    # like scoop, chocolatey user-local, portable copies).
-    $fromPath = Get-Command '7z.exe' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -First 1
-    if ($fromPath) { $candidates += $fromPath }
-
-    foreach ($c in $candidates) {
-        if (Test-Path -LiteralPath $c) { return $c }
+    if ($PreferredPath -and (Test-Path -LiteralPath $PreferredPath -PathType Leaf)) {
+        $check = Test-SevenZipTrust -Path $PreferredPath
+        if ($check.Trusted) { return $PreferredPath }
+        Write-Log ("7-Zip at '{0}' is not used: {1}" -f $PreferredPath, $check.Reason) -Level WARN
     }
 
-    $inPath = Get-Command 7z.exe -ErrorAction SilentlyContinue
-    if ($inPath) { return $inPath.Source }
+    foreach ($c in @(Get-SevenZipProgramFilesRoot | ForEach-Object { Join-Path $_ '7-Zip\7z.exe' })) {
+        if (-not (Test-Path -LiteralPath $c -PathType Leaf)) { continue }
+        $check = Test-SevenZipTrust -Path $c
+        if ($check.Trusted) { return $c }
+        Write-Log ("7-Zip at '{0}' is not used: {1}" -f $c, $check.Reason) -Level WARN
+    }
 
     return $null
 }
@@ -5101,12 +5310,13 @@ function Get-PayloadContents {
         Lists contents of an installer using 7z.exe without extracting.
     .DESCRIPTION
         Returns array of PSCustomObjects with Name, Size, DateTime properties.
-        Returns $null if 7z.exe is not found.
+        Returns $null if 7z.exe is not found, or if the listing runs longer than the time limit or writes more than the output limit.
     #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification='Returns the full contents listing from 7z l; plural matches the collection being returned.')]
     param(
         [Parameter(Mandatory)][string]$Path,
-        [string]$SevenZipPath
+        [string]$SevenZipPath,
+        [hashtable]$State = $null
     )
 
     if (-not $SevenZipPath) { $SevenZipPath = Find-7ZipPath }
@@ -5118,12 +5328,16 @@ function Get-PayloadContents {
     Write-Log "Listing payload contents with 7z..."
 
     $tempOut = [System.IO.Path]::GetTempFileName()
-    $tempErr = [System.IO.Path]::GetTempFileName()
 
     try {
-        try { [void](Invoke-SevenZipBounded -SevenZipPath $SevenZipPath -ArgumentList @('l', $Path) -StdOutFile $tempOut -TimeoutSec 120) }
+        try { [void](Invoke-SevenZipBounded -SevenZipPath $SevenZipPath -ArgumentList @('l', $Path) -StdOutFile $tempOut -TimeoutSec $script:SevenZipListTimeoutSec -State $State) }
         catch {
             Write-Log ("Listing the payload stopped: {0}" -f $_.Exception.Message) -Level WARN
+            return $null
+        }
+        if ($State -and $State['SevenZipStopped']) {
+            # A cancelled listing is not complete: it is not parsed.
+            Write-Log 'Listing the payload was cancelled.' -Level WARN
             return $null
         }
 
@@ -5175,7 +5389,7 @@ function Get-PayloadContents {
         return @()
     }
     finally {
-        Remove-Item -LiteralPath $tempOut, $tempErr -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $tempOut -Force -ErrorAction SilentlyContinue
     }
 }
 
@@ -5320,6 +5534,23 @@ function Get-EmbeddedInstallers {
     return ,@($sorted)
 }
 
+function Remove-PartialPayloadFile {
+    <#
+    .SYNOPSIS
+        Removes the files that a stopped extraction added or overwrote, so that a partial file is not read later as a complete one.
+    .DESCRIPTION
+        Before maps the full name of each file that existed before the extraction to its last write time in ticks. A file that
+        is not in Before, or whose write time changed, may be a partial file.
+    #>
+    param([Parameter(Mandatory)][string]$Directory, [Parameter(Mandatory)][hashtable]$Before)
+    foreach ($f in @(Get-ChildItem -LiteralPath $Directory -File -ErrorAction SilentlyContinue)) {
+        if (-not $Before.ContainsKey($f.FullName) -or $Before[$f.FullName] -ne $f.LastWriteTimeUtc.Ticks) {
+            Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue
+            if (Test-Path -LiteralPath $f.FullName) { Write-Log ('The partial file could not be removed: {0}' -f $f.FullName) -Level WARN }
+        }
+    }
+}
+
 function Expand-PayloadEntry {
     <#
     .SYNOPSIS
@@ -5334,7 +5565,8 @@ function Expand-PayloadEntry {
         [Parameter(Mandatory)][string]$SevenZipPath,
         [Parameter(Mandatory)][string]$ArchivePath,
         [Parameter(Mandatory)][string]$EntryName,
-        [Parameter(Mandatory)][string]$OutputDir
+        [Parameter(Mandatory)][string]$OutputDir,
+        [hashtable]$State = $null
     )
 
     if (-not (Test-Path -LiteralPath $SevenZipPath)) {
@@ -5349,19 +5581,29 @@ function Expand-PayloadEntry {
         New-Item -ItemType Directory -Path $OutputDir -Force | Out-Null
     }
 
-    # CRITICAL: -i!Name MUST be quoted at the argv level. Without the quote
-    # 7-Zip splits the argument on any whitespace in EntryName, silently
-    # mis-matching the include pattern and emitting "No files to process"
-    # with exit code 0. See module comments above for the bug history.
-    # The name goes to 7-Zip in a UTF-8 list file with wildcards off, so a quote, a space or a * in an entry name of an untrusted
-    # archive changes no switch and matches no other entry.
+    # The name of an entry comes from an archive that is not trusted. It goes to 7-Zip in a UTF-8 list file with wildcards
+    # off, so that a space, a quote or a * in the name changes no switch and matches no other entry. A name with a
+    # double quote or a control character is refused.
+    $includeName = $EntryName.Trim('<', '>')
+    if ([string]::IsNullOrWhiteSpace($includeName) -or $includeName -match '["\x00-\x1F\x7F]') {
+        Write-Log ("The entry name '{0}' is empty, or holds a double quote or a control character, and is not extracted." -f ($includeName -replace '[\x00-\x1F\x7F]', '?')) -Level WARN
+        return $null
+    }
+    $existingBefore = @{}
+    foreach ($f in @(Get-ChildItem -LiteralPath $OutputDir -File -ErrorAction SilentlyContinue)) { $existingBefore[$f.FullName] = $f.LastWriteTimeUtc.Ticks }
     $listFile = Join-Path ([System.IO.Path]::GetTempPath()) ('ia-entry-' + [guid]::NewGuid().ToString('N') + '.txt')
     try {
-        [System.IO.File]::WriteAllLines($listFile, [string[]]@($EntryName), (New-Object System.Text.UTF8Encoding($false)))
+        [System.IO.File]::WriteAllLines($listFile, [string[]]@($includeName), (New-Object System.Text.UTF8Encoding($false)))
         $arglist = @('e', $ArchivePath, ('-o' + $OutputDir), ('-i@' + $listFile), '-scsUTF-8', '-spd', '-y')
-        try { $code = Invoke-SevenZipBounded -SevenZipPath $SevenZipPath -ArgumentList $arglist -TimeoutSec 600 }
+        try { $code = Invoke-SevenZipBounded -SevenZipPath $SevenZipPath -ArgumentList $arglist -TimeoutSec $script:SevenZipExtractTimeoutSec -State $State }
         catch {
             Write-Log ("7z stopped extracting '{0}' from '{1}': {2}" -f $EntryName, $ArchivePath, $_.Exception.Message) -Level WARN
+            Remove-PartialPayloadFile -Directory $OutputDir -Before $existingBefore
+            return $null
+        }
+        if ($State -and $State['SevenZipStopped']) {
+            Write-Log ("The extraction of '{0}' was cancelled." -f $EntryName) -Level WARN
+            Remove-PartialPayloadFile -Directory $OutputDir -Before $existingBefore
             return $null
         }
     }
@@ -5388,7 +5630,8 @@ function Expand-InstallerPayload {
     param(
         [Parameter(Mandatory)][string]$Path,
         [string]$OutputPath,
-        [string]$SevenZipPath
+        [string]$SevenZipPath,
+        [hashtable]$State = $null
     )
 
     if (-not $SevenZipPath) { $SevenZipPath = Find-7ZipPath }
@@ -5408,9 +5651,14 @@ function Expand-InstallerPayload {
 
     Write-Log "Extracting to: $OutputPath"
 
-    try { $code = Invoke-SevenZipBounded -SevenZipPath $SevenZipPath -ArgumentList @('x', $Path, ('-o' + $OutputPath), '-y') -TimeoutSec 600 }
+    try { $code = Invoke-SevenZipBounded -SevenZipPath $SevenZipPath -ArgumentList @('x', $Path, ('-o' + $OutputPath), '-y') -TimeoutSec $script:SevenZipExtractTimeoutSec -State $State }
     catch {
         Write-Log ("7z stopped extracting the payload: {0}" -f $_.Exception.Message) -Level WARN
+        return $null
+    }
+
+    if ($State -and $State['SevenZipStopped']) {
+        Write-Log 'The extraction of the payload was cancelled.' -Level WARN
         return $null
     }
 
@@ -5495,7 +5743,8 @@ function Expand-InstallerEntries {
         [Parameter(Mandatory)][string]$Path,
         [Parameter(Mandatory)][string[]]$EntryName,
         [Parameter(Mandatory)][string]$OutputPath,
-        [string]$SevenZipPath
+        [string]$SevenZipPath,
+        [hashtable]$State = $null
     )
 
     if (-not $SevenZipPath) { $SevenZipPath = Find-7ZipPath }
@@ -5505,10 +5754,11 @@ function Expand-InstallerEntries {
 
     $listFile = Join-Path ([System.IO.Path]::GetTempPath()) ('ia-entries-' + [guid]::NewGuid().ToString('N') + '.txt')
     try {
-        $names = @($EntryName | Where-Object { $_ } | ForEach-Object { ([string]$_).Trim('<', '>') } | Select-Object -Unique)
+        $names = @($EntryName | Where-Object { $_ } | ForEach-Object { ([string]$_).Trim('<', '>') } | Where-Object { $_ -notmatch '[\x00-\x1F\x7F"]' } | Select-Object -Unique)
+        if ($names.Count -eq 0) { throw 'No entry name is left to extract: a name with a double quote or a control character is not extracted.' }
         [System.IO.File]::WriteAllLines($listFile, [string[]]$names, (New-Object System.Text.UTF8Encoding($false)))
         $arglist = @('x', $Path, ('-o' + $OutputPath), ('-i@' + $listFile), '-scsUTF-8', '-y')
-        try { $code = Invoke-SevenZipBounded -SevenZipPath $SevenZipPath -ArgumentList $arglist -TimeoutSec 600 }
+        try { $code = Invoke-SevenZipBounded -SevenZipPath $SevenZipPath -ArgumentList $arglist -TimeoutSec $script:SevenZipExtractTimeoutSec -State $State }
         catch {
             Write-Log ("7z stopped extracting entries from '{0}': {1}" -f $Path, $_.Exception.Message) -Level WARN
             $code = -1

@@ -143,7 +143,7 @@ function Get-LatestVeraCryptRelease {
         if ($LASTEXITCODE -ne 0) { throw "Failed to query GitHub releases API." }
 
         $release = Select-GitHubReleaseByAsset -Releases @(ConvertFrom-Json $json) -AssetFilter { $_.name -match '^VeraCrypt_Setup_x64_.*\.msi$' }
-        $version = $release.tag_name -replace '^VeraCrypt[_-]', ''
+        $version = Assert-VersionText ($release.tag_name -replace '^VeraCrypt[_-]', '')
         if ([string]::IsNullOrWhiteSpace($version)) {
             throw "Could not parse version from GitHub release tag: $($release.tag_name)"
         }

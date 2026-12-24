@@ -3270,7 +3270,12 @@ function New-PackagerRunEnvironment {
         foreach ($file in $options.Files.PSObject.Properties) {
             if (-not (Test-Path -LiteralPath $Folder)) { [void](New-Item -ItemType Directory -Path $Folder -Force) }
             $path = Join-Path $Folder ([System.IO.Path]::GetFileName($file.Name))
-            ConvertTo-Json -InputObject $file.Value -Depth 8 | Set-Content -LiteralPath $path -Encoding UTF8
+            $content = $file.Value
+            # The run copy of the TeamViewer Host settings holds the token protected, like the saved file.
+            if ([System.IO.Path]::GetFileName($file.Name) -eq 'teamviewer-host-config.json' -and $content -and $content.PSObject.Properties['ApiToken']) {
+                $content = ConvertTo-TvHostConfigFileObject -Config $content
+            }
+            ConvertTo-Json -InputObject $content -Depth 8 | Set-Content -LiteralPath $path -Encoding UTF8
             $paths[[System.IO.Path]::GetFileName($file.Name)] = $path
         }
     }
@@ -5093,20 +5098,51 @@ function Read-TvHostConfig {
         if ([string]::IsNullOrWhiteSpace($raw)) { return $defaults }
         $data = $raw | ConvertFrom-Json -ErrorAction Stop
 
-        if ($null -ne $data.ApiToken)              { $defaults.ApiToken              = [string]$data.ApiToken }
+        # The file holds the token protected for the current Windows user (ApiTokenProtected). A plain ApiToken of an earlier
+        # version is read once and written back protected.
+        $migrate = $false
+        if ($data.PSObject.Properties['ApiTokenProtected'] -and -not [string]::IsNullOrWhiteSpace([string]$data.ApiTokenProtected)) {
+            $defaults.ApiToken = Unprotect-AppPackagerSecret -Protected ([string]$data.ApiTokenProtected)
+            # DPAPI text belongs to one Windows user on one computer. Another account gets an empty token, and says so.
+            if ([string]::IsNullOrEmpty($defaults.ApiToken)) { try { Write-Log 'The TeamViewer API token was saved by another Windows user or on another computer and is not read.' -Level WARN } catch { $null = $_ } }
+        }
+        elseif ($null -ne $data.ApiToken -and -not [string]::IsNullOrWhiteSpace([string]$data.ApiToken)) {
+            $defaults.ApiToken = [string]$data.ApiToken
+            $migrate = $true
+        }
         if ($null -ne $data.CustomConfigId)        { $defaults.CustomConfigId        = [string]$data.CustomConfigId }
         if ($null -ne $data.AssignmentOptions)     { $defaults.AssignmentOptions     = [string]$data.AssignmentOptions }
         if ($null -ne $data.RemoveDesktopShortcut) { $defaults.RemoveDesktopShortcut = [bool]$data.RemoveDesktopShortcut }
+        if ($migrate) { try { Save-TvHostConfig -Config $defaults } catch { $null = $_ } }
     }
     catch { }
 
     return $defaults
 }
 
+function ConvertTo-TvHostConfigFileObject {
+    # The object that is written to disk: the token only as protected text for the current Windows user, never as plain text.
+    param([Parameter(Mandatory)]$Config)
+    $file = [ordered]@{ ApiTokenProtected = (Protect-AppPackagerSecret -Text ([string]$Config.ApiToken)) }
+    foreach ($property in $Config.PSObject.Properties) {
+        if ($property.Name -notin 'ApiToken', 'ApiTokenProtected') { $file[$property.Name] = $property.Value }
+    }
+    return [pscustomobject]$file
+}
+
 function Save-TvHostConfig {
     param([Parameter(Mandatory)][pscustomobject]$Config)
     $path = Get-TvHostConfigPath
-    $json = $Config | ConvertTo-Json -Depth 2
+    $fileObject = ConvertTo-TvHostConfigFileObject -Config $Config
+    # A token that this user cannot read (saved by another account) is not erased by a save that holds an empty token.
+    if ([string]::IsNullOrEmpty([string]$Config.ApiToken) -and (Test-Path -LiteralPath $path)) {
+        try {
+            $old = Get-Content -LiteralPath $path -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+            if ($old.PSObject.Properties['ApiTokenProtected'] -and -not [string]::IsNullOrWhiteSpace([string]$old.ApiTokenProtected) -and
+                [string]::IsNullOrEmpty((Unprotect-AppPackagerSecret -Protected ([string]$old.ApiTokenProtected)))) { $fileObject.ApiTokenProtected = [string]$old.ApiTokenProtected }
+        } catch { $null = $_ }
+    }
+    $json = $fileObject | ConvertTo-Json -Depth 2
     # A temp file and a swap: the packager child that reads this file never sees a short one.
     Write-TextFileAtomic -Path $path -Text $json
 }
@@ -6130,7 +6166,8 @@ function Get-UserErrorText {
     return $Fallback
 }
 if ($BatchMode) {
-    if ($LogPath) { Initialize-Logging -LogPath $LogPath }
+    # A log that already has text (a second instance, a monitor run) is appended to, not erased.
+    if ($LogPath) { Initialize-AppPackagerLogging -LogPath $LogPath }
 
     if ($Apps -and $Apps.Count -eq 1 -and $Apps[0] -match ',') {
         $Apps = @($Apps[0] -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
@@ -9460,7 +9497,7 @@ function Get-OptionsSectionDefinition {
             Id = 'teamviewer'; Title = 'TeamViewer Host'; Parent = 'applications'; Kind = 'Fields'
             Description = 'The packager installs the TeamViewer Host MSI that you put in its folder (Local Installer Sources). The four settings below become MSI properties on the install command line; an empty value is not passed. The values are written to the install script of the package in clear text.'
             Fields = @(
-                @{ Id = 'tv.token'; Title = 'API Token'; Kind = 'Text'; Pref = 'tv:ApiToken'; Tip = 'The script token for APITOKEN; it is stored as text in teamviewer-host-config.json.'; Keywords = 'apitoken' }
+                @{ Id = 'tv.token'; Title = 'API Token'; Kind = 'Text'; Pref = 'tv:ApiToken'; Tip = 'The script token for APITOKEN; it is saved with DPAPI.'; Keywords = 'apitoken' }
                 @{ Id = 'tv.config'; Title = 'Custom Config ID'; Kind = 'Text'; Pref = 'tv:CustomConfigId'; Tip = 'CUSTOMCONFIGID of a custom Host module from the Management Console.' }
                 @{ Id = 'tv.assign'; Title = 'Assignment Options'; Kind = 'Text'; Pref = 'tv:AssignmentOptions'; Tip = 'The flags of ASSIGNMENTOPTIONS, for example --grant-easy-access or --reassign.' }
                 @{ Id = 'tv.shortcut'; Title = 'Desktop Shortcut'; Kind = 'Check'; Pref = 'tv:RemoveDesktopShortcut'; Label = 'Remove the Desktop Shortcut'; Tip = 'Adds DESKTOPSHORTCUTS=0 to the msiexec command line.' }

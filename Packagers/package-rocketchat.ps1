@@ -138,7 +138,7 @@ function Get-LatestRocketChatRelease {
         if ($LASTEXITCODE -ne 0) { throw "Failed to query GitHub releases API." }
 
         $release = Select-GitHubReleaseByAsset -Releases @(ConvertFrom-Json $json) -AssetFilter { $_.name -match '^rocketchat-.+-win-x64\.msi$' }
-        $version = $release.tag_name -replace '^v', ''
+        $version = Assert-VersionText ($release.tag_name -replace '^v', '')
         if ([string]::IsNullOrWhiteSpace($version)) {
             throw "Could not parse version from GitHub release tag."
         }

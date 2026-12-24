@@ -135,7 +135,7 @@ function Get-LatestNextcloudRelease {
         $release = Select-GitHubReleaseByAsset -Releases @(ConvertFrom-Json $json) -AssetFilter { $_.name -match '(?i)^Nextcloud-.*-x64\.msi$' }
         if ($release.prerelease) { throw "Latest Nextcloud desktop release is flagged prerelease; refusing to stage." }
 
-        $version = $release.tag_name -replace '^v', ''
+        $version = Assert-VersionText ($release.tag_name -replace '^v', '')
         if ($version -notmatch '^\d+\.\d+\.\d+$') {
             throw "GitHub release tag is not a stable three-field version: $($release.tag_name)"
         }

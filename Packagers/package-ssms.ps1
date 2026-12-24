@@ -79,11 +79,7 @@ function Get-LatestSsmsRelease {
         $html = (Invoke-QueryCurl -L --fail --silent --show-error $CommandLineDocUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to query SSMS command-line documentation." }
 
-        $m = [regex]::Match(
-            $html,
-            '<td>\s*Release\s*</td>\s*<td>\s*(?<version>\d+(?:\.\d+){2})\s*</td>\s*<td>\s*<a[^>]+href="(?<url>[^"]+)"[^>]*>\s*SQL Server Management Studio\s*</a>',
-            [System.Text.RegularExpressions.RegexOptions]::Singleline
-        )
+        $m = (New-BoundedRegex -Pattern '<td>\s*Release\s*</td>\s*<td>\s*(?<version>\d+(?:\.\d+){2})\s*</td>\s*<td>\s*<a[^>]+href="(?<url>[^"]+)"[^>]*>\s*SQL Server Management Studio\s*</a>' -Options Singleline).Match($html)
         if (-not $m.Success) {
             $m = [regex]::Match($html, 'Release\s+(?<version>\d+(?:\.\d+){2})', [System.Text.RegularExpressions.RegexOptions]::Singleline)
         }

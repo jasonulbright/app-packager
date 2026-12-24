@@ -153,7 +153,7 @@ function Get-LatestKeyStoreExplorerRelease {
             Select-Object -First 1
         if (-not $asset) { throw "Could not locate a Windows setup asset in the latest release." }
 
-        $version = $release.tag_name -replace '^v', ''
+        $version = Assert-VersionText ($release.tag_name -replace '^v', '')
         if ($version -notmatch '^\d+(\.\d+)+$') {
             throw "Could not parse a version from release tag '$($release.tag_name)'."
         }

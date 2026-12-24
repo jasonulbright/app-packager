@@ -138,7 +138,7 @@ function Get-LatestHandBrakeRelease {
         $release = Select-GitHubReleaseByAsset -Releases @(ConvertFrom-Json $json) -AssetFilter { $_.name -match '(?i)^HandBrake-[\d\.]+-x86_64-Win_GUI\.exe$' }
         if ($release.prerelease) { throw "Latest HandBrake release is flagged prerelease; refusing to stage." }
 
-        $version = $release.tag_name -replace '^v', ''
+        $version = Assert-VersionText ($release.tag_name -replace '^v', '')
         if ([string]::IsNullOrWhiteSpace($version)) {
             throw "Could not parse version from GitHub release tag."
         }

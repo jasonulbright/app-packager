@@ -141,7 +141,7 @@ function Get-LatestCuraRelease {
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch GitHub release info: $GitHubApiUrl" }
 
         $release = Select-GitHubReleaseByAsset -Releases @(ConvertFrom-Json $json) -AssetFilter { $_.name -match '^UltiMaker-Cura-.*-win64-X64\.msi$' }
-        $version = $release.tag_name -replace '^[vV]', ''
+        $version = Assert-VersionText ($release.tag_name -replace '^[vV]', '')
         if ($version -notmatch '^\d+(\.\d+)+$') {
             throw "Unrecognized Cura release tag: $($release.tag_name)"
         }

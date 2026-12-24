@@ -111,7 +111,7 @@ function Get-LatestGreenshotRelease {
         $m = [regex]::Match($json, '"name":\s*"Greenshot-INSTALLER-(?<ver>.*?)-RELEASE\.exe"')
         if (-not $m.Success) { throw "Could not locate an installer asset in the latest release." }
 
-        $version  = $m.Groups['ver'].Value
+        $version  = Assert-VersionText $m.Groups['ver'].Value
         $fileName = "Greenshot-INSTALLER-$version-RELEASE.exe"
 
         Write-Log "Latest Greenshot version     : $version" -Quiet:$Quiet

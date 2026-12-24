@@ -146,13 +146,13 @@ function Get-LatestCodeMeterRuntime {
 
         # Narrow to the Windows runtime block: the same page also lists Linux
         # and macOS runtimes whose option markup is identical.
-        $blockRx = [regex]'(?s)CodeMeter User Runtime for Windows.*?</select>'
+        $blockRx = New-BoundedRegex -Pattern '(?s)CodeMeter User Runtime for Windows.*?</select>'
         $block = $blockRx.Match($html)
         if (-not $block.Success) {
             throw "Could not locate the Windows runtime download block on the listing page."
         }
 
-        $groupRx = [regex]'(?s)<optgroup[^>]*label="Windows 64-bit"[^>]*>(?<body>.*?)</optgroup>'
+        $groupRx = New-BoundedRegex -Pattern '(?s)<optgroup[^>]*label="Windows 64-bit"[^>]*>(?<body>.*?)</optgroup>'
         $group = $groupRx.Match($block.Value)
         if (-not $group.Success) {
             throw "Could not locate a 'Windows 64-bit' download group."

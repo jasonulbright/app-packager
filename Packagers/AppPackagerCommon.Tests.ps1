@@ -6136,7 +6136,7 @@ Describe 'Exit codes of generated install wrappers' {
 Describe 'URLs passed to curl.exe' {
     It 'accepts <Url>' -ForEach @(
         @{ Url = 'https://example.test/app/setup-1.2.3.exe' }
-        @{ Url = 'http://example.test/a%22b?x=1&y=2' }
+        @{ Url = 'https://example.test/a%22b?x=1&y=2' }
         @{ Url = 'HTTPS://EXAMPLE.TEST/UPPER' }
     ) {
         ConvertTo-SafeCurlUrl -Url $Url | Should -Be $Url
@@ -6152,7 +6152,9 @@ Describe 'URLs passed to curl.exe' {
         @{ Name = 'a trailing backslash'; Url = ('https://example.test/x' + [char]92) }
         @{ Name = 'a control character'; Url = ('https://example.test/x' + [char]10 + 'y') }
         @{ Name = 'a leading dash'; Url = '-K evil' }
-        @{ Name = 'a scheme other than http or https'; Url = 'ftp://example.test/x' }
+        @{ Name = 'a plain http address'; Url = 'http://example.test/x' }
+        @{ Name = 'a plain http address in upper case'; Url = 'HTTP://EXAMPLE.TEST/x' }
+        @{ Name = 'a scheme other than https'; Url = 'ftp://example.test/x' }
         @{ Name = 'a file URL'; Url = 'file:///C:/Windows/win.ini' }
         @{ Name = 'empty text'; Url = '' }
     ) {

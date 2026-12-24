@@ -100,6 +100,7 @@ Describe 'Signing runs with a time limit' {
 Describe 'Expand-ArchiveBounded lock' {
     It 'takes a named mutex for the destination folder' {
         $script:Common | Should -Match "'Global\\AppPackager-'"
-        $script:Common | Should -Match '\$mutex\.ReleaseMutex\(\)'
+        $script:Common | Should -Match 'ReleaseMutex\(\)'
+        $script:Common | Should -Match '(?s)function Expand-ArchiveBounded.*Enter-FolderLock.*Exit-FolderLock'
     }
 }

@@ -11,6 +11,8 @@
 
 BeforeAll {
     Import-Module (Join-Path $PSScriptRoot '..\Packagers\AppPackagerCommon.psd1') -Force -DisableNameChecking
+    # The local test listener speaks plain http; the https-only rule of ConvertTo-SafeCurlUrl has its own tests.
+    Mock -ModuleName AppPackagerCommon ConvertTo-SafeCurlUrl { param($Url) $Url.Trim() }
     $script:Work = Join-Path ([System.IO.Path]::GetTempPath()) ('dlfallback-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $script:Work | Out-Null
     $script:Port = Get-Random -Minimum 20000 -Maximum 40000

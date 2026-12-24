@@ -19,6 +19,7 @@
         'Test-IsZipFile'
         'Test-ZipEntryExists'
         'Get-ZipEntryText'
+        'ConvertTo-IaSafeXml'
         'Get-ZipRootEntryByPattern'
 
         # MSI / MSP Analysis

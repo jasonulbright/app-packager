@@ -107,7 +107,7 @@ function Get-LatestAudacityRelease {
 
         $release = Select-GitHubReleaseByAsset -Releases @(ConvertFrom-Json $json) -AssetFilter { $_.name -match 'audacity-win-[\d.]+-x86_64\.msi$' }
         # Audacity tags use Audacity- prefix, not v
-        $version = $release.tag_name -replace '^Audacity-', ''
+        $version = Assert-VersionText ($release.tag_name -replace '^Audacity-', '')
         if ([string]::IsNullOrWhiteSpace($version)) {
             throw "Could not parse version from GitHub release tag."
         }

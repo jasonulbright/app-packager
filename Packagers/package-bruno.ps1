@@ -109,7 +109,7 @@ function Get-LatestBrunoRelease {
         if ($LASTEXITCODE -ne 0) { throw "Failed to query GitHub releases API." }
 
         $release = Select-GitHubReleaseByAsset -Releases @(ConvertFrom-Json $json) -AssetFilter { $_.name -match '_x64_win\.msi$' }
-        $version = $release.tag_name -replace '^v', ''
+        $version = Assert-VersionText ($release.tag_name -replace '^v', '')
         if ($version -notmatch '^\d+(\.\d+){1,3}$') {
             throw "Could not parse a version from the GitHub release tag '$($release.tag_name)'."
         }

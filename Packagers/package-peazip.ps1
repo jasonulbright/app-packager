@@ -143,7 +143,7 @@ function Get-LatestPeaZipRelease {
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch GitHub release info: $GitHubApiUrl" }
 
         $release = Select-GitHubReleaseByAsset -Releases @(ConvertFrom-Json $json) -AssetFilter { $_.name -match '^peazip-\d+(\.\d+)+\.WIN64\.exe$' }
-        $version = $release.tag_name -replace '^[vV]', ''
+        $version = Assert-VersionText ($release.tag_name -replace '^[vV]', '')
         if ($version -notmatch '^\d+(\.\d+)+$') {
             throw "Unrecognized PeaZip release tag: $($release.tag_name)"
         }

@@ -183,12 +183,16 @@ function Get-LatestDellCommandUpdateRelease {
     $workRoot = Join-Path $BaseDownloadRoot "catalog"
     Initialize-Folder -Path $workRoot
 
+    # Two runs of this packager use the catalog folder and its stage folders: the second waits for the first.
+    $catalogLock = $null
     try {
+        $catalogLock = Enter-FolderLock -Path $workRoot
         $xmlPath = Expand-DellCatalog -WorkRoot $workRoot
         if ((Get-Item -LiteralPath $xmlPath).Length -gt 209715200) { throw 'The Dell catalog XML is larger than 200 MB.' }
         $text = Get-Content -LiteralPath $xmlPath -Raw -Encoding Unicode -ErrorAction Stop
 
-        $rx = [regex]'(?s)<SoftwareComponent[^>]*path="[^"]*Dell-Command-Update-Windows-Universal-Application[^"]*WIN64[^"]*".*?</SoftwareComponent>'
+        # The catalog is text from the network (up to 200 MB): the pattern has a time limit.
+        $rx = New-BoundedRegex -Pattern '(?s)<SoftwareComponent[^>]*path="[^"]*Dell-Command-Update-Windows-Universal-Application[^"]*WIN64[^"]*".*?</SoftwareComponent>' -TimeoutSeconds 30
         $candidates = foreach ($m in $rx.Matches($text)) {
             $node = (ConvertTo-SafeXml -Text $m.Value).SoftwareComponent
             # One malformed version or date skips that entry and does not stop the others.
@@ -221,6 +225,9 @@ function Get-LatestDellCommandUpdateRelease {
     catch {
         Write-Log "Failed to get Dell Command Update version: $($_.Exception.Message)" -Level ERROR
         return $null
+    }
+    finally {
+        Exit-FolderLock -Lock $catalogLock
     }
 }
 
