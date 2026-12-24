@@ -1069,7 +1069,12 @@ function Invoke-CurlProtected {
         $info.RedirectStandardInput = $true
         $info.RedirectStandardOutput = $true
         $info.StandardOutputEncoding = New-Object System.Text.UTF8Encoding($false)
-        $process = [System.Diagnostics.Process]::Start($info)
+        # The writer of the redirected input uses the input encoding of the console. With code page 65001 it writes a byte order mark first.
+        $savedInput = $null
+        try { $savedInput = [Console]::InputEncoding; [Console]::InputEncoding = New-Object System.Text.UTF8Encoding($false) }
+        catch { Write-Verbose 'The console input encoding is not available.' }
+        try { $process = [System.Diagnostics.Process]::Start($info) }
+        finally { if ($savedInput) { try { [Console]::InputEncoding = $savedInput } catch { Write-Verbose 'The console input encoding was not restored.' } } }
         try {
             $bytes = (New-Object System.Text.UTF8Encoding($false)).GetBytes([string]$split.ConfigText)
             # A curl that ends before it reads the config closes the pipe: its exit code tells what happened.

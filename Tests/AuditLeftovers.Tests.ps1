@@ -126,7 +126,11 @@ Describe 'A token reaches the server and not the command line (B2-17)' -Skip:(-n
                     [pscustomobject]@{ Request = $request; CommandLine = $commandLines }
                 }).AddArgument($listener)
             $async = $ps.BeginInvoke()
-            $out = Invoke-QueryCurl --silent -H 'Authorization: Bearer SECRET-TOKEN-4711' -H ('apiKey: caf' + [char]0xE9) -H 'X-Test: visible' ('http://127.0.0.1:{0}/x' -f $port)
+            # A console with code page 65001 has an input encoding with a byte order mark: the config must still reach curl without it.
+            $savedInput = $null
+            try { $savedInput = [Console]::InputEncoding; [Console]::InputEncoding = [System.Text.Encoding]::UTF8 } catch { $null = $_ }
+            try { $out = Invoke-QueryCurl --silent -H 'Authorization: Bearer SECRET-TOKEN-4711' -H ('apiKey: caf' + [char]0xE9) -H 'X-Test: visible' ('http://127.0.0.1:{0}/x' -f $port) }
+            finally { if ($savedInput) { try { [Console]::InputEncoding = $savedInput } catch { $null = $_ } } }
             $seen = $ps.EndInvoke($async)
             ($out -join '') | Should -Be 'ok'
             $seen.Request | Should -Match 'Authorization: Bearer SECRET-TOKEN-4711'
@@ -230,10 +234,12 @@ Describe 'Folder locks (B2-11)' {
 
     It 'a relative path names the folder of the current location of the session' {
         New-Item -ItemType Directory -Path (Join-Path $script:Work 'rel') -Force | Out-Null
+        # PowerShell 7 remembers one location per drive: restore the drive of the folder too, or a later Set-Location C: finds a deleted folder.
         $originalLocation = (Get-Location).ProviderPath
+        $driveLocation = (Get-Location -PSDrive (Split-Path -Qualifier $script:Work).TrimEnd(':')).Path
         Set-Location -LiteralPath (Join-Path $script:Work 'rel')
         try { $lock = Enter-FolderLock -Path 'sub\folder' -TimeoutSeconds 2 }
-        finally { Set-Location -LiteralPath $originalLocation }
+        finally { Set-Location -LiteralPath $driveLocation; Set-Location -LiteralPath $originalLocation }
         try { $lock.Root | Should -Be ((Join-Path $script:Work 'rel\sub\folder') + '\') } finally { Exit-FolderLock -Lock $lock }
     }
 
