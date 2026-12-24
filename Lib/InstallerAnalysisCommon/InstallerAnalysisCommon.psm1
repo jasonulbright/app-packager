@@ -5335,6 +5335,11 @@ function Get-PayloadContents {
             Write-Log ("Listing the payload stopped: {0}" -f $_.Exception.Message) -Level WARN
             return $null
         }
+        if ($State -and $State['SevenZipStopped']) {
+            # A cancelled listing is not complete: it is not parsed.
+            Write-Log 'Listing the payload was cancelled.' -Level WARN
+            return $null
+        }
 
         $output = Get-Content -LiteralPath $tempOut -ErrorAction SilentlyContinue
 
@@ -5529,6 +5534,23 @@ function Get-EmbeddedInstallers {
     return ,@($sorted)
 }
 
+function Remove-PartialPayloadFile {
+    <#
+    .SYNOPSIS
+        Removes the files that a stopped extraction added or overwrote, so that a partial file is not read later as a complete one.
+    .DESCRIPTION
+        Before maps the full name of each file that existed before the extraction to its last write time in ticks. A file that
+        is not in Before, or whose write time changed, may be a partial file.
+    #>
+    param([Parameter(Mandatory)][string]$Directory, [Parameter(Mandatory)][hashtable]$Before)
+    foreach ($f in @(Get-ChildItem -LiteralPath $Directory -File -ErrorAction SilentlyContinue)) {
+        if (-not $Before.ContainsKey($f.FullName) -or $Before[$f.FullName] -ne $f.LastWriteTimeUtc.Ticks) {
+            Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue
+            if (Test-Path -LiteralPath $f.FullName) { Write-Log ('The partial file could not be removed: {0}' -f $f.FullName) -Level WARN }
+        }
+    }
+}
+
 function Expand-PayloadEntry {
     <#
     .SYNOPSIS
@@ -5576,14 +5598,12 @@ function Expand-PayloadEntry {
         try { $code = Invoke-SevenZipBounded -SevenZipPath $SevenZipPath -ArgumentList $arglist -TimeoutSec $script:SevenZipExtractTimeoutSec -State $State }
         catch {
             Write-Log ("7z stopped extracting '{0}' from '{1}': {2}" -f $EntryName, $ArchivePath, $_.Exception.Message) -Level WARN
-            # A partial file must not be read later as a complete one. Files that this call added or overwrote are removed.
-            foreach ($f in @(Get-ChildItem -LiteralPath $OutputDir -File -ErrorAction SilentlyContinue)) {
-                # A file that this call added, or one that it overwrote (a changed write time), may be a partial file.
-                if (-not $existingBefore.ContainsKey($f.FullName) -or $existingBefore[$f.FullName] -ne $f.LastWriteTimeUtc.Ticks) {
-                    Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue
-                    if (Test-Path -LiteralPath $f.FullName) { Write-Log ('The partial file could not be removed: {0}' -f $f.FullName) -Level WARN }
-                }
-            }
+            Remove-PartialPayloadFile -Directory $OutputDir -Before $existingBefore
+            return $null
+        }
+        if ($State -and $State['SevenZipStopped']) {
+            Write-Log ("The extraction of '{0}' was cancelled." -f $EntryName) -Level WARN
+            Remove-PartialPayloadFile -Directory $OutputDir -Before $existingBefore
             return $null
         }
     }
@@ -5634,6 +5654,11 @@ function Expand-InstallerPayload {
     try { $code = Invoke-SevenZipBounded -SevenZipPath $SevenZipPath -ArgumentList @('x', $Path, ('-o' + $OutputPath), '-y') -TimeoutSec $script:SevenZipExtractTimeoutSec -State $State }
     catch {
         Write-Log ("7z stopped extracting the payload: {0}" -f $_.Exception.Message) -Level WARN
+        return $null
+    }
+
+    if ($State -and $State['SevenZipStopped']) {
+        Write-Log 'The extraction of the payload was cancelled.' -Level WARN
         return $null
     }
 

@@ -32,7 +32,7 @@
 - Show the end of a run on screen even when the summary code fails.
 - Write faults that no handler catches to the log file.
 - Keep the Update Now installer files in your own folder and delete them afterwards.
-- Check 7-Zip for a version of 19.0 or newer and a valid signature before use.
+- Trust 7-Zip 19.0 or newer with a valid signature, or unsigned in Program Files.
 - Read XML safely and refuse a zip entry text over 1 MB in Installer Analysis.
 - Accept an existing script signature only from the configured certificate or a trusted chain.
 - Refuse plain http addresses in curl downloads.

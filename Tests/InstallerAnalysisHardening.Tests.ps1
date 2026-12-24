@@ -432,6 +432,28 @@ Describe 'Expand-PayloadEntry passes the entry name in a list file' {
         finally { Remove-Variable -Name IaHardStopOut -Scope Global -ErrorAction SilentlyContinue }
     }
 
+    It 'removes the partial file of a cancelled extraction' {
+        New-Item -ItemType Directory -Path $script:Out -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $script:Out 'old.txt') -Value 'earlier'
+        $global:IaHardStopOut = $script:Out
+        Mock -ModuleName InstallerAnalysisCommon Invoke-SevenZipBounded {
+            Set-Content -LiteralPath (Join-Path $global:IaHardStopOut 'inner.msi') -Value 'partial'
+            $State['SevenZipStopped'] = $true
+            -1
+        }
+        try {
+            Expand-PayloadEntry -SevenZipPath $script:PowerShellExe -ArchivePath $script:Archive -EntryName 'inner.msi' -OutputDir $script:Out -State @{ Cancel = $true } | Should -BeNullOrEmpty
+            @(Get-ChildItem -LiteralPath $script:Out | ForEach-Object { $_.Name }) | Should -Be @('old.txt')
+        }
+        finally { Remove-Variable -Name IaHardStopOut -Scope Global -ErrorAction SilentlyContinue }
+    }
+
+    It 'gives no result for a cancelled listing or a cancelled payload extraction' {
+        Mock -ModuleName InstallerAnalysisCommon Invoke-SevenZipBounded { $State['SevenZipStopped'] = $true; -1 }
+        Get-PayloadContents -Path $script:Archive -SevenZipPath $script:PowerShellExe -State @{ Cancel = $true } | Should -BeNullOrEmpty
+        Expand-InstallerPayload -Path $script:Archive -OutputPath $script:Out -SevenZipPath $script:PowerShellExe -State @{ Cancel = $true } | Should -BeNullOrEmpty
+    }
+
     It 'passes the cancel state of the caller to 7-Zip' {
         $state = @{ Cancel = $false }
         $null = Expand-PayloadEntry -SevenZipPath $script:PowerShellExe -ArchivePath $script:Archive -EntryName 'inner.msi' -OutputDir $script:Out -State $state
