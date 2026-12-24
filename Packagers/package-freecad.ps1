@@ -173,7 +173,7 @@ function Get-LatestFreeCadRelease {
         $release = Select-GitHubReleaseByAsset -Releases @(ConvertFrom-Json $json) -AssetFilter { $_.name -match '(?i)^FreeCAD_.*-Windows-x86_64-.*installer\.exe$' }
         if ($release.prerelease) { throw "Latest FreeCAD release is flagged prerelease; refusing to stage." }
 
-        $version = $release.tag_name -replace '^v', ''
+        $version = Assert-VersionText ($release.tag_name -replace '^v', '')
         if ($version -notmatch '^\d+\.\d+\.\d+$') {
             throw "GitHub release tag is not a stable three-field version: $($release.tag_name)"
         }

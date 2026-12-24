@@ -103,7 +103,7 @@ function Get-LatestDrawioRelease {
         if ($LASTEXITCODE -ne 0) { throw "Failed to query GitHub releases API." }
 
         $release = Select-GitHubReleaseByAsset -Releases @(ConvertFrom-Json $json) -AssetFilter { $_.name -match '\.msi$' -and $_.name -notmatch 'arm' }
-        $version = $release.tag_name -replace '^v', ''
+        $version = Assert-VersionText ($release.tag_name -replace '^v', '')
         if ([string]::IsNullOrWhiteSpace($version)) {
             throw "Could not parse version from GitHub release tag."
         }

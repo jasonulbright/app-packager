@@ -964,7 +964,8 @@ function Invoke-ScriptSigning {
     .DESCRIPTION
         -PreserveExisting keeps an unchanged third-party file that already
         carries a valid signature; AppPackager-generated files are always
-        re-signed. A configured timestamp that does not verify while
+        re-signed. An existing signature counts only when it comes from the
+        configured certificate or its chain is trusted on this host. A configured timestamp that does not verify while
         TimestampRequired is set throws rather than producing a weaker result.
     #>
     [CmdletBinding()]
@@ -1014,6 +1015,18 @@ function Invoke-ScriptSigning {
         return $result
     }
     if ($existing.SignatureIntact -and ($PreserveExisting -or -not $signSwitch)) {
+        # An existing signature is not enough by itself: anyone can sign a script with a certificate of their own. It counts when
+        # it comes from the configured certificate. Otherwise (no certificate is configured, or a third-party file is kept) the
+        # chain of the signer must build to a trusted root on this host.
+        $configuredThumbprint = ([string]$policy.CertificateThumbprint).ToUpperInvariant()
+        $fromConfiguredCertificate = $configuredThumbprint -and (([string]$existing.Thumbprint).ToUpperInvariant() -eq $configuredThumbprint)
+        if (-not $fromConfiguredCertificate -and -not $existing.TrustedOnThisHost) {
+            $result.Status = 'Failed'
+            $result.Thumbprint = $existing.Thumbprint
+            $result.Sha256 = Get-SigningFileSha256 -Path $Path
+            $result.Reason = "The $Category script is signed with certificate $($existing.Thumbprint), which is not the configured certificate, and its chain is not trusted on this host."
+            return $result
+        }
         # A preserved signature meets the same timestamp rule as one made here.
         if ($policy.TimestampRequired -and -not $existing.Timestamped) {
             $result.Status = 'Failed'

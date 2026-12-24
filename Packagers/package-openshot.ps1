@@ -134,7 +134,7 @@ function Get-LatestOpenShotRelease {
         if ($LASTEXITCODE -ne 0) { throw "Failed to query GitHub releases API." }
 
         $release = Select-GitHubReleaseByAsset -Releases @(ConvertFrom-Json $json) -AssetFilter { $_.name -match '(?i)-x86_64\.exe$' }
-        $version = [string]$release.tag_name -replace '^v', ''
+        $version = Assert-VersionText ([string]$release.tag_name -replace '^v', '')
         if ([string]::IsNullOrWhiteSpace($version)) {
             throw "Could not parse version from GitHub release tag."
         }

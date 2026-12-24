@@ -146,7 +146,7 @@ function Get-LatestArduinoIdeRelease {
         if ($LASTEXITCODE -ne 0) { throw "Failed to query GitHub releases API: $GitHubApiUrl" }
 
         $release = Select-GitHubReleaseByAsset -Releases @(ConvertFrom-Json $json) -AssetFilter { $_.name -match '(?i)_Windows_64bit\.msi$' }
-        $version = $release.tag_name -replace '^v', ''
+        $version = Assert-VersionText ($release.tag_name -replace '^v', '')
         if ([string]::IsNullOrWhiteSpace($version)) {
             throw "Could not parse version from GitHub release tag."
         }

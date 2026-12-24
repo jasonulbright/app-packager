@@ -144,7 +144,7 @@ function Get-LatestStellariumRelease {
         if ($LASTEXITCODE -ne 0) { throw "Failed to query the GitHub releases API." }
 
         $release = Select-GitHubReleaseByAsset -Releases @(ConvertFrom-Json $json) -AssetFilter { $_.name -match '^stellarium-.+-qt6-win64\.exe$' }
-        $version = $release.tag_name -replace '^v', ''
+        $version = Assert-VersionText ($release.tag_name -replace '^v', '')
         if ([string]::IsNullOrWhiteSpace($version)) {
             throw "Could not parse a version from the GitHub release tag."
         }

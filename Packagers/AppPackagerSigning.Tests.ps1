@@ -963,12 +963,31 @@ Describe 'A required signature must come from the configured certificate' {
         (Invoke-ScriptSigning -Path $mine -Category Detection -Policy (& $script:Policy $false $false $false -RD $true)).Status | Should -Be 'ExistingSignatureValid'
     }
 
-    It 'accepts any signer when the policy names no certificate' {
-        (Invoke-ScriptSigning -Path $script:CasePath -Category Detection -Policy (& $script:Policy $false $false $false -RD $true -Thumb '')).Status | Should -Be 'ExistingSignatureValid'
+    It 'refuses a signer whose chain is not trusted when the policy names no certificate' {
+        $r = Invoke-ScriptSigning -Path $script:CasePath -Category Detection -Policy (& $script:Policy $false $false $false -RD $true -Thumb '')
+        $r.Status | Should -Be 'Failed'
+        $r.Reason | Should -Match 'not trusted'
+        $r.Thumbprint | Should -Be $script:OtherCert.Thumbprint.ToUpperInvariant()
     }
 
-    It 'keeps the signature of a third-party file that is preserved' {
+    It 'refuses a preserved third-party file whose signer chain is not trusted' {
+        $r = Invoke-ScriptSigning -Path $script:CasePath -Category Deployment -Policy (& $script:Policy $false $false $true) -PreserveExisting
+        $r.Status | Should -Be 'Failed'
+        $r.Reason | Should -Match 'not trusted'
+    }
+
+    It 'keeps the signature of a third-party file that is preserved when its chain is trusted' {
+        Mock -ModuleName AppPackagerSigning Test-ScriptSignature {
+            [pscustomobject]@{ Status = 'Valid'; Reason = ''; Valid = $true; SignatureIntact = $true; TrustedOnThisHost = $true; Thumbprint = 'AB12CD34'; Timestamped = $true; TimestampVerified = $true }
+        }
         (Invoke-ScriptSigning -Path $script:CasePath -Category Deployment -Policy (& $script:Policy $false $false $true) -PreserveExisting).Status | Should -Be 'ExistingSignatureValid'
+    }
+
+    It 'accepts a signer with a trusted chain when the policy names no certificate' {
+        Mock -ModuleName AppPackagerSigning Test-ScriptSignature {
+            [pscustomobject]@{ Status = 'Valid'; Reason = ''; Valid = $true; SignatureIntact = $true; TrustedOnThisHost = $true; Thumbprint = 'AB12CD34'; Timestamped = $true; TimestampVerified = $true }
+        }
+        (Invoke-ScriptSigning -Path $script:CasePath -Category Detection -Policy (& $script:Policy $false $false $false -RD $true -Thumb '')).Status | Should -Be 'ExistingSignatureValid'
     }
 }
 

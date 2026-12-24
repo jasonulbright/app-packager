@@ -133,7 +133,7 @@ function Get-LatestNetLogoRelease {
         $release = Select-GitHubReleaseByAsset -Releases @(ConvertFrom-Json $json) -AssetFilter { $_.name -match '(?i)^NetLogo-.*-64\.msi$' }
         if ($release.prerelease) { throw "Latest NetLogo release is flagged prerelease; refusing to stage." }
 
-        $version = $release.tag_name -replace '^v', ''
+        $version = Assert-VersionText ($release.tag_name -replace '^v', '')
         if ($version -notmatch '^\d+\.\d+\.\d+$') {
             throw "GitHub release tag is not a stable three-field version: $($release.tag_name)"
         }

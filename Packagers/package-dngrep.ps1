@@ -137,7 +137,7 @@ function Get-LatestDnGrepRelease {
         $release = Select-GitHubReleaseByAsset -Releases @(ConvertFrom-Json $json) -AssetFilter { $_.name -match '(?i)^dnGREP\..*\.x64\.msi$' }
         if ($release.prerelease) { throw "Latest dnGREP release is flagged prerelease; refusing to stage." }
 
-        $tagVersion = $release.tag_name -replace '^v', ''
+        $tagVersion = Assert-VersionText ($release.tag_name -replace '^v', '')
         if ([string]::IsNullOrWhiteSpace($tagVersion)) {
             throw "Could not parse version from GitHub release tag."
         }

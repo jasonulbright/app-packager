@@ -133,7 +133,7 @@ function Get-LatestNetworkManagerRelease {
         $release = Select-GitHubReleaseByAsset -Releases @(ConvertFrom-Json $json) -AssetFilter { $_.name -match '(?i)^NETworkManager_[\d.]+_Setup(?:_win-x64)?\.msi$' }
         if ($release.prerelease) { throw "Latest NETworkManager release is flagged prerelease; refusing to stage." }
 
-        $version = $release.tag_name -replace '^v', ''
+        $version = Assert-VersionText ($release.tag_name -replace '^v', '')
         if ($version -notmatch '^\d+(\.\d+){2,3}$') {
             throw "GitHub release tag is not a stable numeric version: $($release.tag_name)"
         }

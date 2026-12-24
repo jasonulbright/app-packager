@@ -178,7 +178,15 @@ function Read-TeamViewerHostConfig {
     try {
         $raw = Get-Content -LiteralPath $ConfigFile -Raw -ErrorAction Stop
         if ([string]::IsNullOrWhiteSpace($raw)) { return $null }
-        return ($raw | ConvertFrom-Json -ErrorAction Stop)
+        $config = $raw | ConvertFrom-Json -ErrorAction Stop
+        # The Workbench saves the token protected for the current Windows user (ApiTokenProtected). A plain ApiToken of an
+        # earlier version is still read.
+        if ($config.PSObject.Properties['ApiTokenProtected'] -and -not [string]::IsNullOrWhiteSpace([string]$config.ApiTokenProtected)) {
+            $token = Unprotect-AppPackagerSecret -Protected ([string]$config.ApiTokenProtected)
+            if ($config.PSObject.Properties['ApiToken']) { $config.ApiToken = $token }
+            else { $config | Add-Member -NotePropertyName ApiToken -NotePropertyValue $token }
+        }
+        return $config
     }
     catch {
         Write-Log "teamviewer-host-config.json unreadable: $($_.Exception.Message)" -Level WARN

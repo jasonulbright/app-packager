@@ -147,7 +147,7 @@ function Get-LatestStorageExplorerRelease {
         if ($LASTEXITCODE -ne 0) { throw "Failed to query GitHub releases API." }
 
         $release = Select-GitHubReleaseByAsset -Releases @(ConvertFrom-Json $json) -AssetFilter { $_.name -eq $AssetName }
-        $version = $release.tag_name -replace '^v', ''
+        $version = Assert-VersionText ($release.tag_name -replace '^v', '')
         if ($version -notmatch '^\d+(\.\d+)+$') {
             throw "Could not parse a version from the release tag: $($release.tag_name)"
         }

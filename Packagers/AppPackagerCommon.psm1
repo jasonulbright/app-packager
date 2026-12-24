@@ -589,7 +589,11 @@ function Select-GitHubReleaseJson {
     $skipped = New-Object System.Collections.Generic.List[string]
     foreach ($release in $ordered) {
         $text = ConvertTo-Json -InputObject $release -Depth 20 -Compress
-        if ([regex]::IsMatch($text, $Pattern)) {
+        # The pattern reads text that GitHub returns; a time limit stops a pattern that runs away. A timeout counts as no match.
+        $isMatch = $false
+        try { $isMatch = (New-BoundedRegex -Pattern $Pattern).IsMatch($text) }
+        catch [System.Text.RegularExpressions.RegexMatchTimeoutException] { Write-Log ("The pattern timed out on release {0}." -f [string]$release.tag_name) -Level WARN }
+        if ($isMatch) {
             if ($skipped.Count -gt 0) { Write-Log ("Release {0} has no matching installer; using {1}." -f ($skipped -join ', '), [string]$release.tag_name) -Level WARN }
             Register-ReleaseAssetDigest -Release $release
             return $text
@@ -766,7 +770,7 @@ function Get-GitHubApiAuthStatus {
     }
     $call = {
         param($Url)
-        $lines = @(& $curl.Source -s -i --max-time 8 -A 'app-packager' @(Get-GitHubApiCurlArgs) $Url 2>$null)
+        $lines = @(Invoke-CurlProtected -CurlPath $curl.Source -Arguments (@('-s', '-i', '--max-time', '8', '-A', 'app-packager') + @(Get-GitHubApiCurlArgs) + @($Url)) 2>$null)
         $text = ($lines -join "`n") -replace "`r", ''
         $code = 0
         if ($text -match '(?s)^HTTP/\S+\s+(\d{3})') { $code = [int]$Matches[1] }
@@ -823,22 +827,220 @@ function ConvertTo-SafeCurlUrl {
         argument it passes to a native command. A quote in a URL taken from a
         vendor page ends the argument, and the rest of the text then acts as
         further curl options, such as an output path. A scheme other than
-        http or https would also fall outside the downloads the packagers
-        make, and text that starts with a dash would be read as an option.
+        https would also fall outside the downloads the packagers make
+        (a plain http download can be changed on the way), and text that
+        starts with a dash would be read as an option.
         The function refuses a URL with a quote character, a control
-        character, a trailing backslash, or a scheme other than http or
-        https, and returns the URL without surrounding white space.
+        character, a trailing backslash, or a scheme other than https, and
+        returns the URL without surrounding white space.
     #>
     param([Parameter(Mandatory)][AllowEmptyString()][string]$Url)
 
     $text = $Url.Trim()
-    if ($text -notmatch '^(?i)https?://[^\s]') {
-        throw ("The URL is not an http or https address: {0}" -f $text)
+    if ($text -notmatch '^(?i)https://[^\s]') {
+        throw ("The URL is not an https address: {0}" -f $text)
     }
     if ($text -match '["\x00-\x1F\x7F]' -or $text.EndsWith('\')) {
         throw ("The URL carries a quote, control character or trailing backslash and is not passed to curl.exe: {0}" -f ($text -replace '[\x00-\x1F\x7F]', '?'))
     }
     return $text
+}
+
+function Assert-VersionText {
+    <#
+    .SYNOPSIS
+        Returns a version text from a vendor page or API when it is safe to use in a path, a file name and a command, and throws otherwise.
+
+    .DESCRIPTION
+        A scraped version becomes a folder name, a file name and part of an install command. The text must start with a letter or
+        a digit and then hold only letters, digits, dot, plus, underscore and hyphen, up to 64 characters. A slash, a space, a
+        quote, two dots in a row at the start of a path part, or a line break all fail. The text is returned unchanged.
+    #>
+    param([Parameter(Mandatory)][AllowEmptyString()][AllowNull()][string]$Version, [string]$Source = 'the vendor')
+
+    $text = [string]$Version
+    if ($text -notmatch '^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$' -or $text.Contains('..')) {
+        $shown = ($text -replace '[\x00-\x1F\x7F]', '?')
+        if ($shown.Length -gt 80) { $shown = $shown.Substring(0, 80) + '...' }
+        throw ("The version text from {0} is not a plain version and is not used: '{1}'" -f $Source, $shown)
+    }
+    return $text
+}
+
+function Protect-AppPackagerSecret {
+    <#
+    .SYNOPSIS
+        Protects a secret text for the current Windows user (DPAPI) and returns the protected text. An empty text gives an empty text.
+    #>
+    param([AllowEmptyString()][AllowNull()][string]$Text)
+    if ([string]::IsNullOrWhiteSpace($Text)) { return '' }
+    return (ConvertTo-SecureString -String $Text.Trim() -AsPlainText -Force | ConvertFrom-SecureString)
+}
+
+function Unprotect-AppPackagerSecret {
+    <#
+    .SYNOPSIS
+        Gives back the text that Protect-AppPackagerSecret protected for the current Windows user. A text that another user or
+        another computer protected, or that is not protected text, gives an empty text.
+    #>
+    param([AllowEmptyString()][AllowNull()][string]$Protected)
+    if ([string]::IsNullOrWhiteSpace($Protected)) { return '' }
+    try {
+        $secure = ConvertTo-SecureString -String $Protected.Trim() -ErrorAction Stop
+        $pointer = [Runtime.InteropServices.Marshal]::SecureStringToGlobalAllocUnicode($secure)
+        try { return [Runtime.InteropServices.Marshal]::PtrToStringUni($pointer) }
+        finally { [Runtime.InteropServices.Marshal]::ZeroFreeGlobalAllocUnicode($pointer) }
+    }
+    catch { return '' }
+}
+
+function New-BoundedRegex {
+    <#
+    .SYNOPSIS
+        Makes a regular expression with a time limit, for a pattern that reads text from the network.
+
+    .DESCRIPTION
+        A pattern with nested or lazy quantifiers over a page of a vendor can run for a very long time on text that the vendor
+        controls. The regular expression that this function returns throws System.Text.RegularExpressions.RegexMatchTimeoutException
+        after TimeoutSeconds seconds instead.
+    #>
+    param(
+        [Parameter(Mandatory)][string]$Pattern,
+        [System.Text.RegularExpressions.RegexOptions]$Options = [System.Text.RegularExpressions.RegexOptions]::None,
+        [double]$TimeoutSeconds = 5
+    )
+    return (New-Object System.Text.RegularExpressions.Regex($Pattern, $Options, [TimeSpan]::FromSeconds($TimeoutSeconds)))
+}
+
+# One lock for each shared folder. The name comes from the full path, so every run that writes the folder uses the same lock.
+$script:FolderLockTimeoutSec = 600
+
+function Enter-FolderLock {
+    <#
+    .SYNOPSIS
+        Takes the lock of a folder for every run on this computer. Returns a lock object for Exit-FolderLock. Throws when the wait ends.
+
+    .DESCRIPTION
+        Two runs of a packager (a version check next to a Stage run, or two Stage runs) write the same shared folder: a staging
+        folder, the folder for the catalog files, the folder of the download cache. The second run waits for the first. The lock
+        belongs to a thread, so the same thread can take it twice. A lock of another account cannot be opened: the run then
+        goes on without the lock and a warning is logged.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory)][string]$Path, [int]$TimeoutSeconds = $script:FolderLockTimeoutSec)
+
+    $root = [System.IO.Path]::GetFullPath($Path).TrimEnd('\') + '\'
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { $hash = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($root.ToLowerInvariant())) } finally { $sha.Dispose() }
+    $name = 'Global\AppPackager-' + [System.BitConverter]::ToString($hash).Replace('-', '').Substring(0, 32)
+    $mutex = $null
+    $held = $false
+    try {
+        $mutex = New-Object System.Threading.Mutex($false, $name)
+        try { $held = $mutex.WaitOne([TimeSpan]::FromSeconds($TimeoutSeconds)) } catch [System.Threading.AbandonedMutexException] { $held = $true }
+        if (-not $held) {
+            $mutex.Dispose()
+            throw ('Another run is writing {0}. The wait ended after {1} seconds.' -f $root, $TimeoutSeconds)
+        }
+    }
+    catch [System.UnauthorizedAccessException] {
+        Write-Log 'The folder lock belongs to another account; going on without it.' -Level WARN
+        $held = $false; $mutex = $null
+    }
+    return [pscustomobject]@{ Mutex = $mutex; Held = $held; Root = $root }
+}
+
+function Exit-FolderLock {
+    <#
+    .SYNOPSIS
+        Gives back a lock from Enter-FolderLock. Safe to call with $null.
+    #>
+    param([AllowNull()]$Lock)
+    if ($null -eq $Lock -or $null -eq $Lock.Mutex) { return }
+    try { if ($Lock.Held) { $Lock.Mutex.ReleaseMutex() } }
+    finally { $Lock.Mutex.Dispose() }
+}
+
+function Initialize-AppPackagerLogging {
+    <#
+    .SYNOPSIS
+        Starts the log file of a run without erasing the log of another instance.
+
+    .DESCRIPTION
+        Initialize-Logging writes a new header over an existing file unless -Attach is given. A second instance of the app, or a
+        monitor run, that names a log that already has text would erase it. This function attaches when the file has text and
+        starts a new file otherwise. A lock on the log path makes the check and the start one step.
+    #>
+    param([string]$LogPath, [switch]$VerboseLogging)
+
+    if ([string]::IsNullOrWhiteSpace($LogPath)) { Initialize-Logging -LogPath $LogPath -VerboseLogging:$VerboseLogging; return }
+    $lock = Enter-FolderLock -Path ($LogPath.Trim() + '.lock') -TimeoutSeconds 30
+    try {
+        $attach = $false
+        $item = Get-Item -LiteralPath $LogPath.Trim() -ErrorAction SilentlyContinue
+        if ($item -and -not $item.PSIsContainer -and $item.Length -gt 0) { $attach = $true }
+        Initialize-Logging -LogPath $LogPath -Attach:$attach -VerboseLogging:$VerboseLogging
+    }
+    finally { Exit-FolderLock -Lock $lock }
+}
+
+function Split-CurlSecretArgument {
+    <#
+    .SYNOPSIS
+        Takes the secret options out of a curl.exe argument list and returns them as the text of a curl config file.
+
+    .DESCRIPTION
+        The command line of a process can be read by every other process of the computer. A header with a token (Authorization,
+        Proxy-Authorization, apiKey, X-Api-Key, Cookie), a user and password, and a bearer token must not be in the arguments.
+        The function returns Arguments (the list without those options, with -K - added) and ConfigText (the options as curl
+        config lines, for the standard input of curl.exe). ConfigText is empty when the list has no secret. A value with a line
+        break is refused, because it would start another config line.
+    #>
+    param([AllowEmptyCollection()][string[]]$Arguments = @())
+
+    $secretHeader = '^\s*(Authorization|Proxy-Authorization|apiKey|X-Api-Key|X-Auth-Token|Cookie)\s*:'
+    # The short options -u and -U differ only in case, so the table compares case-sensitively.
+    $valueOptions = New-Object System.Collections.Hashtable([System.StringComparer]::Ordinal)
+    foreach ($pair in @(@('-u', 'user'), @('--user', 'user'), @('--proxy-user', 'proxy-user'), @('-U', 'proxy-user'), @('--oauth2-bearer', 'oauth2-bearer'), @('-b', 'cookie'), @('--cookie', 'cookie'))) { $valueOptions[$pair[0]] = $pair[1] }
+    $rest = New-Object System.Collections.Generic.List[string]
+    $config = New-Object System.Collections.Generic.List[string]
+    $list = @($Arguments)
+    for ($i = 0; $i -lt $list.Count; $i++) {
+        $argument = [string]$list[$i]
+        $name = $null
+        if (($argument -eq '-H' -or $argument -eq '--header') -and ($i + 1) -lt $list.Count -and ([string]$list[$i + 1]) -match $secretHeader) { $name = 'header' }
+        elseif ($valueOptions.ContainsKey($argument) -and ($i + 1) -lt $list.Count) {
+            $name = $valueOptions[$argument]
+            # A cookie that names a file (no equal sign) is a path, not a secret.
+            if ($name -eq 'cookie' -and ([string]$list[$i + 1]) -notmatch '=') { $name = $null }
+        }
+        if ($null -eq $name) { $rest.Add($argument); continue }
+        $value = [string]$list[$i + 1]
+        if ($value -match '[\x00-\x1F\x7F]') { throw ('The value of {0} holds a control character and is not passed to curl.exe.' -f $argument) }
+        $config.Add($name + ' = "' + $value.Replace('\', '\\').Replace('"', '\"') + '"')
+        $i++
+    }
+    if ($config.Count -eq 0) { return [pscustomobject]@{ Arguments = $list; ConfigText = '' } }
+    return [pscustomobject]@{ Arguments = (@('-K', '-') + $rest.ToArray()); ConfigText = (($config -join "`n") + "`n") }
+}
+
+function Invoke-CurlProtected {
+    <#
+    .SYNOPSIS
+        Runs curl.exe so that a token, a password or a cookie in the arguments does not appear on the command line.
+
+    .DESCRIPTION
+        Splits the secret options out with Split-CurlSecretArgument and passes them as a config text on the standard input
+        (-K -). The output is the output of curl.exe and $LASTEXITCODE is its exit code. With no secret in the arguments, the
+        call is the same as a direct call.
+    #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification='Runs one call.')]
+    param([AllowEmptyCollection()][string[]]$Arguments = @(), [string]$CurlPath = 'curl.exe')
+
+    $split = Split-CurlSecretArgument -Arguments $Arguments
+    $curlArguments = [string[]]@($split.Arguments)
+    if ($split.ConfigText) { $split.ConfigText | & $CurlPath @curlArguments }
+    else { & $CurlPath @curlArguments }
 }
 
 # The SHA-256 digests that GitHub lists for the assets of the releases that a packager read in this session: the URL of the
@@ -1088,7 +1290,7 @@ function Invoke-CurlDownload {
     # which skipped the exit code check and the fallback. Read the exit code instead.
     $savedEap = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
-    try { & curl.exe @Arguments 2>$null } finally { $ErrorActionPreference = $savedEap }
+    try { Invoke-CurlProtected -Arguments $Arguments 2>$null } finally { $ErrorActionPreference = $savedEap }
     return $LASTEXITCODE
 }
 
@@ -1186,7 +1388,7 @@ function Invoke-QueryCurl {
     $all = @('--connect-timeout', [string]$script:QueryCurlConnectSec, '--max-time', [string]$script:QueryCurlMaxTimeSec) + $flat.ToArray()
     $savedEap = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
-    try { & curl.exe @all } finally { $ErrorActionPreference = $savedEap }
+    try { Invoke-CurlProtected -Arguments $all } finally { $ErrorActionPreference = $savedEap }
     $code = $LASTEXITCODE
     Set-Variable -Name LASTEXITCODE -Value $code -Scope Global
 }
@@ -1548,11 +1750,16 @@ function Invoke-CachedDownload {
     $cacheRoot = Get-SharedDownloadCacheRootSafe -DownloadRoot $DownloadRoot
     if ($cacheRoot) {
         $cached = Join-Path $cacheRoot (Get-SharedDownloadCacheKey -Url $Url -FileName (Split-Path -Leaf $OutFile))
-        Invoke-CachedDownloadToPath -Url $Url -OutFile $cached -Quiet:$Quiet
-        Copy-Item -LiteralPath $cached -Destination $OutFile -Force -ErrorAction Stop
-        # The If-Modified-Since condition reads the file's timestamp, so the
-        # copy must carry the server's Last-Modified time, not the copy time.
-        (Get-Item -LiteralPath $OutFile).LastWriteTimeUtc = (Get-Item -LiteralPath $cached).LastWriteTimeUtc
+        # The lock covers the copy too, so a second run cannot replace the cache file while it is copied.
+        $cacheLock = Enter-FolderLock -Path $cached
+        try {
+            Invoke-CachedDownloadToPath -Url $Url -OutFile $cached -Quiet:$Quiet
+            Copy-Item -LiteralPath $cached -Destination $OutFile -Force -ErrorAction Stop
+            # The If-Modified-Since condition reads the file's timestamp, so the
+            # copy must carry the server's Last-Modified time, not the copy time.
+            (Get-Item -LiteralPath $OutFile).LastWriteTimeUtc = (Get-Item -LiteralPath $cached).LastWriteTimeUtc
+        }
+        finally { Exit-FolderLock -Lock $cacheLock }
         return
     }
     Invoke-CachedDownloadToPath -Url $Url -OutFile $OutFile -Quiet:$Quiet
@@ -1609,6 +1816,19 @@ function Invoke-CachedDownloadToPath {
     .SYNOPSIS
         The conditional download itself, against one concrete path.
     #>
+    param(
+        [Parameter(Mandatory)][string]$Url,
+        [Parameter(Mandatory)][string]$OutFile,
+        [switch]$Quiet
+    )
+
+    # Two runs of the same packager share the cache file and its .refresh side file: the second waits for the first.
+    $cacheLock = Enter-FolderLock -Path $OutFile
+    try { Invoke-CachedDownloadToPathLocked -Url $Url -OutFile $OutFile -Quiet:$Quiet }
+    finally { Exit-FolderLock -Lock $cacheLock }
+}
+
+function Invoke-CachedDownloadToPathLocked {
     param(
         [Parameter(Mandatory)][string]$Url,
         [Parameter(Mandatory)][string]$OutFile,
@@ -2052,19 +2272,7 @@ function Expand-ArchiveBounded {
     $written = New-Object System.Collections.Generic.List[string]
     # One run at a time writes a destination folder: a second run (a version check next to a Stage run) waits for the first, so
     # neither reads a half-written tree.
-    $lockName = 'Global\AppPackager-' + [System.BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash([System.Text.Encoding]::UTF8.GetBytes($root.ToLowerInvariant()))).Replace('-', '').Substring(0, 32)
-    $mutex = $null
-    $held = $false
-    try {
-        $mutex = New-Object System.Threading.Mutex($false, $lockName)
-        try { $held = $mutex.WaitOne([TimeSpan]::FromMinutes(10)) } catch [System.Threading.AbandonedMutexException] { $held = $true }
-        if (-not $held) { throw ('Another run is writing {0}. The wait ended after 10 minutes.' -f $root) }
-    }
-    catch [System.UnauthorizedAccessException] {
-        # A mutex of another account cannot be opened. The run goes on without the lock.
-        Write-Log 'The folder lock belongs to another account; extracting without it.' -Level WARN
-        $held = $false; $mutex = $null
-    }
+    $folderLock = Enter-FolderLock -Path $root
     $zip = $null
     try {
         $zip = [System.IO.Compression.ZipFile]::OpenRead($Path)
@@ -2108,10 +2316,7 @@ function Expand-ArchiveBounded {
     }
     finally {
         if ($zip) { $zip.Dispose() }
-        if ($mutex) {
-            if ($held) { $mutex.ReleaseMutex() }
-            $mutex.Dispose()
-        }
+        Exit-FolderLock -Lock $folderLock
     }
 }
 

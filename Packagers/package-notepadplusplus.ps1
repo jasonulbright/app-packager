@@ -123,7 +123,7 @@ function Get-LatestNotepadPlusPlusVersion {
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch GitHub release info: $GitHubApiUrl" }
 
         $release = Select-GitHubReleaseByAsset -Releases @(ConvertFrom-Json $json) -AssetFilter { $_.name -like $assetPattern }
-        $version = $release.tag_name -replace '^v'
+        $version = Assert-VersionText ($release.tag_name -replace '^v')
 
         $downloadUrl = $null
         foreach ($asset in $release.assets) {

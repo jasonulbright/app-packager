@@ -18,6 +18,8 @@ BeforeAll {
     }
     $script:Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
     Import-Module (Join-Path $script:Root 'Packagers\AppPackagerCommon.psd1') -Force -DisableNameChecking
+    # The local test listener speaks plain http; the https-only rule of ConvertTo-SafeCurlUrl has its own tests.
+    Mock -ModuleName AppPackagerCommon ConvertTo-SafeCurlUrl { param($Url) $Url.Trim() }
 
     function script:Start-TestServer {
         param([scriptblock]$Handler)

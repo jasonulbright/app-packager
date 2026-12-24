@@ -120,7 +120,7 @@ function Get-LatestBitwardenVersion {
         $desktopRelease = $releases | Where-Object { $_.tag_name -match '^desktop-v' -and -not $_.prerelease } | Select-Object -First 1
         if (-not $desktopRelease) { throw "No desktop release found." }
 
-        $version = $desktopRelease.tag_name -replace '^desktop-v', ''
+        $version = Assert-VersionText ($desktopRelease.tag_name -replace '^desktop-v', '')
         if ([string]::IsNullOrWhiteSpace($version)) {
             throw "Could not parse version from GitHub release tag."
         }

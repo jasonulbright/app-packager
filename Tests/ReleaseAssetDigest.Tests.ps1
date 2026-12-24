@@ -4,6 +4,8 @@
 BeforeAll {
     $script:Root = Split-Path -Parent $PSScriptRoot
     Import-Module (Join-Path $script:Root 'Packagers\AppPackagerCommon.psd1') -Force
+    # The local test listener speaks plain http; the https-only rule of ConvertTo-SafeCurlUrl has its own tests.
+    Mock -ModuleName AppPackagerCommon ConvertTo-SafeCurlUrl { param($Url) $Url.Trim() }
     $script:Work = Join-Path ([System.IO.Path]::GetTempPath()) ('asset-digest-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory $script:Work | Out-Null
     $script:Bytes = [byte[]](1..250)

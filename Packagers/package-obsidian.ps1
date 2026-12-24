@@ -137,7 +137,7 @@ function Get-LatestObsidianRelease {
         foreach ($release in $releases) {
             if ($release.prerelease -or $release.draft) { continue }
 
-            $version = [string]$release.tag_name -replace '^v', ''
+            $version = Assert-VersionText ([string]$release.tag_name -replace '^v', '')
             if ([string]::IsNullOrWhiteSpace($version)) { continue }
 
             $asset = $release.assets |

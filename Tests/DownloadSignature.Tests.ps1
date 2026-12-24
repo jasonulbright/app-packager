@@ -10,6 +10,8 @@ BeforeDiscovery {
 BeforeAll {
     $script:Root = Split-Path -Parent $PSScriptRoot
     Import-Module (Join-Path $script:Root 'Packagers\AppPackagerCommon.psd1') -Force
+    # The local test listener speaks plain http; the https-only rule of ConvertTo-SafeCurlUrl has its own tests.
+    Mock -ModuleName AppPackagerCommon ConvertTo-SafeCurlUrl { param($Url) $Url.Trim() }
     $script:Work = Join-Path ([System.IO.Path]::GetTempPath()) ('dl-sig-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory $script:Work | Out-Null
     $script:Signed = (Get-Command pwsh -ErrorAction SilentlyContinue | Select-Object -First 1).Source
