@@ -1064,6 +1064,8 @@ function Invoke-CurlProtected {
         $info = New-Object System.Diagnostics.ProcessStartInfo
         $info.FileName = $CurlPath
         $info.Arguments = (@($curlArguments | ForEach-Object { ConvertTo-CommandLineArgument -Value $_ }) -join ' ')
+        # A relative path in the arguments is relative to the PowerShell location, not to the folder of the process.
+        $info.WorkingDirectory = (Get-Location -PSProvider FileSystem).ProviderPath
         $info.UseShellExecute = $false
         $info.CreateNoWindow = $true
         $info.RedirectStandardInput = $true

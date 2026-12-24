@@ -147,6 +147,21 @@ Describe 'A token reaches the server and not the command line (B2-17)' -Skip:(-n
     }
 }
 
+Describe 'Invoke-CurlProtected runs curl in the PowerShell location' {
+    It 'gives the process the current PowerShell folder as its working folder' {
+        $dir = Join-Path $script:Work ('wd-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        $fake = Join-Path $script:Work 'pwd.cmd'
+        Set-Content -LiteralPath $fake -Encoding ASCII -Value @('@echo off', 'cd')
+        $originalLocation = (Get-Location).ProviderPath
+        $driveLocation = (Get-Location -PSDrive (Split-Path -Qualifier $script:Work).TrimEnd(':')).Path
+        Set-Location -LiteralPath $dir
+        try { $out = InModuleScope AppPackagerCommon -Parameters @{ Fake = $fake } { param($Fake) Invoke-CurlProtected -CurlPath $Fake -Arguments @('-u', 'name:secret') } }
+        finally { Set-Location -LiteralPath $driveLocation; Set-Location -LiteralPath $originalLocation }
+        ($out -join '').Trim() | Should -Be $dir
+    }
+}
+
 Describe 'ConvertTo-CommandLineArgument quotes a value for a Windows command line' {
     It 'gives <Expected> for <Value>' -ForEach @(
         @{ Value = 'plain'; Expected = 'plain' }
