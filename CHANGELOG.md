@@ -2,27 +2,39 @@
 
 ## [Unreleased]
 
+## [2026.12.24.0191] - 2026-12-24
+
+## 49 hardening fixes
+
 ### Fixed
 
 - Refuse a staged installer whose signature is revoked, distrusted or changed after signing.
 - Check each staged installer and record its SHA-256 after a valid signature.
 - Check the file behind a refreshed download by its real extension.
 - Require Microsoft as signer of the Office Deployment Tool in six packagers.
-- Protect the stage folder and refuse a manifest in a folder others can write.
-- Limit ZIP extraction and MSIX manifest reads by entries, size and ratio.
+- Protect the stage folder.
+- Refuse a manifest in a folder that others can write.
+- Limit ZIP extraction by entries, size and ratio.
+- Limit MSIX manifest reads by entries, size and ratio.
 - Escape vendor text in the generated scripts of NVIDIA, OpenShot and Beyond Compare.
 - Stop 7-Zip, expand.exe and child PowerShell runs that wait for input or never end.
-- Pass 7-Zip entry names in a list file and drop the newest-file fallback.
-- Escape the update bootstrap, check the update signer for revocation and run the system PowerShell.
+- Pass 7-Zip entry names in a list file.
+- Drop the newest-file fallback after a 7-Zip extraction.
+- Escape the update bootstrap text.
+- Check the update signer for revocation.
+- Run the update with the system PowerShell.
 - Allow only HTTPS in the installer script downloads and add time limits.
-- Skip a changed or revoked file in the installer folder and rank signed files first.
+- Skip a changed or revoked file in the installer folder.
+- Rank signed files first in the installer folder.
 - Keep curl failures on TLS or certificate errors from falling back to a weaker download.
 - Check the signer of IntuneWinAppUtil by its full name before each run.
-- Pin Dell Command Update to Dell and skip a catalog entry with a bad version.
-- Stop a signing run that never finishes and bound the output of child processes.
+- Pin Dell Command Update to Dell.
+- Skip a Dell catalog entry with a bad version.
+- Stop a signing run that never finishes.
+- Bound the output of child processes.
 - Refuse a second run while a run is in progress, from every start button.
 - Keep the window free during Check ConfigMgr and installer analysis, so Cancel works.
-- Ask before the window closes during a run. The default answer is No.
+- Ask before the window closes during a run, with No as the default.
 - Stop IntuneWinAppUtil and the other child processes of a run when you cancel.
 - Record a cancelled publish, so One Click publishes that version again.
 - Save the history, preference, update cache and window state files safely.
@@ -31,16 +43,19 @@
 - Match each answer in a run prompt to its own question.
 - Show the end of a run on screen even when the summary code fails.
 - Write faults that no handler catches to the log file.
-- Keep the Update Now installer files in your own folder and delete them afterwards.
+- Keep the Update Now installer files in your own folder.
+- Delete the Update Now installer files afterwards.
 - Trust 7-Zip 19.0 or newer with a valid signature, or unsigned in Program Files.
-- Read XML safely and refuse a zip entry text over 1 MB in Installer Analysis.
+- Read XML safely in Installer Analysis.
+- Refuse a zip entry text over 1 MB in Installer Analysis.
 - Accept an existing script signature only from the configured certificate or a trusted chain.
 - Refuse plain http addresses in curl downloads.
 - Pass GitHub tokens and API keys to curl through standard input, not the command line.
 - Check scraped version text before it becomes a folder, file or command text.
 - Stop a pattern that reads vendor text after a time limit in five packagers.
 - Lock the shared download cache, Microsoft 365 and Dell catalog folders against a second run.
-- Store the TeamViewer API token with DPAPI and protect an old plain token on read.
+- Store the TeamViewer API token with DPAPI.
+- Protect an old plain TeamViewer token on read.
 - Keep the log of a second instance when a batch run names an existing log.
 
 ## [2026.12.20.0190] - 2026-12-20
