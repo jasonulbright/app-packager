@@ -3822,8 +3822,8 @@ function ConvertTo-SuiteCsvSafeValue {
         Makes a text safe for a spreadsheet: a cell that starts like a formula gets a quote in front.
     .DESCRIPTION
         A text that starts with =, @, + or -, after any spaces and control characters, or with a tab, a carriage return or a
-        line feed, is read by Excel as a formula. A plain number, such as -5 or +1.5, is not a formula and stays. Null gives an
-        empty string.
+        line feed, is read by Excel as a formula. A plain number, such as -5, +1.5 or -1,5, is not a formula and stays. A sign
+        with nothing after it, such as the - of an empty value, is not a formula and stays. Null gives an empty string.
     #>
     param([AllowNull()]$Value)
     if ($null -eq $Value) { return '' }
@@ -3835,7 +3835,11 @@ function ConvertTo-SuiteCsvSafeValue {
     $first = $core[0]
     if ($first -eq [char]'=' -or $first -eq [char]'@') { return ("'" + $text) }
     if ($first -eq [char]'+' -or $first -eq [char]'-') {
-        if ($core -match '^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$') { return $text }
+        # A sign alone has no operand, so a spreadsheet reads it as text.
+        if ($core.Length -eq 1) { return $text }
+        # A number: one sign, then digits, with a point or a comma between digits (the decimal or group separator of any
+        # culture, as in -1,5 or -1.234,56) and an optional exponent. It holds no operator and no name, so it runs nothing.
+        if ($core -match '^[+-](\d+([.,]\d+)*[.,]?|[.,]\d+)([eE][+-]?\d+)?$') { return $text }
         return ("'" + $text)
     }
     return $text
@@ -3847,7 +3851,8 @@ function Export-SuiteCsv {
         Writes objects to a CSV file that is safe to open in a spreadsheet: UTF-8 with a byte order mark, through a temp file and a swap.
     .DESCRIPTION
         Every text cell goes through ConvertTo-SuiteCsvSafeValue. Numbers and other values that are not text stay as they are.
-        Throws when the file cannot be written.
+        Throws when the file cannot be written. The error is the one of the failed step: the cleanup of the temp file writes no
+        error of its own and does not replace it.
     #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseShouldProcessForStateChangingFunctions', '', Justification='Writes one export file that the caller names.')]
     param(
@@ -3867,16 +3872,23 @@ function Export-SuiteCsv {
     $text = ''
     if ($rows) { $text = (@($rows | ConvertTo-Csv -NoTypeInformation -Delimiter $Delimiter) -join "`r`n") + "`r`n" }
     $full = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
-    $dir = Split-Path -Path $full -Parent
-    if ($dir -and -not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop) }
+    # File system calls of .NET only, no provider cmdlet. On Windows PowerShell 5.1, Test-Path writes an error for a path with an
+    # illegal character; in a finally block that error shows on the console and, with the error preference Stop, replaces the
+    # error of the write. Exists returns false for such a path and throws nothing.
+    $dir = [System.IO.Path]::GetDirectoryName($full)
+    if ($dir -and -not [System.IO.Directory]::Exists($dir)) { [void][System.IO.Directory]::CreateDirectory($dir) }
     $temp = '{0}.{1}.tmp' -f $full, [guid]::NewGuid().ToString('N')
     try {
         [System.IO.File]::WriteAllText($temp, $text, (New-Object System.Text.UTF8Encoding($true)))
-        if (Test-Path -LiteralPath $full -PathType Leaf) { [System.IO.File]::Replace($temp, $full, [NullString]::Value) }
+        if ([System.IO.File]::Exists($full)) { [System.IO.File]::Replace($temp, $full, [NullString]::Value) }
         else { [System.IO.File]::Move($temp, $full) }
         $temp = $null
     }
-    finally { if ($temp -and (Test-Path -LiteralPath $temp)) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue } }
+    finally {
+        if ($temp) {
+            try { if ([System.IO.File]::Exists($temp)) { [System.IO.File]::Delete($temp) } } catch { $null = $_ }
+        }
+    }
 }
 
 function Get-SuiteStaRelaunchArgument {
