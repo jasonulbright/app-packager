@@ -180,33 +180,41 @@ function Get-AgentRansackMsi {
     Initialize-Folder -Path $BaseDownloadRoot
 
     $msiPath = Join-Path $BaseDownloadRoot ("agentransack_x64_{0}.msi" -f $Archive.Build)
-    if (Test-Path -LiteralPath $msiPath) {
-        Write-Log "Local MSI exists. Skipping download." -Quiet:$Quiet
-        Assert-PayloadIsMsi -Path $msiPath
+    $expandPath = Join-Path $BaseDownloadRoot ("expand-{0}" -f $Archive.Build)
+
+    # A version check and a Stage run use the same expand folder: the second run waits, and then finds the MSI of the first.
+    $expandLock = Enter-FolderLock -Path $expandPath
+    try {
+        if (Test-Path -LiteralPath $msiPath) {
+            Write-Log "Local MSI exists. Skipping download." -Quiet:$Quiet
+            Assert-PayloadIsMsi -Path $msiPath
+            return $msiPath
+        }
+
+        $zipPath = Join-Path $BaseDownloadRoot ("agentransack_x64_msi_{0}.zip" -f $Archive.Build)
+        if (-not (Test-Path -LiteralPath $zipPath)) {
+            Write-Log "Downloading MSI archive..." -Quiet:$Quiet
+            Invoke-DownloadWithRetry -Url $Archive.Url -OutFile $zipPath -Quiet:$Quiet
+        }
+
+        if (Test-Path -LiteralPath $expandPath) { Remove-Item -LiteralPath $expandPath -Recurse -Force -ErrorAction Stop }
+        Initialize-Folder -Path $expandPath
+        Expand-ArchiveBounded -Path $zipPath -DestinationPath $expandPath
+
+        $extracted = Get-ChildItem -LiteralPath $expandPath -Filter '*.msi' -File -Recurse -ErrorAction Stop |
+            Select-Object -First 1
+        if (-not $extracted) { throw "The downloaded archive contained no MSI: $zipPath" }
+
+        Assert-PayloadIsMsi -Path $extracted.FullName
+        Move-Item -LiteralPath $extracted.FullName -Destination $msiPath -Force -ErrorAction Stop
+        Remove-Item -LiteralPath $expandPath -Recurse -Force -ErrorAction SilentlyContinue
+
+        Write-Log "Extracted MSI                : $msiPath" -Quiet:$Quiet
         return $msiPath
     }
-
-    $zipPath = Join-Path $BaseDownloadRoot ("agentransack_x64_msi_{0}.zip" -f $Archive.Build)
-    if (-not (Test-Path -LiteralPath $zipPath)) {
-        Write-Log "Downloading MSI archive..." -Quiet:$Quiet
-        Invoke-DownloadWithRetry -Url $Archive.Url -OutFile $zipPath -Quiet:$Quiet
+    finally {
+        Exit-FolderLock -Lock $expandLock
     }
-
-    $expandPath = Join-Path $BaseDownloadRoot ("expand-{0}" -f $Archive.Build)
-    if (Test-Path -LiteralPath $expandPath) { Remove-Item -LiteralPath $expandPath -Recurse -Force -ErrorAction Stop }
-    Initialize-Folder -Path $expandPath
-    Expand-ArchiveBounded -Path $zipPath -DestinationPath $expandPath
-
-    $extracted = Get-ChildItem -LiteralPath $expandPath -Filter '*.msi' -File -Recurse -ErrorAction Stop |
-        Select-Object -First 1
-    if (-not $extracted) { throw "The downloaded archive contained no MSI: $zipPath" }
-
-    Assert-PayloadIsMsi -Path $extracted.FullName
-    Move-Item -LiteralPath $extracted.FullName -Destination $msiPath -Force -ErrorAction Stop
-    Remove-Item -LiteralPath $expandPath -Recurse -Force -ErrorAction SilentlyContinue
-
-    Write-Log "Extracted MSI                : $msiPath" -Quiet:$Quiet
-    return $msiPath
 }
 
 

@@ -138,8 +138,9 @@ function Get-LatestRdmRelease {
 
         $map = @{}
         foreach ($line in $lines) {
-            if ($line -match '^\s*(?<key>[A-Za-z0-9_.]+)\s*=\s*(?<value>.+?)\s*$') {
-                $map[$matches['key']] = $matches['value']
+            $lineMatch = (New-BoundedRegex -Pattern '^\s*(?<key>[A-Za-z0-9_.]+)\s*=\s*(?<value>.+?)\s*$' -Options IgnoreCase).Match([string]$line)
+            if ($lineMatch.Success) {
+                $map[$lineMatch.Groups['key'].Value] = $lineMatch.Groups['value'].Value
             }
         }
 

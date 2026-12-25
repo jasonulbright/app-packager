@@ -1123,7 +1123,7 @@ function Get-ImpSetupFile {
 
     $found = & $findFile (Get-ImpFirstToken -CommandLine $InstallCommand)
     if ($found) { return $found }
-    foreach ($match in [regex]::Matches($InstallCommand, '(?i)"([^"]+\.(?:msi|msp|exe|bat|cmd|ps1|vbs))"|(\S+\.(?:msi|msp|exe|bat|cmd|ps1|vbs))')) {
+    foreach ($match in [regex]::Matches($InstallCommand, '(?i)"([^"]+\.(?:msi|msp|exe|bat|cmd|ps1|vbs))"|(\S+\.(?:msi|msp|exe|bat|cmd|ps1|vbs))', [System.Text.RegularExpressions.RegexOptions]::None, [TimeSpan]::FromSeconds(5))) {
         $found = & $findFile ($match.Groups[1].Value + $match.Groups[2].Value)
         if ($found) { return $found }
     }
@@ -1557,13 +1557,15 @@ function Convert-CMApplicationToIntune {
         [switch]$Publish,
         [string]$TenantId = '',
         [string]$ClientId = '',
-        [string]$ClientSecret = '',
+        # A SecureString or a text; it goes to Publish-IntuneWin32App as it is.
+        [AllowNull()][object]$ClientSecret = '',
         [ValidateSet('Commercial', 'USGov', 'USGovDoD')][string]$Cloud = 'Commercial',
         [string]$Xml = ''
     )
 
     if ($Publish -and -not $Package) { $Package = $true }
-    if ($Publish -and -not ($TenantId -and $ClientId -and $ClientSecret)) { throw '-Publish needs TenantId, ClientId and ClientSecret.' }
+    $hasSecret = ($ClientSecret -is [System.Security.SecureString] -and $ClientSecret.Length -gt 0) -or ($ClientSecret -is [string] -and -not [string]::IsNullOrEmpty($ClientSecret))
+    if ($Publish -and -not ($TenantId -and $ClientId -and $hasSecret)) { throw '-Publish needs TenantId, ClientId and ClientSecret.' }
     Initialize-CMImportDependencies
     $fromSite = (-not $Xml)
     if ($fromSite) {

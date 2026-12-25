@@ -152,7 +152,7 @@ function Resolve-CalibriteRelease {
 
         if (-not $asset) { throw "Release $($release.tag_name) has no Windows Setup asset." }
 
-        $version = [regex]::Match($asset.name, '(?<ver>\d+(?:\.\d+)+)').Groups['ver'].Value
+        $version = (New-BoundedRegex -Pattern '(?<ver>\d+(?:\.\d+)+)').Match($asset.name).Groups['ver'].Value
         if ([string]::IsNullOrWhiteSpace($version)) { throw "Could not parse a version from asset name: $($asset.name)" }
 
         Write-Log "Latest Calibrite version     : $version" -Quiet:$Quiet

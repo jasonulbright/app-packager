@@ -141,7 +141,7 @@ function Get-LatestKreyaRelease {
         $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the Kreya download page: $DownloadPageUrl" }
 
-        $rx = [regex]('(?i)(?<url>https://[^"'' ]*/(?<ver>\d+(?:\.\d+)+)/' + [regex]::Escape($MsiFileName) + ')')
+        $rx = New-BoundedRegex -Pattern ('(?i)(?<url>https://[^"'' ]*/(?<ver>\d+(?:\.\d+)+)/' + [regex]::Escape($MsiFileName) + ')')
         $rxMatches = $rx.Matches($html)
         if (-not $rxMatches -or $rxMatches.Count -lt 1) {
             throw "Could not locate a Windows x64 MSI link on the download page."

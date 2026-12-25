@@ -695,7 +695,9 @@ function Get-DiscoveryArpPatterns {
 $script:MecmQualifierPattern = '(?i)(?<![a-z0-9])(exe|msi|x64|x86|arm64|amd64|32-bit|64-bit)(?![a-z0-9])'
 $script:MecmTitleTokenPattern = '\([^)]*\)|\S+'
 # A "." suffix group must not start with a digit, or "2.3D" passes as "2" plus ".3D".
-$script:MecmVersionPattern = 'v?\d+(\.\d+)*([-+_]\w+|\.[a-z_]\w*)*'
+# The group (?>...) does not go back into a suffix: "_" is a separator and also a word character, and without the group a
+# title such as "1_a_a_a_a!" is tried in every division, which doubles the time for each "_a".
+$script:MecmVersionPattern = 'v?\d+(\.\d+)*(?>[-+_]\w+|\.[a-z_]\w*)*'
 # PowerShell -match, -like and -replace fold case with the current culture;
 # under tr-TR "MSI" does not match "msi".
 $script:MecmRegexOptions = [System.Text.RegularExpressions.RegexOptions]'IgnoreCase, CultureInvariant'
@@ -830,7 +832,7 @@ function Test-MecmApplicationTitle {
             if ((Test-MecmQualifierWord $words[$next]) -and (Test-MecmQualifierWord $token)) {
                 if (Test-MecmQualifierEqual -Word $words[$next] -Token $token) { $next++; continue }
             }
-            $continuation = if ([regex]::IsMatch($words[$next], '\d$')) { '(?<version>(\.\d+)+([-+_]\w+|\.[a-z_]\w*)*)?' } else { '' }
+            $continuation = if ([regex]::IsMatch($words[$next], '\d$')) { '(?<version>(\.\d+)+(?>[-+_]\w+|\.[a-z_]\w*)*)?' } else { '' }
             $wordMatch = [regex]::Match($token, ('^' + [regex]::Escape($words[$next]) + $continuation + $arch + '$'), $script:MecmRegexOptions)
             if ($wordMatch.Success) {
                 $next++
@@ -997,7 +999,7 @@ function Get-MecmTitleExtraWordCount {
     param([Parameter(Mandatory)][string]$CMName, [Parameter(Mandatory)][AllowEmptyString()][string]$Title)
     $lead = $CMName.Trim()
     if (-not $Title.StartsWith($lead, [System.StringComparison]::OrdinalIgnoreCase)) { return 0 }
-    $inner = '^(x64|x86|arm64|amd64|32-bit|64-bit|exe|msi|v?\d+([.\-+_]\w+)*|[a-z]{2}-[a-z]{2}|latest)$'
+    $inner = '^(x64|x86|arm64|amd64|32-bit|64-bit|exe|msi|v?\d+(?>[.\-+_]\w+)*|[a-z]{2}-[a-z]{2}|latest)$'
     $extra = 0
     foreach ($m in [regex]::Matches($Title.Substring($lead.Length), '\([^)]*\)|\S+')) {
         $t = $m.Value
@@ -1006,7 +1008,7 @@ function Get-MecmTitleExtraWordCount {
             if (@($words | Where-Object { $_ -notmatch $inner }).Count -gt 0) { $extra++ }
             continue
         }
-        if ($t -match '^-?(x64|x86|arm64|amd64|latest)?$' -or $t -match '^-?v?\d+([.\-+_]\w+)*$') { continue }
+        if ($t -match '^-?(x64|x86|arm64|amd64|latest)?$' -or $t -match '^-?v?\d+(?>[.\-+_]\w+)*$') { continue }
         $extra++
     }
     return $extra

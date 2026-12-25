@@ -149,7 +149,7 @@ function Get-LatestAwsVpnClientVersion {
         $headers = (Invoke-QueryCurl -L --fail --silent --show-error --head $MsiDownloadUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to query installer headers: $MsiDownloadUrl" }
 
-        $m = [regex]::Match($headers, '(?im)^\s*x-amz-meta-version\s*:\s*(?<ver>[0-9][0-9.]*)\s*$')
+        $m = (New-BoundedRegex -Pattern '(?im)^\s*x-amz-meta-version\s*:\s*(?<ver>[0-9][0-9.]*)\s*$').Match($headers)
         if (-not $m.Success) { throw "Response carried no x-amz-meta-version header." }
 
         $version = $m.Groups['ver'].Value

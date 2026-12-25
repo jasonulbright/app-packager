@@ -2823,7 +2823,8 @@ function Compare-SemVer {
         # build stamp such as 20250101000000 is above it.
         $reduce = {
             param([string]$v)
-            $v = ((($v -replace '[+-].*$', '') -replace '[A-Za-z]+$', '') -replace '^((\d+\.){3}\d+)\..*$', '$1') -replace '^(\d+)$', '$1.0'
+            $v = [regex]::Replace(($v -replace '[+-].*$', ''), '[A-Za-z]+$', '', [System.Text.RegularExpressions.RegexOptions]::None, [TimeSpan]::FromSeconds(5))
+            $v = ($v -replace '^((\d+\.){3}\d+)\..*$', '$1') -replace '^(\d+)$', '$1.0'
             if ($v -notmatch '^\d+(\.\d+){1,3}$') { throw 'not a version' }
             $parts = @($v -split '\.' | ForEach-Object { [decimal]$_ })
             ,$parts
@@ -4068,10 +4069,13 @@ function Get-SevenZipPathForContext {
 }
 
 function Get-IntunePublishConfigForContext {
-    # Decrypts the stored client secret (DPAPI, current Windows user)
-    # just-in-time. Returns $null when publishing is off or incomplete,
-    # so callers can pass the result straight through. Target is the run's
-    # destination; empty means the One Click destination.
+    # Reads the stored client secret (DPAPI, current Windows user) as a
+    # SecureString: no plain copy stays in the run context, and
+    # Get-MsGraphToken makes the plain text for the token request only.
+    # Returns $null when publishing is off or incomplete, or when this
+    # user cannot read the secret, so callers can pass the result straight
+    # through. Target is the run's destination; empty means the One Click
+    # destination.
     param($Prefs = $script:Prefs, [AllowEmptyString()][string]$Target = '')
     try {
         $i = $Prefs.Intune
@@ -4084,11 +4088,8 @@ function Get-IntunePublishConfigForContext {
             [string]::IsNullOrWhiteSpace([string]$i.ClientId) -or
             [string]::IsNullOrWhiteSpace([string]$i.ClientSecretProtected)) { return $null }
         $sec = ConvertTo-SecureString -String ([string]$i.ClientSecretProtected) -ErrorAction Stop
-        $ptr = [Runtime.InteropServices.Marshal]::SecureStringToGlobalAllocUnicode($sec)
-        try { $plain = [Runtime.InteropServices.Marshal]::PtrToStringUni($ptr) }
-        finally { [Runtime.InteropServices.Marshal]::ZeroFreeGlobalAllocUnicode($ptr) }
         $cloud = switch ([string]$i.Cloud) { 'USGov' { 'USGov' } 'USGovDoD' { 'USGovDoD' } default { 'Commercial' } }
-        return @{ TenantId = [string]$i.TenantId; ClientId = [string]$i.ClientId; ClientSecret = $plain; Cloud = $cloud; MinimumWindowsRelease = [string]$i.MinimumWindowsRelease
+        return @{ TenantId = [string]$i.TenantId; ClientId = [string]$i.ClientId; ClientSecret = $sec; Cloud = $cloud; MinimumWindowsRelease = [string]$i.MinimumWindowsRelease
             AcceptedRequirementDrops = @(@($i.AcceptedRequirementDrops) | Where-Object { $_ } | ForEach-Object { [string]$_ }) }
     } catch { return $null }
 }

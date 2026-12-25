@@ -1071,6 +1071,23 @@ function Get-ZipEntryPathByPattern {
     }
 }
 
+# The time limit of a pattern that this module runs on the text of an installer.
+$script:RegexTimeout = [TimeSpan]::FromSeconds(5)
+
+function Get-IaBoundedMatch {
+    <#
+    .SYNOPSIS
+        Runs a pattern on a text of an installer with a time limit. Returns the match, or an empty match after the time limit.
+    #>
+    param(
+        [AllowNull()][AllowEmptyString()][string]$Text,
+        [Parameter(Mandatory)][string]$Pattern,
+        [System.Text.RegularExpressions.RegexOptions]$Options = [System.Text.RegularExpressions.RegexOptions]::None
+    )
+    try { return [regex]::Match([string]$Text, $Pattern, $Options, $script:RegexTimeout) }
+    catch [System.Text.RegularExpressions.RegexMatchTimeoutException] { return [System.Text.RegularExpressions.Match]::Empty }
+}
+
 function ConvertFrom-PsadtDeployApplication {
     <#
     .SYNOPSIS
@@ -1108,7 +1125,7 @@ function ConvertFrom-PsadtDeployApplication {
         ScriptAuthor  = '(?im)^\s*\[String\]\s*\$appScriptAuthor\s*=\s*[''"]([^''"]*)[''"]'
     }
     foreach ($key in $v3Patterns.Keys) {
-        $m = [regex]::Match($ScriptText, $v3Patterns[$key])
+        $m = Get-IaBoundedMatch -Text $ScriptText -Pattern $v3Patterns[$key]
         if ($m.Success) { $result[$key] = $m.Groups[1].Value }
     }
 
@@ -1126,7 +1143,7 @@ function ConvertFrom-PsadtDeployApplication {
     }
     foreach ($key in $v4Patterns.Keys) {
         if ($result[$key]) { continue }   # v3 match takes precedence
-        $m = [regex]::Match($ScriptText, $v4Patterns[$key])
+        $m = Get-IaBoundedMatch -Text $ScriptText -Pattern $v4Patterns[$key]
         if ($m.Success) { $result[$key] = $m.Groups[1].Value }
     }
 
@@ -1177,7 +1194,7 @@ function Get-PsadtMetadata {
         if ($v4ManifestPath) {
             $psd1Text = Get-ZipEntryText -Path $Path -EntryName $v4ManifestPath
             if ($psd1Text) {
-                $m = [regex]::Match($psd1Text, "(?im)^\s*ModuleVersion\s*=\s*['""]([^'""]+)['""]")
+                $m = Get-IaBoundedMatch -Text $psd1Text -Pattern "(?im)^\s*ModuleVersion\s*=\s*['""]([^'""]+)['""]"
                 if ($m.Success) { $toolkitVersion = $m.Groups[1].Value }
             }
         }
@@ -2349,7 +2366,8 @@ function Get-PeRequestedExecutionLevel {
         $bytes = Get-PeResourceData -Path $Path -Type 24 -MaxSize 1MB
         if (-not $bytes) { return '' }
         $text = [System.Text.Encoding]::UTF8.GetString($bytes)
-        if ($text -match 'requestedExecutionLevel[^>]*\blevel\s*=\s*["'']([A-Za-z]+)["'']') { return $Matches[1] }
+        $level = Get-IaBoundedMatch -Text $text -Pattern 'requestedExecutionLevel[^>]*\blevel\s*=\s*["'']([A-Za-z]+)["'']' -Options IgnoreCase
+        if ($level.Success) { return $level.Groups[1].Value }
         return ''
     }
     catch { return '' }
@@ -3608,7 +3626,9 @@ function ConvertTo-InnoWindowsPath {
     $braceMark = [string][char]1
     $text = $Path.Replace('{{', $braceMark)
     if ($AppDir) { $text = [regex]::Replace($text, '(?i)\{app\}', { param($m) $AppDir }.GetNewClosure()) }
-    $text = [regex]::Replace($text, '\{%([^}|]+)(?:\|[^}]*)?\}', { param($m) '%' + $m.Groups[1].Value + '%' })
+    # After the time limit the text keeps its {%NAME} constants.
+    try { $text = [regex]::Replace($text, '\{%([^}|]+)(?:\|[^}]*)?\}', [System.Text.RegularExpressions.MatchEvaluator]{ param($m) '%' + $m.Groups[1].Value + '%' }, [System.Text.RegularExpressions.RegexOptions]::None, $script:RegexTimeout) }
+    catch [System.Text.RegularExpressions.RegexMatchTimeoutException] { $null = $_ }
     $text = [regex]::Replace($text, '\{([A-Za-z0-9]+)\}', {
         param($m)
         $key = $m.Groups[1].Value.ToLowerInvariant()
@@ -5365,10 +5385,13 @@ function Get-PayloadContents {
                     $attr = $Matches[1]
                     $size = [long]$Matches[2]
                     $name = $Matches[3].Trim()
-                } elseif ($line -match '^\s+(\.+|D\.+|[\.A-Z]+)\s+(\d+)\s+\d*\s+(.+)$') {
-                    $attr = $Matches[1]
-                    $size = [long]$Matches[2]
-                    $name = $Matches[3].Trim()
+                } else {
+                    $noDate = Get-IaBoundedMatch -Text $line -Pattern '^\s+(\.+|D\.+|[\.A-Z]+)\s+(\d+)\s+\d*\s+(.+)$' -Options IgnoreCase
+                    if ($noDate.Success) {
+                        $attr = $noDate.Groups[1].Value
+                        $size = [long]$noDate.Groups[2].Value
+                        $name = $noDate.Groups[3].Value.Trim()
+                    }
                 }
                 if ($name) {
                     $results += [PSCustomObject]@{

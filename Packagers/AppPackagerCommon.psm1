@@ -364,7 +364,7 @@ function Select-GitHubReleaseWithAsset {
             Sort-Object -Property @{ Expression = { $d = [datetime]::MinValue; if ([datetime]::TryParse([string]$_.published_at, [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AdjustToUniversal, [ref]$d)) { $d } else { [datetime]::MinValue } }; Descending = $true })
     $skipped = New-Object System.Collections.Generic.List[string]
     foreach ($release in $ordered) {
-        $asset = @($release.assets | Where-Object { $_ -and ([string]$_.name) -match $AssetPattern }) | Select-Object -First 1
+        $asset = @($release.assets | Where-Object { $_ -and (Test-BoundedMatch -Text ([string]$_.name) -Pattern $AssetPattern) }) | Select-Object -First 1
         $version = ([string]$release.tag_name) -replace '^v', ''
         if ($asset) {
             Register-ReleaseAssetDigest -Release $release
@@ -895,6 +895,31 @@ function Unprotect-AppPackagerSecret {
     catch { return '' }
 }
 
+function ConvertFrom-SecretParameter {
+    <#
+    .SYNOPSIS
+        Gives the plain text of a secret parameter. The parameter is a SecureString or a text. Throws for an empty secret and for
+        another type.
+
+    .DESCRIPTION
+        A caller passes a SecureString, which Windows keeps protected in memory (DPAPI) until the request that needs the text. A
+        plain text is still accepted, so a script of an earlier version keeps working.
+    #>
+    param([AllowNull()]$Secret, [string]$Name = 'ClientSecret')
+
+    if ($Secret -is [System.Security.SecureString]) {
+        if ($Secret.Length -eq 0) { throw ('-{0} is empty.' -f $Name) }
+        $pointer = [Runtime.InteropServices.Marshal]::SecureStringToGlobalAllocUnicode($Secret)
+        try { return [Runtime.InteropServices.Marshal]::PtrToStringUni($pointer) }
+        finally { [Runtime.InteropServices.Marshal]::ZeroFreeGlobalAllocUnicode($pointer) }
+    }
+    if ($Secret -is [string]) {
+        if ([string]::IsNullOrEmpty($Secret)) { throw ('-{0} is empty.' -f $Name) }
+        return [string]$Secret
+    }
+    throw ('-{0} takes a SecureString or a text.' -f $Name)
+}
+
 function New-BoundedRegex {
     <#
     .SYNOPSIS
@@ -911,6 +936,29 @@ function New-BoundedRegex {
         [double]$TimeoutSeconds = 5
     )
     return (New-Object System.Text.RegularExpressions.Regex($Pattern, $Options, [TimeSpan]::FromSeconds($TimeoutSeconds)))
+}
+
+# The time limit of a pattern that this module runs on a text from outside (a vendor page, a ConfigMgr object, a command line).
+$script:RegexTimeout = [TimeSpan]::FromSeconds(5)
+
+function Test-BoundedMatch {
+    <#
+    .SYNOPSIS
+        Tests a text against a pattern with a time limit. Use it in place of -match for a text from the network.
+
+    .DESCRIPTION
+        The -match operator has no time limit. This function ignores case as -match does (-CaseSensitive keeps the case) and
+        throws System.Text.RegularExpressions.RegexMatchTimeoutException after TimeoutSeconds seconds. It does not set $Matches:
+        use New-BoundedRegex when the groups are necessary. $null is an empty text.
+    #>
+    param(
+        [AllowNull()][AllowEmptyString()][string]$Text,
+        [Parameter(Mandatory)][string]$Pattern,
+        [switch]$CaseSensitive,
+        [double]$TimeoutSeconds = 5
+    )
+    $options = if ($CaseSensitive) { [System.Text.RegularExpressions.RegexOptions]::None } else { [System.Text.RegularExpressions.RegexOptions]::IgnoreCase }
+    return [regex]::IsMatch([string]$Text, $Pattern, $options, [TimeSpan]::FromSeconds($TimeoutSeconds))
 }
 
 # One lock for each shared folder. The name comes from the full path, so every run that writes the folder uses the same lock.
@@ -1038,8 +1086,8 @@ function ConvertTo-CommandLineArgument {
     param([AllowEmptyString()][string]$Value)
     if ($Value -eq '') { return '""' }
     if ($Value -notmatch '[\s"]') { return $Value }
-    $escaped = [regex]::Replace($Value, '(\\*)"', '$1$1\"')
-    $escaped = [regex]::Replace($escaped, '(\\+)$', '$1$1')
+    $escaped = [regex]::Replace($Value, '(\\*)"', '$1$1\"', [System.Text.RegularExpressions.RegexOptions]::None, $script:RegexTimeout)
+    $escaped = [regex]::Replace($escaped, '(\\+)$', '$1$1', [System.Text.RegularExpressions.RegexOptions]::None, $script:RegexTimeout)
     return '"' + $escaped + '"'
 }
 
@@ -4206,8 +4254,8 @@ function Format-ApplicationTitleArchitecture {
     #>
     param([Parameter(Mandatory)][string]$Title, [bool]$Append = $true)
     $tag = '\(\s*(?:x64|x86|arm64|arm|32-bit|64-bit)\s*\)'
-    $result = [regex]::Replace($Title, '(' + $tag + ')(\s+\1)+', '$1', 'IgnoreCase')
-    if (-not $Append) { $result = [regex]::Replace($result, '\s*' + $tag + '\s*$', '', 'IgnoreCase') }
+    $result = [regex]::Replace($Title, '(' + $tag + ')(\s+\1)+', '$1', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase, $script:RegexTimeout)
+    if (-not $Append) { $result = [regex]::Replace($result, '\s*' + $tag + '\s*$', '', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase, $script:RegexTimeout) }
     return $result.Trim()
 }
 
@@ -4223,7 +4271,8 @@ function Get-PackagedApplicationName {
     $pattern = '(?<![\w.])v?' + [regex]::Escape($Version) + '(?![\w.])'
     if ($Mode -eq 'IncludeVersion' -and [regex]::IsMatch($AppName, $pattern, 'IgnoreCase')) { return $AppName }
     $baseName = [regex]::Replace($AppName, $pattern, '', 'IgnoreCase')
-    $baseName = $baseName -replace '\(\s*\)', '' -replace '\s+-\s+(?=\(|$)', ' ' -replace '\s{2,}', ' '
+    $baseName = $baseName -replace '\(\s*\)', ''
+    $baseName = [regex]::Replace($baseName, '\s+-\s+(?=\(|$)', ' ', [System.Text.RegularExpressions.RegexOptions]::IgnoreCase, $script:RegexTimeout) -replace '\s{2,}', ' '
     $baseName = $baseName.Trim().TrimEnd('-').Trim()
     if (-not $baseName) { throw 'Application title cannot consist only of its version.' }
     if ($Mode -eq 'IncludeVersion') { return "$baseName - $Version" }
@@ -5638,7 +5687,7 @@ function ConvertTo-SupersedenceVersionText {
     $text = [regex]::Replace(([string]$Value).Trim(), '[+-].*$', '')
     Import-SupersedenceVersionRule
     $text = Remove-VersionPreReleaseWord -Version $text
-    $text = [regex]::Replace($text, '[A-Za-z]+$', '').TrimEnd()
+    $text = [regex]::Replace($text, '[A-Za-z]+$', '', [System.Text.RegularExpressions.RegexOptions]::None, $script:RegexTimeout).TrimEnd()
     $text = [regex]::Replace($text, '^((\d+\.){3}\d+)\..*$', '$1')
     return [regex]::Replace($text, '^(\d+)$', '$1.0')
 }
@@ -6669,7 +6718,7 @@ function ConvertFrom-CMEncodedScriptBody {
     #>
     param([Parameter(Mandatory)][AllowEmptyString()][string]$Body)
 
-    $match = [regex]::Match($Body, '#\s*ENCODEDSCRIPT\s*#.*?script block\s*#(?<payload>[A-Za-z0-9+/=\s]+?)#\s*ENCODEDSCRIPT\s*#', 'Singleline, IgnoreCase')
+    $match = [regex]::Match($Body, '#\s*ENCODEDSCRIPT\s*#.*?script block\s*#(?<payload>[A-Za-z0-9+/=\s]+?)#\s*ENCODEDSCRIPT\s*#', ([System.Text.RegularExpressions.RegexOptions]'Singleline, IgnoreCase'), $script:RegexTimeout)
     if ($match.Success) {
         $payload = ($match.Groups['payload'].Value -replace '\s', '')
         try {
@@ -12232,11 +12281,15 @@ function Get-MsGraphToken {
     <#
     .SYNOPSIS
         Acquires an app-only Graph token through the client-credentials flow.
+
+    .DESCRIPTION
+        ClientSecret is a SecureString or a text. The app passes a SecureString; the plain text exists only in the body of the
+        token request.
     #>
     param(
         [Parameter(Mandatory)][string]$TenantId,
         [Parameter(Mandatory)][string]$ClientId,
-        [Parameter(Mandatory)][string]$ClientSecret,
+        [Parameter(Mandatory)][ValidateNotNullOrEmpty()][object]$ClientSecret,
         [ValidateSet('Commercial', 'USGov', 'USGovDoD')][string]$Cloud = 'Commercial'
     )
 
@@ -12244,7 +12297,7 @@ function Get-MsGraphToken {
     $resp = Invoke-RestMethod -Method Post -Uri "$($endpoints.AuthorityHost)/$TenantId/oauth2/v2.0/token" -Body @{
         grant_type    = 'client_credentials'
         client_id     = $ClientId
-        client_secret = $ClientSecret
+        client_secret = (ConvertFrom-SecretParameter -Secret $ClientSecret -Name 'ClientSecret')
         scope         = $endpoints.GraphScope
     } -ErrorAction Stop
     if (-not $resp.access_token) { throw 'Token endpoint returned no access_token.' }
@@ -13182,7 +13235,8 @@ function Publish-IntuneWin32App {
     param(
         [Parameter(Mandatory)][string]$TenantId,
         [Parameter(Mandatory)][string]$ClientId,
-        [Parameter(Mandatory)][string]$ClientSecret,
+        # A SecureString or a text; it goes to Get-MsGraphToken as it is.
+        [Parameter(Mandatory)][ValidateNotNullOrEmpty()][object]$ClientSecret,
         [Parameter(Mandatory)][string]$IntuneWinPath,
         [Parameter(Mandatory)][pscustomobject]$Manifest,
         [AllowEmptyString()][string]$Description = '',

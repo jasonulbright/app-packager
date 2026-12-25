@@ -189,7 +189,7 @@ function Resolve-BleachBitInstallerUrl {
     try {
         $html = (Invoke-QueryCurl -L --fail --silent --show-error -A "Mozilla/5.0" (ConvertTo-SafeCurlUrl $interstitial)) -join "`n"
         if ($LASTEXITCODE -eq 0) {
-            $m = [regex]::Match($html, 'https?://[^"'' ]*?' + [regex]::Escape($FileName))
+            $m = (New-BoundedRegex -Pattern ('https?://[^"'' ]*?' + [regex]::Escape($FileName))).Match($html)
             if ($m.Success -and $m.Value -ne $interstitial) {
                 Write-Log "Resolved installer URL       : $($m.Value)" -Quiet:$Quiet
                 return $m.Value

@@ -130,7 +130,7 @@ function Get-JabraDirectVersionFromPage {
     #>
     param([Parameter(Mandatory)][AllowEmptyString()][string]$Html)
 
-    $m = [regex]::Match($Html, 'data-testid="release-version"[^>]*>\s*(?<ver>\d+\.\d+\.\d+)\s*<')
+    $m = (New-BoundedRegex -Pattern 'data-testid="release-version"[^>]*>\s*(?<ver>\d+\.\d+\.\d+)\s*<').Match($Html)
     if (-not $m.Success) { return $null }
     return $m.Groups['ver'].Value
 }

@@ -136,8 +136,9 @@ function Get-LatestNvdaRelease {
 
         $fields = @{}
         foreach ($line in $lines) {
-            if ($line -match '^\s*(?<k>[A-Za-z]+)\s*:\s*(?<v>.+?)\s*$') {
-                $fields[$matches['k']] = $matches['v']
+            $lineMatch = (New-BoundedRegex -Pattern '^\s*(?<k>[A-Za-z]+)\s*:\s*(?<v>.+?)\s*$' -Options IgnoreCase).Match([string]$line)
+            if ($lineMatch.Success) {
+                $fields[$lineMatch.Groups['k'].Value] = $lineMatch.Groups['v'].Value
             }
         }
 

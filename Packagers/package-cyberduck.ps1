@@ -134,7 +134,7 @@ function Get-LatestCyberduckRelease {
         $xml = (Invoke-QueryCurl -L --fail --silent --show-error $ChangelogFeedUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the Cyberduck changelog feed." }
 
-        $m = [regex]::Match($xml, '<enclosure[^>]*\burl="(?<url>[^"]*?Cyberduck-Installer-(?<ver>\d+(?:\.\d+)+)\.exe)"')
+        $m = (New-BoundedRegex -Pattern '<enclosure[^>]*\burl="(?<url>[^"]*?Cyberduck-Installer-(?<ver>\d+(?:\.\d+)+)\.exe)"').Match($xml)
         if (-not $m.Success) { throw "Could not locate an installer enclosure in the changelog feed." }
 
         $version = $m.Groups['ver'].Value

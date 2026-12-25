@@ -262,43 +262,51 @@ function Invoke-StageBeyondCompare5 {
 
     # --- Extract installer from ZIP ---
     $extractDir = Join-Path $BaseDownloadRoot "_extracted"
-    if (Test-Path -LiteralPath $extractDir) {
-        Remove-Item -LiteralPath $extractDir -Recurse -Force -ErrorAction SilentlyContinue
+    # A second run deletes and writes the same _extracted folder: this run holds the lock of the folder until the installer is
+    # in the staged folder.
+    $extractLock = Enter-FolderLock -Path $extractDir
+    try {
+        if (Test-Path -LiteralPath $extractDir) {
+            Remove-Item -LiteralPath $extractDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        Expand-ArchiveBounded -Path $localZip -DestinationPath $extractDir
+
+        $exeFiles = @(Get-ChildItem -LiteralPath $extractDir -Filter "*.exe" -Recurse -File)
+        if ($exeFiles.Count -ne 1) {
+            throw "Expected one installer EXE inside $($releaseInfo.FileName), found $($exeFiles.Count)."
+        }
+        $extractedExe = $exeFiles[0]
+        Assert-PayloadIsExecutable -Path $extractedExe.FullName
+        $installerFileName = $extractedExe.Name
+
+        Write-Log "Extracted installer          : $($extractedExe.FullName)"
+
+        # --- Uninstall key from the installer header, all-users branch ---
+        $analysis = Get-InstallerAnalysis -Path $extractedExe.FullName
+        if (@($analysis.InstallModes) -contains 'AllUsers') {
+            $analysis = Set-InstallerAnalysisMode -Analysis $analysis -Mode AllUsers
+        }
+        $decodedKey = [string]$analysis.UninstallRegistryKey
+        if ([string]::IsNullOrWhiteSpace($decodedKey)) {
+            throw "The Beyond Compare 5 installer header names no uninstall registry key; detection cannot be built."
+        }
+        $arpKey = ($decodedKey -replace '^HK(LM|CU):\\', '') -replace '(?i)^SOFTWARE\\WOW6432Node\\', 'SOFTWARE\'
+        $is64Bit = ([string]$analysis.RegistryView -ne '32')
+
+        Write-Log "ARP key                      : $arpKey ($(if ($is64Bit) { '64' } else { '32' })-bit view)"
+        Write-Log ""
+
+        # --- Versioned local content folder ---
+        $localContentPath = Join-Path $BaseDownloadRoot $version
+        Initialize-Folder -Path $localContentPath
+
+        $stagedExe = Join-Path $localContentPath $installerFileName
+        Copy-Item -LiteralPath $extractedExe.FullName -Destination $stagedExe -Force -ErrorAction Stop
+        Write-Log "Copied EXE to staged folder  : $stagedExe"
     }
-    Expand-ArchiveBounded -Path $localZip -DestinationPath $extractDir
-
-    $exeFiles = @(Get-ChildItem -LiteralPath $extractDir -Filter "*.exe" -Recurse -File)
-    if ($exeFiles.Count -ne 1) {
-        throw "Expected one installer EXE inside $($releaseInfo.FileName), found $($exeFiles.Count)."
+    finally {
+        Exit-FolderLock -Lock $extractLock
     }
-    $extractedExe = $exeFiles[0]
-    Assert-PayloadIsExecutable -Path $extractedExe.FullName
-    $installerFileName = $extractedExe.Name
-
-    Write-Log "Extracted installer          : $($extractedExe.FullName)"
-
-    # --- Uninstall key from the installer header, all-users branch ---
-    $analysis = Get-InstallerAnalysis -Path $extractedExe.FullName
-    if (@($analysis.InstallModes) -contains 'AllUsers') {
-        $analysis = Set-InstallerAnalysisMode -Analysis $analysis -Mode AllUsers
-    }
-    $decodedKey = [string]$analysis.UninstallRegistryKey
-    if ([string]::IsNullOrWhiteSpace($decodedKey)) {
-        throw "The Beyond Compare 5 installer header names no uninstall registry key; detection cannot be built."
-    }
-    $arpKey = ($decodedKey -replace '^HK(LM|CU):\\', '') -replace '(?i)^SOFTWARE\\WOW6432Node\\', 'SOFTWARE\'
-    $is64Bit = ([string]$analysis.RegistryView -ne '32')
-
-    Write-Log "ARP key                      : $arpKey ($(if ($is64Bit) { '64' } else { '32' })-bit view)"
-    Write-Log ""
-
-    # --- Versioned local content folder ---
-    $localContentPath = Join-Path $BaseDownloadRoot $version
-    Initialize-Folder -Path $localContentPath
-
-    $stagedExe = Join-Path $localContentPath $installerFileName
-    Copy-Item -LiteralPath $extractedExe.FullName -Destination $stagedExe -Force -ErrorAction Stop
-    Write-Log "Copied EXE to staged folder  : $stagedExe"
 
     $stagedKey = Join-Path $localContentPath $KeyFileName
     Copy-Item -LiteralPath $keySource -Destination $stagedKey -Force -ErrorAction Stop

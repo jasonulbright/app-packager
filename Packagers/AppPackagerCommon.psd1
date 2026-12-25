@@ -20,6 +20,7 @@
         'Protect-AppPackagerSecret'
         'Unprotect-AppPackagerSecret'
         'New-BoundedRegex'
+        'Test-BoundedMatch'
         'Enter-FolderLock'
         'Exit-FolderLock'
         'Initialize-AppPackagerLogging'

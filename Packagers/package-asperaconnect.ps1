@@ -132,7 +132,7 @@ function Get-LatestAsperaConnectRelease {
         $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch Aspera Connect download page: $DownloadPageUrl" }
 
-        $rx = [regex]'href\s*=\s*"(?<url>https?://[^"]*?/(?<file>ibm-aspera-connect_(?<ver>\d+(\.\d+)+)[^"/]*_win32_AMD64\.msi))"'
+        $rx = New-BoundedRegex -Pattern 'href\s*=\s*"(?<url>https?://[^"]*?/(?<file>ibm-aspera-connect_(?<ver>\d+(\.\d+)+)[^"/]*_win32_AMD64\.msi))"'
         $rxMatches = $rx.Matches($html)
         if (-not $rxMatches -or $rxMatches.Count -lt 1) {
             throw "Could not locate a Windows x64 MSI link on the download page."

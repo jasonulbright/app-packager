@@ -165,7 +165,7 @@ function Resolve-DisplayLinkInstallerUrl {
     $nodeHtml = (Invoke-QueryCurl -L --fail --silent --show-error "$nodeUrl`?filetype=exe") -join "`n"
     if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the DisplayLink release page: $nodeUrl" }
 
-    $fileRx = [regex]'(?i)(?<href>/sites/default/files/exe_files/[^"'']+\.exe)'
+    $fileRx = New-BoundedRegex -Pattern '(?i)(?<href>/sites/default/files/exe_files/[^"'']+\.exe)'
     $fileMatch = $fileRx.Match($nodeHtml)
     if (-not $fileMatch.Success) {
         throw "Release page carried no direct installer path: $nodeUrl"

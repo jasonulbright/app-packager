@@ -137,11 +137,7 @@ function Get-SpoManagementShellDownloadInfo {
         $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadCenterUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to query Microsoft Download Center." }
 
-        $jsonMatch = [regex]::Match(
-            $html,
-            'window\.__DLCDetails__=(?<json>\{.*?\})(?=</script>)',
-            [System.Text.RegularExpressions.RegexOptions]::Singleline
-        )
+        $jsonMatch = (New-BoundedRegex -Pattern 'window\.__DLCDetails__=(?<json>\{.*?\})(?=</script>)' -Options Singleline).Match($html)
         if (-not $jsonMatch.Success) {
             throw "Could not find Download Center metadata block."
         }

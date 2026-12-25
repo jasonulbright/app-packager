@@ -158,7 +158,7 @@ function Get-LatestCodeMeterRuntime {
             throw "Could not locate a 'Windows 64-bit' download group."
         }
 
-        $optionRx = [regex]'<option\s+value="(?<id>\d+)"[^>]*>\s*Version\s+(?<ver>\d+\.\d+[a-z]?)'
+        $optionRx = New-BoundedRegex -Pattern '<option\s+value="(?<id>\d+)"[^>]*>\s*Version\s+(?<ver>\d+\.\d+[a-z]?)'
         $options = $optionRx.Matches($group.Groups['body'].Value)
         if (-not $options -or $options.Count -lt 1) {
             throw "The 'Windows 64-bit' group carries no version entries."
@@ -181,7 +181,7 @@ function Get-LatestCodeMeterRuntime {
         $detail = (Invoke-QueryCurl -L --fail --silent --show-error -A $BrowserAgent (ConvertTo-SafeCurlUrl $detailUrl)) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the file detail page: $detailUrl" }
 
-        $linkRx = [regex]'href="(?<href>[^"]*directDownload[^"]*)"'
+        $linkRx = New-BoundedRegex -Pattern 'href="(?<href>[^"]*directDownload[^"]*)"'
         $link = $linkRx.Match($detail)
         if (-not $link.Success) {
             throw "Could not locate a direct-download link on the file detail page: $detailUrl"

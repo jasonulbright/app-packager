@@ -170,7 +170,7 @@ function Get-LatestFreeCadRelease {
         $json = (Invoke-QueryCurl -L --fail --silent --show-error @(Get-GitHubApiCurlArgs) $GitHubApiUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to query GitHub releases API." }
 
-        $release = Select-GitHubReleaseByAsset -Releases @(ConvertFrom-Json $json) -AssetFilter { $_.name -match '(?i)^FreeCAD_.*-Windows-x86_64-.*installer\.exe$' }
+        $release = Select-GitHubReleaseByAsset -Releases @(ConvertFrom-Json $json) -AssetFilter { Test-BoundedMatch -Text $_.name -Pattern '(?i)^FreeCAD_.*-Windows-x86_64-.*installer\.exe$' }
         if ($release.prerelease) { throw "Latest FreeCAD release is flagged prerelease; refusing to stage." }
 
         $version = Assert-VersionText ($release.tag_name -replace '^v', '')
@@ -179,7 +179,7 @@ function Get-LatestFreeCadRelease {
         }
 
         $asset = $release.assets |
-            Where-Object { $_.name -match '(?i)^FreeCAD_.*-Windows-x86_64-.*installer\.exe$' } |
+            Where-Object { Test-BoundedMatch -Text $_.name -Pattern '(?i)^FreeCAD_.*-Windows-x86_64-.*installer\.exe$' } |
             Select-Object -First 1
         if (-not $asset) { throw "No Windows x86_64 installer asset found in the latest release." }
 

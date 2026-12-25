@@ -91,7 +91,7 @@ function Get-LatestTeamsWindowsVersion {
         $rowPattern = '<tr>\s*<td[^>]*>\s*(?<year>\d{4})\s*</td>\s*<td[^>]*>\s*(?<date>.*?)\s*</td>\s*<td[^>]*>\s*(?<version>\d+(?:\.\d+){3})\s*</td>'
         $matches = (New-BoundedRegex -Pattern $rowPattern -Options Singleline).Matches($section)
         foreach ($m in $matches) {
-            $dateText = ([regex]::Replace($m.Groups['date'].Value, '<[^>]+>', '')).Trim()
+            $dateText = ((New-BoundedRegex -Pattern '<[^>]+>').Replace($m.Groups['date'].Value, '')).Trim()
             if ($dateText -notmatch 'rolling out') {
                 $version = $m.Groups['version'].Value
                 Write-Log "Latest Teams Windows version : $version" -Quiet:$Quiet
