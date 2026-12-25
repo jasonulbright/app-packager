@@ -15,6 +15,9 @@ BeforeAll {
     function Invoke-WsusScript {
         param([string[]]$Arguments)
         $missing = Join-Path ([System.IO.Path]::GetTempPath()) ('no-preferences-' + [guid]::NewGuid().ToString('N') + '.json')
+        # The child writes to its error stream when it refuses. With a Stop preference in the caller, Windows PowerShell 5.1
+        # ends this call at the first line of that stream. The preference is Continue in this function only.
+        $ErrorActionPreference = 'Continue'
         $output = & powershell.exe -NoProfile -NonInteractive -File $script:Script @Arguments -PreferencesPath $missing 2>&1
         [pscustomobject]@{ ExitCode = $LASTEXITCODE; Text = (($output | ForEach-Object { [string]$_ }) -join "`n") }
     }
@@ -29,6 +32,13 @@ Describe 'Invoke-AppPackagerWsus.ps1' {
     It 'documents every command in its help' {
         $help = Get-Help $script:Script -Full | Out-String
         foreach ($name in 'List', 'Approve', 'ApproveRemoval', 'Decline', 'Expire', 'ExpireSuperseded', 'Remove', 'CleanUp', 'Export') { $help | Should -Match ('\b' + $name + '\b') }
+    }
+
+    It 'gives the exit code and the text of a refusal when the caller stops on errors' {
+        $ErrorActionPreference = 'Stop'
+        $r = Invoke-WsusScript -Arguments @('Expire', '-Server', 'wsus01.contoso.com')
+        $r.ExitCode | Should -Be 1
+        $r.Text | Should -Match 'needs -UpdateId'
     }
 
     It 'stops with exit code 1 when the command needs an update ID' {

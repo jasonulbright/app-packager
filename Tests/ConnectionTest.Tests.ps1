@@ -56,7 +56,15 @@ BeforeAll {
 AfterAll {
     foreach ($name in $script:Stubs.Keys) {
         if ($script:Earlier.ContainsKey($name)) { Set-Item -Path "function:global:$name" -Value $script:Earlier[$name] }
-        else { Remove-Item -Path "function:global:$name" -ErrorAction SilentlyContinue }
+        else {
+            # Remove-Item with a scope name in a function path removes nothing and gives no error. The path without the
+            # scope name removes the nearest function of that name, so the loop ends when the global function is gone.
+            $tries = 0
+            while ((Test-Path -Path "function:global:$name") -and $tries -lt 5) {
+                Remove-Item -Path "function:$name" -Force -ErrorAction SilentlyContinue
+                $tries++
+            }
+        }
     }
 }
 

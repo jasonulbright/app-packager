@@ -57,6 +57,9 @@ BeforeAll {
         # Runs a packager in its own Windows PowerShell and returns the exit code and the text it wrote.
         param([string]$Name, [string[]]$Arguments)
         $log = Join-Path $TestDrive ('{0}-{1}.log' -f $Name, [guid]::NewGuid().ToString('N'))
+        # A packager that refuses writes to its error stream. With a Stop preference in the caller, Windows PowerShell 5.1
+        # ends this call at the first line of that stream. The preference is Continue in this function only.
+        $ErrorActionPreference = 'Continue'
         $text = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $script:PackagersRoot "$Name.ps1") @Arguments -LogPath $log 2>&1 | Out-String
         return [pscustomobject]@{ ExitCode = $LASTEXITCODE; Text = $text }
     }
@@ -116,6 +119,22 @@ Describe 'The packager <Name> stages from the installer source folder' -ForEach 
         $run = Invoke-Packager -Name $Name -Arguments @('-GetLatestVersionOnly', '-SourceFolder', $folder)
         $run.ExitCode | Should -Be 0
         @($run.Text -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ }) | Should -Contain '1.14.29743'
+    }
+}
+
+Describe 'Invoke-Packager with a caller that stops on errors' {
+    It 'returns the exit code and the text of a packager that refuses' {
+        $ErrorActionPreference = 'Stop'
+        $folder = Join-Path $TestDrive 'stop-missing'
+        $run = Invoke-Packager -Name 'package-tortoisesvn' -Arguments @('-GetLatestVersionOnly', '-SourceFolder', $folder)
+        $run.ExitCode | Should -Be 1
+        $run.Text | Should -BeLike "*not found: $folder*"
+    }
+
+    It 'leaves the preference of the caller as it was' {
+        $ErrorActionPreference = 'Stop'
+        [void](Invoke-Packager -Name 'package-tortoisesvn' -Arguments @('-GetLatestVersionOnly', '-SourceFolder', (Join-Path $TestDrive 'stop-missing-2')))
+        $ErrorActionPreference | Should -Be 'Stop'
     }
 }
 

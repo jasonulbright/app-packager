@@ -14,9 +14,11 @@
 
     Every parameter here overrides the value from the config file.
 
-    The NVD API key is saved protected for the current Windows account
-    (DPAPI) in NVD.ApiKeyProtected. A key typed in NVD.ApiKey is used,
-    protected and removed from NVD.ApiKey on the next run.
+    The NVD API key is saved protected for this computer (DPAPI, local
+    machine scope) in NVD.ApiKeyProtected. Each Windows account on this
+    computer can read it, so a scheduled task can run under another account.
+    A key typed in NVD.ApiKey is used, protected and removed from NVD.ApiKey
+    on the next run. A plain key that cannot be protected stays and is used.
 
 .PARAMETER ConfigPath
     Path to monitor-config.json. Defaults to the file beside this script. A
@@ -73,29 +75,68 @@ if ($SimulateStale -or $OverridesPath) {
 function ConvertTo-MonitorProtectedText {
     <#
     .SYNOPSIS
-        Protects a text for the current Windows account (DPAPI) and returns the protected text. An empty text gives an empty text.
+        Protects a text for this computer (DPAPI, local machine scope) and returns the protected text as hexadecimal digits.
+        Each Windows account on this computer can read it. An empty text gives an empty text.
     #>
-    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingConvertToSecureStringWithPlainText', '', Justification='The text is protected with DPAPI at once.')]
     param([AllowEmptyString()][AllowNull()][string]$Text)
     if ([string]::IsNullOrWhiteSpace($Text)) { return '' }
-    return (ConvertTo-SecureString -String $Text.Trim() -AsPlainText -Force | ConvertFrom-SecureString)
+    # Windows PowerShell 5.1 needs the assembly loaded; PowerShell 7 finds the type without it.
+    try { Add-Type -AssemblyName System.Security -ErrorAction Stop } catch { $null = $_ }
+    $plainBytes = [System.Text.Encoding]::Unicode.GetBytes($Text.Trim())
+    try {
+        $protectedBytes = [System.Security.Cryptography.ProtectedData]::Protect($plainBytes, $null, [System.Security.Cryptography.DataProtectionScope]::LocalMachine)
+        return ([System.BitConverter]::ToString($protectedBytes) -replace '-', '').ToLowerInvariant()
+    }
+    finally { [Array]::Clear($plainBytes, 0, $plainBytes.Length) }
 }
 
 function ConvertFrom-MonitorProtectedText {
     <#
     .SYNOPSIS
-        Gives back the text that ConvertTo-MonitorProtectedText protected for the current Windows account. A text of another
-        account or another computer, or a text that is not protected text, gives an empty text.
+        Gives back the text that ConvertTo-MonitorProtectedText protected on this computer. It also reads a text that an earlier
+        version protected for the current Windows account. A text of another computer, a text that an earlier version protected
+        for another account, or a text that is not protected text, gives an empty text.
     #>
     param([AllowEmptyString()][AllowNull()][string]$Protected)
     if ([string]::IsNullOrWhiteSpace($Protected)) { return '' }
+    $hex = $Protected.Trim()
+    if ($hex -match '\A(?:[0-9a-fA-F]{2})+\z') {
+        try {
+            try { Add-Type -AssemblyName System.Security -ErrorAction Stop } catch { $null = $_ }
+            $protectedBytes = New-Object byte[] ($hex.Length / 2)
+            for ($index = 0; $index -lt $protectedBytes.Length; $index++) { $protectedBytes[$index] = [Convert]::ToByte($hex.Substring($index * 2, 2), 16) }
+            # Windows reads the scope from the protected data: the same call reads the local machine scope and the current user scope.
+            $plainBytes = [System.Security.Cryptography.ProtectedData]::Unprotect($protectedBytes, $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)
+            try { return [System.Text.Encoding]::Unicode.GetString($plainBytes) }
+            finally { [Array]::Clear($plainBytes, 0, $plainBytes.Length) }
+        }
+        catch { <# Not data that this account can read on this computer; the read of the earlier version below is the last attempt. #> $null = $_ }
+    }
     try {
-        $secure = ConvertTo-SecureString -String $Protected.Trim() -ErrorAction Stop
+        $secure = ConvertTo-SecureString -String $hex -ErrorAction Stop
         $pointer = [Runtime.InteropServices.Marshal]::SecureStringToGlobalAllocUnicode($secure)
         try { return [Runtime.InteropServices.Marshal]::PtrToStringUni($pointer) }
         finally { [Runtime.InteropServices.Marshal]::ZeroFreeGlobalAllocUnicode($pointer) }
     }
     catch { return '' }
+}
+
+function Set-MonitorNvdProtectedKey {
+    <#
+    .SYNOPSIS
+        Puts the key, protected for this computer, in NVD.ApiKeyProtected of the config object, with the scope name in
+        NVD.ApiKeyProtectedScope. Makes NVD.ApiKey empty. Does not write the file.
+    #>
+    param([Parameter(Mandatory)]$Nvd, [Parameter(Mandatory)][string]$Key)
+    $newProtected = ConvertTo-MonitorProtectedText -Text $Key
+    if (-not $newProtected) { throw 'Windows gave no protected text.' }
+    # The key must come back from the protected text before the plain key leaves the file.
+    if ((ConvertFrom-MonitorProtectedText -Protected $newProtected) -cne $Key.Trim()) { throw 'The protected text did not give the key back.' }
+    foreach ($pair in @(@('ApiKeyProtected', $newProtected), @('ApiKeyProtectedScope', 'LocalMachine'))) {
+        if ($Nvd.PSObject.Properties[$pair[0]]) { $Nvd.($pair[0]) = $pair[1] }
+        else { $Nvd | Add-Member -NotePropertyName $pair[0] -NotePropertyValue $pair[1] }
+    }
+    if ($Nvd.PSObject.Properties['ApiKey']) { $Nvd.ApiKey = '' }
 }
 
 function Save-MonitorConfig {
@@ -131,10 +172,14 @@ function Get-MonitorNvdApiKey {
 
     .DESCRIPTION
         A key in NVD.ApiKey (plain text, typed by the administrator or left by an earlier version) is used for this run. It is
-        then saved protected in NVD.ApiKeyProtected, and NVD.ApiKey is made empty in the file. When the file cannot be written,
-        the plain key stays and a warning tells it. With no plain key, NVD.ApiKeyProtected is read. A protected key of another
-        account or another computer cannot be read: the run goes on without it and a warning tells it. The key is never written
-        to the output.
+        then saved protected for this computer in NVD.ApiKeyProtected, and NVD.ApiKey is made empty in the file. Each Windows
+        account on this computer can read the protected key. When the key cannot be protected or the file cannot be written,
+        the plain key stays in the file, is used, and a warning tells it.
+
+        With no plain key, NVD.ApiKeyProtected is read. A key that an earlier version protected for the current Windows
+        account is read and then saved protected for this computer; when the file cannot be written, the key is still used.
+        A protected key of another computer, or one that an earlier version protected for another account, cannot be read: the
+        run goes on without it, the file does not change, and a warning tells it. The key is never written to the output.
     #>
     param([AllowNull()]$Config, [Parameter(Mandatory)][string]$ConfigPath)
 
@@ -144,19 +189,17 @@ function Get-MonitorNvdApiKey {
     if ($nvd.PSObject.Properties['ApiKey'] -and $null -ne $nvd.ApiKey) { $plain = ([string]$nvd.ApiKey).Trim() }
     $protected = ''
     if ($nvd.PSObject.Properties['ApiKeyProtected'] -and $null -ne $nvd.ApiKeyProtected) { $protected = ([string]$nvd.ApiKeyProtected).Trim() }
+    $scope = ''
+    if ($nvd.PSObject.Properties['ApiKeyProtectedScope'] -and $null -ne $nvd.ApiKeyProtectedScope) { $scope = ([string]$nvd.ApiKeyProtectedScope).Trim() }
 
     if ($plain) {
         try {
-            $newProtected = ConvertTo-MonitorProtectedText -Text $plain
-            if (-not $newProtected) { throw 'Windows gave no protected text.' }
-            if ($nvd.PSObject.Properties['ApiKeyProtected']) { $nvd.ApiKeyProtected = $newProtected }
-            else { $nvd | Add-Member -NotePropertyName ApiKeyProtected -NotePropertyValue $newProtected }
-            $nvd.ApiKey = ''
+            Set-MonitorNvdProtectedKey -Nvd $nvd -Key $plain
             Save-MonitorConfig -Config $Config -ConfigPath $ConfigPath
-            Write-Host ('[monitor] The NVD API key of the config is now protected for the Windows account {0} (NVD.ApiKeyProtected). Another account cannot read it.' -f [Environment]::UserName)
+            Write-Host '[monitor] The NVD API key of the config is now protected for this computer (NVD.ApiKeyProtected). Each Windows account on this computer can read it.'
         }
         catch {
-            Write-Warning ('The NVD API key of the config could not be protected; the plain key stays in the file. {0}' -f $_.Exception.Message)
+            Write-Warning ('The NVD API key of the config could not be protected; the plain key stays in the file and is used. {0}' -f $_.Exception.Message)
         }
         return $plain
     }
@@ -164,7 +207,19 @@ function Get-MonitorNvdApiKey {
     if ($protected) {
         $key = ConvertFrom-MonitorProtectedText -Protected $protected
         if (-not $key) {
-            Write-Warning 'The NVD API key of the config was protected by another Windows account or on another computer and is not read. Type the key in NVD.ApiKey to save it for this account.'
+            Write-Warning 'The NVD API key of the config was protected on another computer, or by an earlier version for another Windows account, and is not read. Type the key in NVD.ApiKey; the next run protects it for this computer.'
+            return ''
+        }
+        if ($scope -ne 'LocalMachine') {
+            # An earlier version protected the key for one account. This account can read it, so it is saved for the computer.
+            try {
+                Set-MonitorNvdProtectedKey -Nvd $nvd -Key $key
+                Save-MonitorConfig -Config $Config -ConfigPath $ConfigPath
+                Write-Host '[monitor] The NVD API key of the config is now protected for this computer (NVD.ApiKeyProtected). Each Windows account on this computer can read it.'
+            }
+            catch {
+                Write-Warning ('The NVD API key of the config stays protected for this Windows account only; another account cannot read it. {0}' -f $_.Exception.Message)
+            }
         }
         return $key
     }

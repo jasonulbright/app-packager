@@ -9,7 +9,7 @@
 - Put a time limit on the patterns that Installer Analysis runs on installer text.
 - Hold the lock of the extraction folder until four packagers have copied their files.
 - Keep the Intune client secret as a SecureString until the token request.
-- Protect the NVD API key of Version Monitor for the current Windows account.
+- Protect the NVD API key of Version Monitor for all accounts of the computer.
 
 ## [2026.12.24.0191] - 2026-12-24
 

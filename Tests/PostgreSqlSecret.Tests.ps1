@@ -7,6 +7,9 @@ BeforeAll {
         param([string]$Block, [string]$ProgramData, [string]$HostExe)
         $script = Join-Path $ProgramData ('probe-{0}.ps1' -f [guid]::NewGuid().ToString('N'))
         [System.IO.File]::WriteAllText($script, ($Block + "`r`nWrite-Output ('PW=' + `$pgSuperPassword)`r`n"))
+        # The child writes to its error stream when it refuses. With a Stop preference in the caller, Windows PowerShell 5.1
+        # ends this call at the first line of that stream. The preference is Continue in this function only.
+        $ErrorActionPreference = 'Continue'
         $saved = $env:ProgramData
         try {
             $env:ProgramData = $ProgramData
@@ -80,6 +83,16 @@ Describe 'PostgreSQL superuser password' {
         $ra = Invoke-SecretBlock -Block $block -ProgramData $a -HostExe $hostExe
         $rb = Invoke-SecretBlock -Block $block -ProgramData $b -HostExe $hostExe
         ($ra.Output | Where-Object { $_ -like 'PW=*' }) | Should -Not -Be ($rb.Output | Where-Object { $_ -like 'PW=*' })
+    }
+
+    It 'gives the exit code and the text of a block that refuses when the caller stops on errors' {
+        $ErrorActionPreference = 'Stop'
+        $blocker = Join-Path $TestDrive 'blocker-stop'
+        New-Item -ItemType Directory -Path $blocker -Force | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $blocker 'PostgreSQL-Superuser-Secret'), 'file where the folder must go')
+        $r = Invoke-SecretBlock -Block (New-PostgreSqlSuperuserSecretBlock -MajorVersion '15') -ProgramData $blocker -HostExe (Get-Process -Id $PID).Path
+        $r.ExitCode | Should -Be 1
+        @($r.Output | Where-Object { $_ -like 'PW=*' }).Count | Should -Be 0
     }
 
     It 'exits 1 without a password when the secret cannot be stored' {

@@ -4,9 +4,12 @@ BeforeAll {
     $t = $null; $e = $null
     $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot '..\start-apppackager.ps1'), [ref]$t, [ref]$e)
     if ($e) { throw ($e.Message -join '; ') }
-    foreach ($name in @('Invoke-PackagerPackageWithConflictPrompt', 'Get-TitleModesMapForContext', 'Get-DefaultTitleModeForContext',
+    # Invoke-PackagerPackageWithConflictPrompt calls Set-RunPublishVersion and Set-RunPublishStep, so the list holds them. A function of
+    # start-apppackager.ps1 that is not in this list does not exist in this file, whatever ran before it.
+    foreach ($name in @('Invoke-PackagerPackageWithConflictPrompt', 'Set-RunPublishVersion', 'Set-RunPublishStep', 'Get-TitleModesMapForContext', 'Get-DefaultTitleModeForContext',
                         'Test-DeploymentTargetSkipsSite', 'Test-DeploymentTargetPublishesToWsus', 'Test-DeploymentTargetPublishesToIntune', 'Get-PublishRowOutcome')) {
         $fn = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $false)
+        if (-not $fn) { throw "start-apppackager.ps1 no longer defines $name." }
         . ([scriptblock]::Create($fn.Extent.Text))
     }
     # Supersedence is off in these cases: the run answer asks nobody. Tests/SupersedenceRemember.Tests.ps1 covers the real function.
@@ -154,6 +157,58 @@ Describe 'Package conflict preflight' {
         $r.WsusPublish.Ok | Should -BeTrue
         Should -Invoke Invoke-PackagerWsusPostStep -Times 1 -Exactly -ParameterFilter { $Config.ServerName -eq 'wsus01' -and $Result.StdOut -like '*APP_PACKAGER_PREFLIGHT*' }
         Should -Invoke Invoke-PackagerPackage -Times 0 -Exactly -ParameterFilter { -not $Preflight }
+    }
+
+    It 'records the version of the staged build in the state of the run before the conflict check' {
+        $script:runOfTest = [hashtable]::Synchronized(@{ PublishVersion = '' })
+        $script:versionAtConflictCheck = ''
+        $earlier = Get-RunState
+        Set-RunState -State $script:runOfTest
+        try {
+            Mock Get-MecmCurrentVersionByCMName { $script:versionAtConflictCheck = [string]$script:runOfTest['PublishVersion']; [pscustomobject]@{ Found = $true; SoftwareVersion = '1.0' } }
+            Invoke-PackagerPackageWithConflictPrompt -State $script:state -AppLabel Browser -PackageArgs $script:packageTestArgs | Out-Null
+        }
+        finally { Set-RunState -State $earlier }
+        $script:runOfTest['PublishVersion'] | Should -BeExactly '2.0'
+        $script:versionAtConflictCheck | Should -BeExactly '2.0'
+    }
+
+    It 'runs the preflight without an active run' {
+        $earlier = Get-RunState
+        Set-RunState -State $null
+        try {
+            $r = Invoke-PackagerPackageWithConflictPrompt -State $script:state -AppLabel Browser -PackageArgs $script:packageTestArgs
+        }
+        finally { Set-RunState -State $earlier }
+        $r.PackageOutcome | Should -Be 'Skipped'
+    }
+
+    It 'records no version on the path that does not ask the site' {
+        $run = [hashtable]::Synchronized(@{ PublishVersion = '' })
+        $earlier = Get-RunState
+        Set-RunState -State $run
+        try {
+            $script:packageTestArgs.DeploymentTarget = 'IntuneOnly'
+            Invoke-PackagerPackageWithConflictPrompt -State $script:state -AppLabel Browser -PackageArgs $script:packageTestArgs | Out-Null
+        }
+        finally { Set-RunState -State $earlier }
+        $run['PublishVersion'] | Should -Be ''
+    }
+
+    It 'names WSUS as the destination while a skipped ConfigMgr + WSUS collision publishes, and no destination after it' {
+        $script:runOfTest = [hashtable]::Synchronized(@{ PublishStep = '' })
+        $script:stepAtWsusPublish = ''
+        $earlier = Get-RunState
+        Set-RunState -State $script:runOfTest
+        try {
+            Mock Invoke-PackagerWsusPostStep { $script:stepAtWsusPublish = [string]$script:runOfTest['PublishStep']; [pscustomobject]@{ Ok = $true; Message = 'published'; PackageId = 'x'; Outcome = 'Published' } }
+            $script:packageTestArgs.DeploymentTarget = 'ConfigMgrAndWSUS'
+            $script:packageTestArgs.WsusPublishConfig = @{ ServerName = 'wsus01' }
+            Invoke-PackagerPackageWithConflictPrompt -State $script:state -AppLabel Browser -PackageArgs $script:packageTestArgs | Out-Null
+        }
+        finally { Set-RunState -State $earlier }
+        $script:stepAtWsusPublish | Should -BeExactly 'WSUS'
+        $script:runOfTest['PublishStep'] | Should -Be ''
     }
 
     It 'does not publish to WSUS when a ConfigMgr-only collision is skipped or a run is canceled' {

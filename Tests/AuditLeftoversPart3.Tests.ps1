@@ -492,7 +492,7 @@ Describe 'The client secret is a SecureString on its way to the token request (B
 
 Describe 'The NVD API key of the Version Monitor config is protected (B2-17)' {
     BeforeAll {
-        foreach ($name in 'ConvertTo-MonitorProtectedText', 'ConvertFrom-MonitorProtectedText', 'Save-MonitorConfig', 'Get-MonitorNvdApiKey') {
+        foreach ($name in 'ConvertTo-MonitorProtectedText', 'ConvertFrom-MonitorProtectedText', 'Set-MonitorNvdProtectedKey', 'Save-MonitorConfig', 'Get-MonitorNvdApiKey') {
             . ([scriptblock]::Create((Get-FunctionText -Path $script:Monitor -Name $name)))
         }
         $script:ConfigPath = Join-Path $script:Work 'monitor-config.json'

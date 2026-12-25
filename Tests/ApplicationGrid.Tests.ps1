@@ -91,7 +91,17 @@ BeforeAll {
     function Get-SavedJson { Get-Content -LiteralPath $script:PrefPath -Raw }
 }
 
-AfterAll { foreach ($name in $script:GridFunction) { Remove-Item -Path ('function:global:' + $name) -ErrorAction SilentlyContinue } }
+AfterAll {
+    # Remove-Item with a scope name in a function path (function:global:Name) removes nothing and gives no error. The path
+    # without the scope name removes the nearest function of that name, so the loop ends when the global function is gone.
+    foreach ($name in $script:GridFunction) {
+        $tries = 0
+        while ((Test-Path -Path ('function:global:' + $name)) -and $tries -lt 5) {
+            Remove-Item -Path ('function:' + $name) -Force -ErrorAction SilentlyContinue
+            $tries++
+        }
+    }
+}
 
 Describe 'The registry' {
     It 'has one entry for each setting, with the columns in the order of the design' {
