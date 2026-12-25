@@ -321,6 +321,7 @@ Describe 'The extraction folder is locked through its whole use (B2-11)' {
     It '<File>: <Function> deletes, expands and reads the folder inside the lock' -ForEach @(
         @{ File = 'package-teamviewer.ps1'; Function = 'Get-LatestTeamViewerVersion'; Inside = @('Get-TeamViewerMsi', 'Get-MsiPropertyMap') }
         @{ File = 'package-teamviewer.ps1'; Function = 'Invoke-StageTeamViewer'; Inside = @('Get-TeamViewerMsi', 'Get-MsiPropertyMap', 'Copy-Item -LiteralPath $extractedMsiPath') }
+        @{ File = 'package-teamviewer.ps1'; Function = 'Invoke-PackageTeamViewer'; Inside = @('Get-TeamViewerMsi', 'Get-MsiPropertyMap') }
         @{ File = 'package-paintdotnet.ps1'; Function = 'Invoke-StagePaintDotNet'; Inside = @('Remove-Item -LiteralPath $extractDir', 'Expand-ArchiveBounded', 'Get-MsiPropertyMap', 'Copy-Item -LiteralPath $msiFile.FullName') }
         @{ File = 'package-paintdotnet.ps1'; Function = 'Invoke-PackagePaintDotNet'; Inside = @('Get-ChildItem -Path $extractDir', 'Get-MsiPropertyMap') }
         @{ File = 'package-beyondcompare5.ps1'; Function = 'Invoke-StageBeyondCompare5'; Inside = @('Remove-Item -LiteralPath $extractDir', 'Expand-ArchiveBounded', 'Get-InstallerAnalysis', 'Copy-Item -LiteralPath $extractedExe.FullName') }
@@ -343,7 +344,7 @@ Describe 'The extraction folder is locked through its whole use (B2-11)' {
             $script:TvExtract = Join-Path $script:TvRoot '_extracted'
             New-Item -ItemType Directory -Path $script:TvExtract -Force | Out-Null
             $packager = Join-Path $script:Root 'Packagers\package-teamviewer.ps1'
-            foreach ($name in 'Get-TeamViewerMsi', 'Get-LatestTeamViewerVersion', 'Invoke-StageTeamViewer') {
+            foreach ($name in 'Get-TeamViewerMsi', 'Get-LatestTeamViewerVersion', 'Invoke-StageTeamViewer', 'Invoke-PackageTeamViewer') {
                 . ([scriptblock]::Create((Get-FunctionText -Path $packager -Name $name)))
             }
             $BaseDownloadRoot = $script:TvRoot
@@ -375,8 +376,8 @@ Describe 'The extraction folder is locked through its whole use (B2-11)' {
             Should -Invoke Write-Log -Times 1 -Exactly -ParameterFilter { $Level -eq 'ERROR' -and $Message -like '*Another run is writing*' }
         }
 
-        It 'the Stage run stops and leaves the files of the other run' {
-            { Invoke-StageTeamViewer } | Should -Throw '*Another run is writing*'
+        It 'the <Phase> run stops and leaves the files of the other run' -ForEach @(@{ Phase = 'Stage' }, @{ Phase = 'Package' }) {
+            { & ('Invoke-{0}TeamViewer' -f $Phase) } | Should -Throw '*Another run is writing*'
             Test-Path -LiteralPath (Join-Path $script:TvExtract 'other-run.msi') | Should -BeTrue
             Should -Invoke Expand-ArchiveBounded -Times 0 -Exactly
         }

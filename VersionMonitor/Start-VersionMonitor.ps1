@@ -104,10 +104,13 @@ function Save-MonitorConfig {
         Writes the config object to its file. The text goes to a temporary file first, so a failed write leaves the old file.
     #>
     param([Parameter(Mandatory)]$Config, [Parameter(Mandatory)][string]$ConfigPath)
-    $temporary = $ConfigPath + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
+    $target = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ConfigPath)
+    $temporary = $target + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
     try {
         $Config | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $temporary -Encoding UTF8 -ErrorAction Stop
-        Move-Item -LiteralPath $temporary -Destination $ConfigPath -Force -ErrorAction Stop
+        # File.Replace keeps the old file until the new file is in its place, and keeps the access rules of the old file.
+        if (Test-Path -LiteralPath $target) { [System.IO.File]::Replace($temporary, $target, [NullString]::Value) }
+        else { Move-Item -LiteralPath $temporary -Destination $target -ErrorAction Stop }
     }
     finally {
         if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Force -ErrorAction SilentlyContinue }
@@ -143,7 +146,7 @@ function Get-MonitorNvdApiKey {
             else { $nvd | Add-Member -NotePropertyName ApiKeyProtected -NotePropertyValue $newProtected }
             $nvd.ApiKey = ''
             Save-MonitorConfig -Config $Config -ConfigPath $ConfigPath
-            Write-Host '[monitor] The NVD API key of the config is now protected for this Windows account (NVD.ApiKeyProtected).'
+            Write-Host ('[monitor] The NVD API key of the config is now protected for the Windows account {0} (NVD.ApiKeyProtected). Another account cannot read it.' -f [Environment]::UserName)
         }
         catch {
             Write-Warning ('The NVD API key of the config could not be protected; the plain key stays in the file. {0}' -f $_.Exception.Message)

@@ -287,8 +287,15 @@ function Invoke-PackageTeamViewer {
     # --- Resolve version from extracted MSI ---
     Initialize-Folder -Path $BaseDownloadRoot
 
-    $extractedMsiPath = Get-TeamViewerMsi
-    $props = Get-MsiPropertyMap -MsiPath $extractedMsiPath
+    # The Package run reads the MSI in the _extracted folder that a version check or a Stage run also deletes and writes.
+    $extractLock = Enter-FolderLock -Path (Join-Path $BaseDownloadRoot "_extracted")
+    try {
+        $extractedMsiPath = Get-TeamViewerMsi
+        $props = Get-MsiPropertyMap -MsiPath $extractedMsiPath
+    }
+    finally {
+        Exit-FolderLock -Lock $extractLock
+    }
     if (-not $props -or [string]::IsNullOrWhiteSpace($props["ProductVersion"])) {
         throw "Cannot read ProductVersion from cached MSI."
     }

@@ -1085,7 +1085,10 @@ function Get-IaBoundedMatch {
         [System.Text.RegularExpressions.RegexOptions]$Options = [System.Text.RegularExpressions.RegexOptions]::None
     )
     try { return [regex]::Match([string]$Text, $Pattern, $Options, $script:RegexTimeout) }
-    catch [System.Text.RegularExpressions.RegexMatchTimeoutException] { return [System.Text.RegularExpressions.Match]::Empty }
+    catch [System.Text.RegularExpressions.RegexMatchTimeoutException] {
+        Write-Log ('A pattern did not end in {0} seconds on a text of the installer and is read as no match.' -f [int]$script:RegexTimeout.TotalSeconds) -Level WARN
+        return [System.Text.RegularExpressions.Match]::Empty
+    }
 }
 
 function ConvertFrom-PsadtDeployApplication {
@@ -3628,7 +3631,7 @@ function ConvertTo-InnoWindowsPath {
     if ($AppDir) { $text = [regex]::Replace($text, '(?i)\{app\}', { param($m) $AppDir }.GetNewClosure()) }
     # After the time limit the text keeps its {%NAME} constants.
     try { $text = [regex]::Replace($text, '\{%([^}|]+)(?:\|[^}]*)?\}', [System.Text.RegularExpressions.MatchEvaluator]{ param($m) '%' + $m.Groups[1].Value + '%' }, [System.Text.RegularExpressions.RegexOptions]::None, $script:RegexTimeout) }
-    catch [System.Text.RegularExpressions.RegexMatchTimeoutException] { $null = $_ }
+    catch [System.Text.RegularExpressions.RegexMatchTimeoutException] { Write-Log 'The pattern for the {%NAME} constants of an Inno Setup path did not end in time; the constants stay.' -Level WARN }
     $text = [regex]::Replace($text, '\{([A-Za-z0-9]+)\}', {
         param($m)
         $key = $m.Groups[1].Value.ToLowerInvariant()
