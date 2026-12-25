@@ -92,7 +92,7 @@ BeforeAll {
             'Exit-FolderLock -Lock $lock'
         )
         Set-Content -LiteralPath $script1 -Value $lines -Encoding ASCII
-        $process = Start-Process -FilePath $script:PowerShellExe -ArgumentList @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $script1, '-Path', $Path, '-Ready', $ready, '-Release', $release) -PassThru -WindowStyle Hidden
+        $process = Start-Process -FilePath $script:PowerShellExe -ArgumentList @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f $script1), '-Path', ('"{0}"' -f $Path), '-Ready', ('"{0}"' -f $ready), '-Release', ('"{0}"' -f $release)) -PassThru -WindowStyle Hidden
         $until = (Get-Date).AddSeconds(60)
         while (-not (Test-Path -LiteralPath $ready) -and (Get-Date) -lt $until -and -not $process.HasExited) { Start-Sleep -Milliseconds 100 }
         if (-not (Test-Path -LiteralPath $ready)) { throw 'The process that holds the lock did not start.' }
@@ -587,6 +587,19 @@ Describe 'The NVD API key of the Version Monitor config is protected (B2-17)' {
         Save-MonitorConfig -Config ([pscustomobject]@{ NVD = [pscustomobject]@{ ApiKey = ''; ApiKeyProtected = 'abcd' } }) -ConfigPath $script:ConfigPath
         (Read-TestConfig).NVD.ApiKeyProtected | Should -Be 'abcd'
         @(Get-ChildItem -LiteralPath $script:Work -Filter 'monitor-config.json.*.tmp').Count | Should -Be 0
+    }
+
+    It 'Save-MonitorConfig keeps the access rules of a config that does not inherit them' {
+        Set-Content -LiteralPath $script:ConfigPath -Encoding UTF8 -Value '{ "NVD": { "ApiKey": "" } }'
+        $rules = Get-Acl -LiteralPath $script:ConfigPath
+        $rules.SetAccessRuleProtection($true, $true)
+        Set-Acl -LiteralPath $script:ConfigPath -AclObject $rules
+        $before = (Get-Acl -LiteralPath $script:ConfigPath).GetSecurityDescriptorSddlForm([System.Security.AccessControl.AccessControlSections]::Access)
+        Save-MonitorConfig -Config ([pscustomobject]@{ NVD = [pscustomobject]@{ ApiKey = ''; ApiKeyProtected = 'ef01' } }) -ConfigPath $script:ConfigPath
+        (Read-TestConfig).NVD.ApiKeyProtected | Should -Be 'ef01'
+        $after = Get-Acl -LiteralPath $script:ConfigPath
+        $after.AreAccessRulesProtected | Should -BeTrue
+        $after.GetSecurityDescriptorSddlForm([System.Security.AccessControl.AccessControlSections]::Access) | Should -BeExactly $before
     }
 
     It 'the script takes the key through Get-MonitorNvdApiKey and the default config has the protected field' {

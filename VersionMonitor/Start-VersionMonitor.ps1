@@ -107,6 +107,13 @@ function Save-MonitorConfig {
     $target = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ConfigPath)
     $temporary = $target + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
     try {
+        if (Test-Path -LiteralPath $target) {
+            # The temporary file gets the access rules of the config before the text is written.
+            [System.IO.File]::WriteAllText($temporary, '')
+            $rules = Get-Acl -LiteralPath $temporary -ErrorAction Stop
+            $rules.SetSecurityDescriptorSddlForm((Get-Acl -LiteralPath $target -ErrorAction Stop).GetSecurityDescriptorSddlForm([System.Security.AccessControl.AccessControlSections]::Access), [System.Security.AccessControl.AccessControlSections]::Access)
+            Set-Acl -LiteralPath $temporary -AclObject $rules -ErrorAction Stop
+        }
         $Config | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $temporary -Encoding UTF8 -ErrorAction Stop
         # File.Replace keeps the old file until the new file is in its place, and keeps the access rules of the old file.
         if (Test-Path -LiteralPath $target) { [System.IO.File]::Replace($temporary, $target, [NullString]::Value) }
