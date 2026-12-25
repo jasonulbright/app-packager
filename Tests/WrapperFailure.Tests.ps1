@@ -41,6 +41,9 @@ BeforeAll {
         New-Item -ItemType Directory -Path $Folder -Force | Out-Null
         $path = Join-Path $Folder 'wrapper.ps1'
         [System.IO.File]::WriteAllText($path, ($Stubs + "`r`n" + $Script), (New-Object System.Text.UTF8Encoding($false)))
+        # The child writes to its error stream when it refuses. With a Stop preference in the caller, Windows PowerShell 5.1
+        # ends this call at the first line of that stream. The preference is Continue in this function only.
+        $ErrorActionPreference = 'Continue'
         $out = & (Get-Command powershell.exe).Source -NoProfile -ExecutionPolicy Bypass -File $path 2>&1
         [pscustomobject]@{ ExitCode = $LASTEXITCODE; Output = (@($out) -join "`n") }
     }
@@ -73,6 +76,14 @@ Describe 'AppX wrappers' {
         (Invoke-Wrapper -Script $install -Stubs ((& $script:AppxStubs 'Pass') + "`r`n" + $sigStub) -Folder $folder).ExitCode | Should -Be 0
         (Invoke-Wrapper -Script $uninstall -Stubs (& $script:AppxStubs 'Fail') -Folder $folder).ExitCode | Should -Be 1
         (Invoke-Wrapper -Script $uninstall -Stubs (& $script:AppxStubs 'Pass') -Folder $folder).ExitCode | Should -Be 0
+    }
+
+    It 'gives the exit code of a wrapper that fails when the caller stops on errors' {
+        $ErrorActionPreference = 'Stop'
+        $uninstall = Get-GeneratedText 'ohmyposh' 'uninstallScript' @{ identityName = 'Fixture.App' }
+        $r = Invoke-Wrapper -Script $uninstall -Stubs (& $script:AppxStubs 'Fail') -Folder (Join-Path $TestDrive 'omp-stop')
+        $r.ExitCode | Should -Be 1
+        $r.Output | Should -Match 'injected failure'
     }
 
     It 'fails the Oh My Posh removal when the cmdlet fails' {

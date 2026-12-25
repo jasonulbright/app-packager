@@ -69,8 +69,19 @@ exit 0
 }
 
 AfterAll {
-    foreach ($name in @($script:Published)) { Remove-Item -Path ('function:global:' + $name) -Force -ErrorAction SilentlyContinue }
-    Remove-Item -Path 'function:global:Write-Log' -Force -ErrorAction SilentlyContinue
+    # Remove-Item with a scope name in a function path (function:global:Name) removes nothing and gives no error. The path
+    # without the scope name removes the nearest function of that name, so the loop ends when the global function is gone.
+    foreach ($name in @($script:Published) + 'Write-Log') {
+        $tries = 0
+        while ((Test-Path -Path ('function:global:' + $name)) -and $tries -lt 5) {
+            Remove-Item -Path ('function:' + $name) -Force -ErrorAction SilentlyContinue
+            $tries++
+        }
+    }
+    # Write-Log of this file took the place of the module function. The import puts the functions of the modules back.
+    Import-Module (Join-Path $script:RepoRoot 'Lib\SuiteCommon\SuiteCommon.psd1') -Force -DisableNameChecking
+    Import-Module (Join-Path $script:RepoRoot 'Packagers\AppPackagerCommon.psd1') -Force -DisableNameChecking
+    Import-Module (Join-Path $script:RepoRoot 'Packagers\AppPackagerWorkbench.psd1') -Force -DisableNameChecking
     $env:LOCALAPPDATA = $script:SavedLocalAppData
     $env:APP_PACKAGER_WORKBENCH_ROOT = $script:SavedWorkbenchRoot
     foreach ($name in 'APP_TEST_CALLS', 'APP_TEST_VERSION', 'APP_TEST_FAIL') { Remove-Item -Path ('Env:\' + $name) -ErrorAction SilentlyContinue }
@@ -130,7 +141,12 @@ Describe 'Batch gate' {
             (& $script:RunBatch '6.0.0').Action | Should -Be 'NoChange'
         }
         finally {
-            Remove-Item -Path 'function:global:Get-LatestBuildRecord' -ErrorAction SilentlyContinue
+            # A function path with a scope name removes nothing (see AfterAll); the path without it removes the stub.
+            $tries = 0
+            while ((Test-Path -Path 'function:global:Get-LatestBuildRecord') -and $tries -lt 5) {
+                Remove-Item -Path 'function:Get-LatestBuildRecord' -Force -ErrorAction SilentlyContinue
+                $tries++
+            }
             if ($original -and $original.Module) { Import-Module $original.Module -Force -Global -DisableNameChecking }
         }
     }

@@ -14,7 +14,13 @@ BeforeDiscovery {
     $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
     $binary = '.png', '.jpg', '.jpeg', '.gif', '.ico', '.zip', '.dll', '.exe', '.pdf', '.woff', '.woff2', '.ttf', '.msi', '.cab', '.7z', '.nupkg', '.snk', '.pfx', '.cer', '.pdb'
     $tracked = $null
-    if (Get-Command git -ErrorAction SilentlyContinue) { $tracked = @(git -C $root ls-files 2>$null) }
+    if (Get-Command git -ErrorAction SilentlyContinue) {
+        # git writes to its error stream when the folder is not a repository. With a Stop preference in the caller, Windows
+        # PowerShell 5.1 ends the discovery there. The preference is Continue for this call only.
+        $callerPreference = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try { $tracked = @(git -C $root ls-files 2>$null) } finally { $ErrorActionPreference = $callerPreference }
+    }
     if (-not $tracked -or $tracked.Count -eq 0) {
         $tracked = @(Get-ChildItem -LiteralPath $root -Recurse -File | Where-Object { $_.Name -notmatch '^(AppPackager\.preferences|packager-preferences)\.json(\.bak|\.corrupt-.*)?$' -and $_.FullName -notmatch ('(^|[' + [regex]::Escape([string][System.IO.Path]::DirectorySeparatorChar) + '/])(\.git|\.claude)([' + [regex]::Escape([string][System.IO.Path]::DirectorySeparatorChar) + '/]|$)') } | ForEach-Object { $_.FullName.Substring($root.Length + 1) })
     }

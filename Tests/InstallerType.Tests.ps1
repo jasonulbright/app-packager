@@ -146,7 +146,19 @@ Describe 'Build freshness with the installer type' {
     BeforeAll {
         function global:Get-LatestBuildRecord { param($ApplicationId, $ProfileId) $null }
     }
-    AfterAll { Remove-Item -Path function:global:Get-LatestBuildRecord -ErrorAction SilentlyContinue }
+    AfterAll {
+        # Remove-Item with a scope name in a function path removes nothing and gives no error. The path without the scope
+        # name removes the nearest function of that name, so the loop ends when the global function is gone.
+        $tries = 0
+        while ((Test-Path -Path 'function:global:Get-LatestBuildRecord') -and $tries -lt 5) {
+            Remove-Item -Path 'function:Get-LatestBuildRecord' -Force -ErrorAction SilentlyContinue
+            $tries++
+        }
+        # The stub took the place of the function of the Workbench module when that module was loaded. The import puts it back.
+        if (Get-Module -Name AppPackagerWorkbench) {
+            Import-Module (Join-Path $script:RepoRoot 'Packagers\AppPackagerWorkbench.psd1') -Force -DisableNameChecking
+        }
+    }
 
     It 'treats a build of the other installer type as stale and keeps a build of the same type' {
         Mock Get-LatestBuildRecord { [pscustomobject]@{ SoftwareVersion = '1.0'; ProfileRevision = 2; PolicyDigest = 'd'; RequestedInstallerType = 'MSI' } }

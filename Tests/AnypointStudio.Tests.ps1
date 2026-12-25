@@ -126,6 +126,9 @@ Describe 'Anypoint Studio install script' {
             New-TestZip -Path (Join-Path $content 'studio.zip') -Entries $Entries
             $script = New-AnypointStudioInstallContent -ZipFileName 'studio.zip' -InstallDir $installDir
             Set-Content -LiteralPath (Join-Path $content 'install.ps1') -Value $script -Encoding ASCII
+            # The child writes to its error stream when it refuses. With a Stop preference in the caller, Windows PowerShell 5.1
+            # ends this call at the first line of that stream. The preference is Continue in this function only.
+            $ErrorActionPreference = 'Continue'
             & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $content 'install.ps1') *> $null
             [pscustomobject]@{ Exit = $LASTEXITCODE; Root = $root; InstallDir = $installDir }
         }
@@ -142,6 +145,13 @@ Describe 'Anypoint Studio install script' {
         $r.Exit | Should -Be 0
         Test-Path -LiteralPath (Join-Path $r.InstallDir 'AnypointStudio.exe') | Should -BeTrue
         Test-Path -LiteralPath (Join-Path $r.InstallDir 'old.txt') | Should -BeFalse
+    }
+
+    It 'gives the exit code of an install script that refuses when the caller stops on errors' {
+        $ErrorActionPreference = 'Stop'
+        $r = Invoke-InstallScript -Name 'install-bad-stop' -Entries @('AnypointStudio/AnypointStudio.exe', 'AnypointStudio/../escaped.txt') -ExistingInstall
+        $r.Exit | Should -Be 1
+        Test-Path -LiteralPath (Join-Path $r.InstallDir 'old.txt') | Should -BeTrue
     }
 
     It 'writes nothing and keeps the earlier version for a ZIP with an entry that leaves the install folder' {
