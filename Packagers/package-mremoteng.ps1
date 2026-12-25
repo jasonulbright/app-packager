@@ -106,13 +106,13 @@ function Get-LatestMRemoteNGRelease {
         $json = (Invoke-QueryCurl -L --fail --silent --show-error @(Get-GitHubApiCurlArgs) $GitHubApiUrl) -join ''
         if ($LASTEXITCODE -ne 0) { throw "Failed to query GitHub releases API." }
 
-        $release = Select-GitHubReleaseByAsset -Releases @(ConvertFrom-Json $json) -AssetFilter { $_.name -match 'mRemoteNG-Installer-.*\.msi$' }
+        $release = Select-GitHubReleaseByAsset -Releases @(ConvertFrom-Json $json) -AssetFilter { Test-BoundedMatch -Text $_.name -Pattern 'mRemoteNG-Installer-.*\.msi$' }
         $version = Assert-VersionText ($release.tag_name -replace '^v', '')
         if ([string]::IsNullOrWhiteSpace($version)) {
             throw "Could not parse version from GitHub release tag."
         }
 
-        $asset = $release.assets | Where-Object { $_.name -match 'mRemoteNG-Installer-.*\.msi$' } | Select-Object -First 1
+        $asset = $release.assets | Where-Object { Test-BoundedMatch -Text $_.name -Pattern 'mRemoteNG-Installer-.*\.msi$' } | Select-Object -First 1
         if (-not $asset) { throw "No MSI installer asset found in release." }
 
         Write-Log "Latest mRemoteNG version     : $version" -Quiet:$Quiet

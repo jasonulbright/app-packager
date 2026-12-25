@@ -114,7 +114,8 @@ function Get-TeamViewerMsi {
     <#
     .SYNOPSIS
         Downloads and extracts the TeamViewer MSI from the ZIP archive.
-        Returns the path to the extracted MSI.
+        Returns the path to the extracted MSI. The caller holds the lock of
+        the _extracted folder until it has read or copied the MSI.
     #>
     param([switch]$Quiet)
 
@@ -146,7 +147,10 @@ function Get-LatestTeamViewerVersion {
 
     Write-Log "TeamViewer ZIP URL           : $ZipDownloadUrl" -Quiet:$Quiet
 
+    # A version check and a Stage run use the same _extracted folder: the second run waits until the first has read the MSI.
+    $extractLock = $null
     try {
+        $extractLock = Enter-FolderLock -Path (Join-Path $BaseDownloadRoot "_extracted")
         $msiPath = Get-TeamViewerMsi -Quiet:$Quiet
         $props = Get-MsiPropertyMap -MsiPath $msiPath
         $version = $props["ProductVersion"]
@@ -158,6 +162,9 @@ function Get-LatestTeamViewerVersion {
     catch {
         Write-Log "Failed to get TeamViewer version: $($_.Exception.Message)" -Level ERROR
         return $null
+    }
+    finally {
+        Exit-FolderLock -Lock $extractLock
     }
 }
 
@@ -174,38 +181,46 @@ function Invoke-StageTeamViewer {
     Write-Log ""
 
     # --- Download and extract ---
-    $extractedMsiPath = Get-TeamViewerMsi
-    $MsiFileName = [System.IO.Path]::GetFileName($extractedMsiPath)
+    # A second run (a version check or another Stage run) deletes and writes the same _extracted folder: this run holds the
+    # lock of the folder until the MSI is in the staged folder.
+    $extractLock = Enter-FolderLock -Path (Join-Path $BaseDownloadRoot "_extracted")
+    try {
+        $extractedMsiPath = Get-TeamViewerMsi
+        $MsiFileName = [System.IO.Path]::GetFileName($extractedMsiPath)
 
-    # --- Extract MSI properties ---
-    $props = Get-MsiPropertyMap -MsiPath $extractedMsiPath
+        # --- Extract MSI properties ---
+        $props = Get-MsiPropertyMap -MsiPath $extractedMsiPath
 
-    $productName       = $props["ProductName"]
-    $productVersionRaw = $props["ProductVersion"]
-    $manufacturer      = $props["Manufacturer"]
-    $productCode       = $props["ProductCode"]
+        $productName       = $props["ProductName"]
+        $productVersionRaw = $props["ProductVersion"]
+        $manufacturer      = $props["Manufacturer"]
+        $productCode       = $props["ProductCode"]
 
-    if ([string]::IsNullOrWhiteSpace($productVersionRaw)) { throw "MSI ProductVersion missing." }
-    if ([string]::IsNullOrWhiteSpace($productCode))       { throw "MSI ProductCode missing." }
+        if ([string]::IsNullOrWhiteSpace($productVersionRaw)) { throw "MSI ProductVersion missing." }
+        if ([string]::IsNullOrWhiteSpace($productCode))       { throw "MSI ProductCode missing." }
 
-    Write-Log "MSI ProductName              : $productName"
-    Write-Log "MSI ProductVersion           : $productVersionRaw"
-    Write-Log "MSI Manufacturer             : $manufacturer"
-    Write-Log "MSI ProductCode              : $productCode"
-    Write-Log "MSI FileName                 : $MsiFileName"
-    Write-Log ""
+        Write-Log "MSI ProductName              : $productName"
+        Write-Log "MSI ProductVersion           : $productVersionRaw"
+        Write-Log "MSI Manufacturer             : $manufacturer"
+        Write-Log "MSI ProductCode              : $productCode"
+        Write-Log "MSI FileName                 : $MsiFileName"
+        Write-Log ""
 
-    # --- Versioned local content folder ---
-    $localContentPath = Join-Path $BaseDownloadRoot $productVersionRaw
-    Initialize-Folder -Path $localContentPath
+        # --- Versioned local content folder ---
+        $localContentPath = Join-Path $BaseDownloadRoot $productVersionRaw
+        Initialize-Folder -Path $localContentPath
 
-    $stagedMsi = Join-Path $localContentPath $MsiFileName
-    if (-not (Test-Path -LiteralPath $stagedMsi)) {
-        Copy-Item -LiteralPath $extractedMsiPath -Destination $stagedMsi -Force -ErrorAction Stop
-        Write-Log "Copied MSI to staged folder  : $stagedMsi"
+        $stagedMsi = Join-Path $localContentPath $MsiFileName
+        if (-not (Test-Path -LiteralPath $stagedMsi)) {
+            Copy-Item -LiteralPath $extractedMsiPath -Destination $stagedMsi -Force -ErrorAction Stop
+            Write-Log "Copied MSI to staged folder  : $stagedMsi"
+        }
+        else {
+            Write-Log "Staged MSI exists. Skipping copy."
+        }
     }
-    else {
-        Write-Log "Staged MSI exists. Skipping copy."
+    finally {
+        Exit-FolderLock -Lock $extractLock
     }
 
     # --- Derive ARP detection from MSI properties ---
@@ -272,8 +287,15 @@ function Invoke-PackageTeamViewer {
     # --- Resolve version from extracted MSI ---
     Initialize-Folder -Path $BaseDownloadRoot
 
-    $extractedMsiPath = Get-TeamViewerMsi
-    $props = Get-MsiPropertyMap -MsiPath $extractedMsiPath
+    # The Package run reads the MSI in the _extracted folder that a version check or a Stage run also deletes and writes.
+    $extractLock = Enter-FolderLock -Path (Join-Path $BaseDownloadRoot "_extracted")
+    try {
+        $extractedMsiPath = Get-TeamViewerMsi
+        $props = Get-MsiPropertyMap -MsiPath $extractedMsiPath
+    }
+    finally {
+        Exit-FolderLock -Lock $extractLock
+    }
     if (-not $props -or [string]::IsNullOrWhiteSpace($props["ProductVersion"])) {
         throw "Cannot read ProductVersion from cached MSI."
     }

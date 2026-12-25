@@ -178,46 +178,54 @@ function Invoke-StagePaintDotNet {
 
     # --- Extract MSI from ZIP ---
     $extractDir = Join-Path $BaseDownloadRoot "_extracted"
-    if (Test-Path -LiteralPath $extractDir) {
-        Remove-Item -LiteralPath $extractDir -Recurse -Force -ErrorAction SilentlyContinue
+    # A second run deletes and writes the same _extracted folder: this run holds the lock of the folder until the MSI is in the
+    # staged folder.
+    $extractLock = Enter-FolderLock -Path $extractDir
+    try {
+        if (Test-Path -LiteralPath $extractDir) {
+            Remove-Item -LiteralPath $extractDir -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        Expand-ArchiveBounded -Path $localZip -DestinationPath $extractDir
+
+        $msiFile = Get-ChildItem -Path $extractDir -Filter "*.msi" -Recurse -File | Select-Object -First 1
+        if (-not $msiFile) { throw "No MSI found inside Paint.NET ZIP." }
+        $MsiFileName = $msiFile.Name
+
+        Write-Log "Extracted MSI                : $($msiFile.FullName)"
+        Write-Log ""
+
+        # --- Extract MSI properties ---
+        $props = Get-MsiPropertyMap -MsiPath $msiFile.FullName
+
+        $productName       = $props["ProductName"]
+        $productVersionRaw = $props["ProductVersion"]
+        $manufacturer      = $props["Manufacturer"]
+        $productCode       = $props["ProductCode"]
+
+        if ([string]::IsNullOrWhiteSpace($productVersionRaw)) { throw "MSI ProductVersion missing." }
+        if ([string]::IsNullOrWhiteSpace($productCode))       { throw "MSI ProductCode missing." }
+
+        Write-Log "MSI ProductName              : $productName"
+        Write-Log "MSI ProductVersion           : $productVersionRaw"
+        Write-Log "MSI Manufacturer             : $manufacturer"
+        Write-Log "MSI ProductCode              : $productCode"
+        Write-Log ""
+
+        # --- Versioned local content folder ---
+        $localContentPath = Join-Path $BaseDownloadRoot $productVersionRaw
+        Initialize-Folder -Path $localContentPath
+
+        $stagedMsi = Join-Path $localContentPath $MsiFileName
+        if (-not (Test-Path -LiteralPath $stagedMsi)) {
+            Copy-Item -LiteralPath $msiFile.FullName -Destination $stagedMsi -Force -ErrorAction Stop
+            Write-Log "Copied MSI to staged folder  : $stagedMsi"
+        }
+        else {
+            Write-Log "Staged MSI exists. Skipping copy."
+        }
     }
-    Expand-ArchiveBounded -Path $localZip -DestinationPath $extractDir
-
-    $msiFile = Get-ChildItem -Path $extractDir -Filter "*.msi" -Recurse -File | Select-Object -First 1
-    if (-not $msiFile) { throw "No MSI found inside Paint.NET ZIP." }
-    $MsiFileName = $msiFile.Name
-
-    Write-Log "Extracted MSI                : $($msiFile.FullName)"
-    Write-Log ""
-
-    # --- Extract MSI properties ---
-    $props = Get-MsiPropertyMap -MsiPath $msiFile.FullName
-
-    $productName       = $props["ProductName"]
-    $productVersionRaw = $props["ProductVersion"]
-    $manufacturer      = $props["Manufacturer"]
-    $productCode       = $props["ProductCode"]
-
-    if ([string]::IsNullOrWhiteSpace($productVersionRaw)) { throw "MSI ProductVersion missing." }
-    if ([string]::IsNullOrWhiteSpace($productCode))       { throw "MSI ProductCode missing." }
-
-    Write-Log "MSI ProductName              : $productName"
-    Write-Log "MSI ProductVersion           : $productVersionRaw"
-    Write-Log "MSI Manufacturer             : $manufacturer"
-    Write-Log "MSI ProductCode              : $productCode"
-    Write-Log ""
-
-    # --- Versioned local content folder ---
-    $localContentPath = Join-Path $BaseDownloadRoot $productVersionRaw
-    Initialize-Folder -Path $localContentPath
-
-    $stagedMsi = Join-Path $localContentPath $MsiFileName
-    if (-not (Test-Path -LiteralPath $stagedMsi)) {
-        Copy-Item -LiteralPath $msiFile.FullName -Destination $stagedMsi -Force -ErrorAction Stop
-        Write-Log "Copied MSI to staged folder  : $stagedMsi"
-    }
-    else {
-        Write-Log "Staged MSI exists. Skipping copy."
+    finally {
+        Exit-FolderLock -Lock $extractLock
     }
 
     # --- Derive ARP detection from MSI properties ---
@@ -293,16 +301,23 @@ function Invoke-PackagePaintDotNet {
     # Find MSI in extracted dir or versioned folders
     $extractDir = Join-Path $BaseDownloadRoot "_extracted"
     $msiFile = $null
-    if (Test-Path -LiteralPath $extractDir) {
-        $msiFile = Get-ChildItem -Path $extractDir -Filter "*.msi" -Recurse -File | Select-Object -First 1
-    }
-    if (-not $msiFile) {
-        throw "No extracted MSI found - run Stage phase first."
-    }
+    # A Stage run deletes and writes the _extracted folder: this read waits for it.
+    $extractLock = Enter-FolderLock -Path $extractDir
+    try {
+        if (Test-Path -LiteralPath $extractDir) {
+            $msiFile = Get-ChildItem -Path $extractDir -Filter "*.msi" -Recurse -File | Select-Object -First 1
+        }
+        if (-not $msiFile) {
+            throw "No extracted MSI found - run Stage phase first."
+        }
 
-    $props = Get-MsiPropertyMap -MsiPath $msiFile.FullName
-    if (-not $props -or [string]::IsNullOrWhiteSpace($props["ProductVersion"])) {
-        throw "Cannot read ProductVersion from cached MSI."
+        $props = Get-MsiPropertyMap -MsiPath $msiFile.FullName
+        if (-not $props -or [string]::IsNullOrWhiteSpace($props["ProductVersion"])) {
+            throw "Cannot read ProductVersion from cached MSI."
+        }
+    }
+    finally {
+        Exit-FolderLock -Lock $extractLock
     }
 
     $productVersion   = $props["ProductVersion"]

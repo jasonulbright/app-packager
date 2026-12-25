@@ -296,7 +296,11 @@ Describe 'The Intune settings reach every target that names Intune' {
     It 'hands out the settings for <Target> only when it names Intune' -ForEach $Combinations {
         foreach ($toggle in $false, $true) {
             $cfg = Get-IntunePublishConfigForContext -Prefs (New-IntunePrefs -Toggle $toggle) -Target $Target
-            if ($Intune) { $cfg.ClientSecret | Should -BeExactly 'plain-secret' }
+            if ($Intune) {
+                # The run context holds the secret as a SecureString; the text is the same.
+                $cfg.ClientSecret | Should -BeOfType ([System.Security.SecureString])
+                [System.Net.NetworkCredential]::new('', $cfg.ClientSecret).Password | Should -BeExactly 'plain-secret'
+            }
             elseif ($Wsus -or -not $toggle) { $cfg | Should -BeNullOrEmpty }
         }
         $saved = Get-IntunePublishConfigForContext -Prefs (New-IntunePrefs -DeploymentTarget $Target)

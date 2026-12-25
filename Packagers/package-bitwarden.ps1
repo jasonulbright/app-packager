@@ -155,7 +155,7 @@ function Invoke-StageBitwarden {
     $version = $releaseInfo.Version
 
     # Find the Windows NSIS installer asset
-    $asset = $releaseInfo.Assets | Where-Object { $_.name -match 'Bitwarden-Installer.*\.exe$' } | Select-Object -First 1
+    $asset = $releaseInfo.Assets | Where-Object { Test-BoundedMatch -Text $_.name -Pattern 'Bitwarden-Installer.*\.exe$' } | Select-Object -First 1
     if (-not $asset) {
         # Fallback: direct download URL
         $downloadUrl = "https://vault.bitwarden.com/download/?app=desktop&platform=windows"

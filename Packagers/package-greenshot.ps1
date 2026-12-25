@@ -108,7 +108,7 @@ function Get-LatestGreenshotRelease {
         if ($LASTEXITCODE -ne 0) { throw "Failed to query GitHub releases API." }
 
         $json = Select-GitHubReleaseJson -Json $json -Pattern '"name":\s*"Greenshot-INSTALLER-(?<ver>.*?)-RELEASE\.exe"'
-        $m = [regex]::Match($json, '"name":\s*"Greenshot-INSTALLER-(?<ver>.*?)-RELEASE\.exe"')
+        $m = (New-BoundedRegex -Pattern '"name":\s*"Greenshot-INSTALLER-(?<ver>.*?)-RELEASE\.exe"').Match($json)
         if (-not $m.Success) { throw "Could not locate an installer asset in the latest release." }
 
         $version  = Assert-VersionText $m.Groups['ver'].Value

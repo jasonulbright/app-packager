@@ -141,7 +141,7 @@ function Get-LatestLdapBrowserRelease {
         $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the LDAP Browser download page." }
 
-        $rx = [regex]'(?<url>https?://[^"''\s]*?/ldapbrowser-(?<ver>\d+(?:\.\d+)+)-x64-eng\.msi)'
+        $rx = New-BoundedRegex -Pattern '(?<url>https?://[^"''\s]*?/ldapbrowser-(?<ver>\d+(?:\.\d+)+)-x64-eng\.msi)'
         $rxMatches = $rx.Matches($html)
         if (-not $rxMatches -or $rxMatches.Count -lt 1) {
             throw "Could not locate an x64 English LDAP Browser MSI link on the download page."

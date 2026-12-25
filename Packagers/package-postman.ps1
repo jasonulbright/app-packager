@@ -80,7 +80,7 @@ function Get-PostmanExeVersion {
     }
 
     $clean = ([string]$version).Trim()
-    $m = [regex]::Match($clean, '\d+(?:\.\d+){1,3}')
+    $m = (New-BoundedRegex -Pattern '\d+(?:\.\d+){1,3}').Match($clean)
     if ($m.Success) { return $m.Value }
     return $clean
 }

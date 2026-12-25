@@ -143,7 +143,7 @@ function Get-WorkSpacesOriginEtag {
     try {
         $headers = (Invoke-QueryCurl -sIL --fail --show-error $MsiDownloadUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { return $null }
-        $m = [regex]::Match($headers, '(?im)^\s*etag\s*:\s*(?<tag>\S+)\s*$')
+        $m = (New-BoundedRegex -Pattern '(?im)^\s*etag\s*:\s*(?<tag>\S+)\s*$').Match($headers)
         if (-not $m.Success) { return $null }
         Write-Log "Origin ETag                  : $($m.Groups['tag'].Value)" -Quiet:$Quiet
         return $m.Groups['tag'].Value

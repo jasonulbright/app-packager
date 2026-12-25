@@ -106,13 +106,6 @@ if ($Publish -and $UseSavedSettings) {
     }
 }
 
-$plain = ''
-if ($ClientSecret) {
-    $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($ClientSecret)
-    try { $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($pointer) }
-    finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer) }
-}
-
 $params = @{
     ApplicationName = $ApplicationName
     OutputRoot      = $OutputRoot
@@ -121,7 +114,8 @@ $params = @{
     ToolPath        = $ToolPath
     TenantId        = $TenantId
     ClientId        = $ClientId
-    ClientSecret    = $plain
+    # The SecureString goes on as it is: the plain text exists only in the token request.
+    ClientSecret    = $ClientSecret
     Cloud           = $Cloud
 }
 if ($NativeDetectionOnly) { $params['NativeDetectionOnly'] = $true }

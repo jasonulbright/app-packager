@@ -150,9 +150,9 @@ function Get-LatestTeraCopyRelease {
         $feed = (Invoke-QueryCurl -L --fail --silent --show-error -A "Mozilla/5.0" $UpdateFeedUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch TeraCopy update feed: $UpdateFeedUrl" }
 
-        $version = [regex]::Match($feed, '(?m)^\s*ProductVersion\s*=\s*(?<v>\d+(\.\d+)+)\s*$').Groups['v'].Value
-        $url     = [regex]::Match($feed, '(?m)^\s*URL\s*=\s*(?<u>\S+)\s*$').Groups['u'].Value
-        $sha256  = [regex]::Match($feed, '(?m)^\s*SHA256\s*=\s*(?<h>[0-9A-Fa-f]{64})\s*$').Groups['h'].Value
+        $version = (New-BoundedRegex -Pattern '(?m)^\s*ProductVersion\s*=\s*(?<v>\d+(\.\d+)+)\s*$').Match($feed).Groups['v'].Value
+        $url     = (New-BoundedRegex -Pattern '(?m)^\s*URL\s*=\s*(?<u>\S+)\s*$').Match($feed).Groups['u'].Value
+        $sha256  = (New-BoundedRegex -Pattern '(?m)^\s*SHA256\s*=\s*(?<h>[0-9A-Fa-f]{64})\s*$').Match($feed).Groups['h'].Value
 
         if ([string]::IsNullOrWhiteSpace($version)) { throw "Update feed did not carry a ProductVersion." }
         if ([string]::IsNullOrWhiteSpace($url))     { throw "Update feed did not carry a download URL." }

@@ -123,7 +123,7 @@ function Resolve-XenCenterRelease {
     $html = (Invoke-QueryCurl -L --fail --silent --show-error $DownloadPageUrl) -join "`n"
     if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the XenServer downloads page: $DownloadPageUrl" }
 
-    $urlMatches = [regex]::Matches($html, $MsiUrlPattern)
+    $urlMatches = (New-BoundedRegex -Pattern $MsiUrlPattern).Matches($html)
     if ($urlMatches.Count -lt 1) {
         throw "Could not locate a XenCenter MSI link on $DownloadPageUrl."
     }

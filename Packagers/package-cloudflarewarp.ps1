@@ -139,7 +139,7 @@ function Get-LatestWarpRelease {
         $headers = (Invoke-QueryCurl -sS -I --fail $GaDownloadUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to query the WARP GA download endpoint: $GaDownloadUrl" }
 
-        $m = [regex]::Match($headers, '(?im)^\s*location:\s*(?<url>\S*/windows/version/(?<ver>\d+(?:\.\d+)+))\s*$')
+        $m = (New-BoundedRegex -Pattern '(?im)^\s*location:\s*(?<url>\S*/windows/version/(?<ver>\d+(?:\.\d+)+))\s*$').Match($headers)
         if (-not $m.Success) {
             throw "The GA endpoint did not redirect to a versioned download URL."
         }

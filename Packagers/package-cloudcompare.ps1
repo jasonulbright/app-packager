@@ -155,7 +155,7 @@ function Get-LatestCloudCompareRelease {
 
         $headers = (Invoke-QueryCurl -sS -I -L -A "Mozilla/5.0" (ConvertTo-SafeCurlUrl $url)) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Could not query the installer URL: $url" }
-        if ($headers -notmatch '(?im)^\s*content-type:\s*application/') {
+        if (-not (Test-BoundedMatch -Text $headers -Pattern '(?im)^\s*content-type:\s*application/')) {
             throw "The composed installer URL does not serve a binary: $url"
         }
 

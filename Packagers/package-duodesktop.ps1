@@ -136,7 +136,7 @@ function Get-LatestDuoDesktopVersion {
         $headers = (Invoke-QueryCurl -sIL --fail --show-error $LatestMsiUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to query the Duo Desktop download endpoint." }
 
-        $m = [regex]::Match($headers, '(?im)^\s*content-disposition:.*filename="?DuoDesktop-(?<ver>\d+(?:\.\d+)+)\.msi"?')
+        $m = (New-BoundedRegex -Pattern '(?im)^\s*content-disposition:.*filename="?DuoDesktop-(?<ver>\d+(?:\.\d+)+)\.msi"?').Match($headers)
         if (-not $m.Success) {
             throw "Content-Disposition did not carry a DuoDesktop-<version>.msi filename."
         }

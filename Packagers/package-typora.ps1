@@ -146,7 +146,7 @@ function Get-TyporaStableVersion {
         $html = (Invoke-QueryCurl -L --fail --silent --show-error $ReleaseChannelUrl) -join "`n"
         if ($LASTEXITCODE -ne 0) { throw "Failed to fetch Typora release channel page: $ReleaseChannelUrl" }
 
-        $rx = [regex]'<h2[^>]*>\s*(?<ver>\d+\.\d+\.\d+)\s*</h2>'
+        $rx = New-BoundedRegex -Pattern '<h2[^>]*>\s*(?<ver>\d+\.\d+\.\d+)\s*</h2>'
         $found = $rx.Matches($html) |
             ForEach-Object { $_.Groups['ver'].Value } |
             Sort-Object -Unique { [version]$_ }

@@ -814,7 +814,7 @@ function Test-SignedScriptHasCounterSignature {
 
     try {
         $text = [System.IO.File]::ReadAllText($Path)
-        $match = [regex]::Match($text, '(?s)# SIG # Begin signature block(.*?)# SIG # End signature block')
+        $match = [regex]::Match($text, '(?s)# SIG # Begin signature block(.*?)# SIG # End signature block', [System.Text.RegularExpressions.RegexOptions]::None, [TimeSpan]::FromSeconds(5))
         if (-not $match.Success) { return $false }
         $b64 = ($match.Groups[1].Value -split "`n" |
             ForEach-Object { ($_ -replace '^\s*#\s?', '').Trim() }) -join ''
