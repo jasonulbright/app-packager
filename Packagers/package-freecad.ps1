@@ -174,6 +174,8 @@ function Get-LatestFreeCadRelease {
         if ($release.prerelease) { throw "Latest FreeCAD release is flagged prerelease; refusing to stage." }
 
         $version = Assert-VersionText ($release.tag_name -replace '^v', '')
+        # A release such as 26.3 has two fields. The installer registers it as 26.3.0.
+        if ($version -match '^\d+\.\d+$') { $version = "$version.0" }
         if ($version -notmatch '^\d+\.\d+\.\d+$') {
             throw "GitHub release tag is not a stable three-field version: $($release.tag_name)"
         }
