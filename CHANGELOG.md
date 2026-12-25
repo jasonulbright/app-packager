@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [2026.12.25.0192] - 2026-12-25
+
+## 7 fixes
+
 ### Fixed
 
 - Stop the long run of Check ConfigMgr on an application title with many underscores.
