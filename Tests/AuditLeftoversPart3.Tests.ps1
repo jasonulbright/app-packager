@@ -328,9 +328,9 @@ Describe 'The extraction folder is locked through its whole use (B2-11)' {
         @{ File = 'package-agentransack.ps1'; Function = 'Get-AgentRansackMsi'; Inside = @('Test-Path -LiteralPath $msiPath', 'Remove-Item -LiteralPath $expandPath', 'Expand-ArchiveBounded', 'Move-Item -LiteralPath $extracted.FullName') }
     ) {
         $path = Join-Path $script:Root ('Packagers\' + $File)
-        $function = Get-FunctionText -Path $path -Name $Function
-        $function | Should -Match 'Enter-FolderLock'
-        $function.IndexOf('Enter-FolderLock') | Should -BeLessThan $function.IndexOf('Exit-FolderLock')
+        $body = Get-FunctionText -Path $path -Name $Function
+        $body | Should -Match 'Enter-FolderLock'
+        $body.IndexOf('Enter-FolderLock') | Should -BeLessThan $body.IndexOf('Exit-FolderLock')
         $locked = @(Get-LockedBlockText -Path $path -Name $Function)
         $locked.Count | Should -BeGreaterThan 0 -Because 'a finally block must give the lock back'
         foreach ($statement in $Inside) {
