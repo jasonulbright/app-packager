@@ -10522,10 +10522,11 @@ function Write-TextFileAtomic {
 function Test-JsonFilePlainSecret {
     <#
     .SYNOPSIS
-        Tells if a JSON file holds a value that is not empty in one of the named top-level properties.
+        Tells if a JSON file holds a value that is not empty in one of the named properties.
     .DESCRIPTION
-        A file that is missing or empty gives $false. A file that is not JSON is searched as text for the property with
-        a value, so that a cut copy of a file with a secret is still found.
+        A name is a top-level property, or a path with dots to a property of an object (Vulnerability.NvdApiKey). A file
+        that is missing or empty gives $false. A file that is not JSON is searched as text for the last name of the path
+        with a value, so that a cut copy of a file with a secret is still found.
     #>
     [CmdletBinding()]
     [OutputType([bool])]
@@ -10537,11 +10538,16 @@ function Test-JsonFilePlainSecret {
     $parsed = $false
     try { $data = $raw | ConvertFrom-Json -ErrorAction Stop; $parsed = $true } catch { $parsed = $false }
     foreach ($name in $Property) {
+        $parts = @($name -split '\.')
         if ($parsed) {
-            if ($null -eq $data -or $data -is [array] -or -not $data.PSObject.Properties[$name]) { continue }
-            if (-not [string]::IsNullOrWhiteSpace([string]$data.$name)) { return $true }
+            $value = $data
+            foreach ($part in $parts) {
+                if ($null -eq $value -or $value -is [array] -or $value -is [string] -or -not $value.PSObject.Properties[$part]) { $value = $null; break }
+                $value = $value.$part
+            }
+            if ($null -ne $value -and -not [string]::IsNullOrWhiteSpace([string]$value)) { return $true }
         }
-        elseif ($raw -match ('"' + [regex]::Escape($name) + '"\s*:\s*"[^"]')) { return $true }
+        elseif ($raw -match ('"' + [regex]::Escape($parts[-1]) + '"\s*:\s*"[^"]')) { return $true }
     }
     return $false
 }

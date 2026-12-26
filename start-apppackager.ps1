@@ -488,6 +488,11 @@ function Read-Preferences {
         # loads this function without the packager module (a probe) reads the file as it is.
         $data = $null
         if (Get-Command -Name Read-JsonFileLastGood -ErrorAction SilentlyContinue) { $data = Read-JsonFileLastGood -Path $path }
+        # A last good copy (<name>.bak) that holds the plain NVD API key of an earlier build is deleted.
+        if (Get-Command -Name Remove-PlainSecretBackup -ErrorAction SilentlyContinue) {
+            try { [void](Remove-PlainSecretBackup -Path $path -Property 'Vulnerability.NvdApiKey') }
+            catch { Write-Warning ('{0}.bak holds the NVD API key in plain text and could not be deleted: {1}' -f $path, $_.Exception.Message) }
+        }
         else {
             $raw = Get-Content -LiteralPath $path -Raw -ErrorAction Stop
             if (-not [string]::IsNullOrWhiteSpace($raw)) { $data = $raw | ConvertFrom-Json -ErrorAction Stop }
@@ -1186,14 +1191,19 @@ function Write-PreferenceFile {
         if (Test-Path -LiteralPath $path) { $before = [System.IO.File]::ReadAllBytes($path) }
         if (Test-Path -LiteralPath ($path + '.bak')) { $beforeBackup = [System.IO.File]::ReadAllBytes($path + '.bak') }
         # A failed write is an error, so that Options does not report the settings as saved. A temp file and a swap: a cut
-        # write leaves the old file, and the old file stays as the last good copy (<name>.bak).
-        Write-TextFileAtomic -Path $path -Text $json
+        # write leaves the old file, and the old file stays as the last good copy (<name>.bak). A file with the plain NVD API
+        # key of an earlier build is not kept as that copy: the new file holds the key protected.
+        $plainOnDisk = $false
+        try { $plainOnDisk = [bool](Test-JsonFilePlainSecret -Path $path -Property 'Vulnerability.NvdApiKey') } catch { $plainOnDisk = $true }
+        Write-TextFileAtomic -Path $path -Text $json -NoBackup:$plainOnDisk
         # The site folder is the store of the site-scoped keys. The file above keeps a copy of the active site for
         # other readers. The account is in one file and its password in the other: both are written, or neither.
         $written = $false
         try {
             [void](Save-AppSiteSettings -Prefs $Prefs)
             $written = $true
+            try { [void](Remove-PlainSecretBackup -Path $path -Property 'Vulnerability.NvdApiKey') }
+            catch { Write-Warning ('{0}.bak holds the NVD API key in plain text and could not be deleted: {1}' -f $path, $_.Exception.Message) }
         }
         finally {
             if (-not $written) {

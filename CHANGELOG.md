@@ -6,6 +6,7 @@
 
 - Keep no backup copy of the TeamViewer Host settings with a plain API token.
 - Protect a plain TeamViewer Host API token when the packager reads it.
+- Keep no backup copy of the preferences with a plain NVD API key.
 - Check the version and signature of 7-Zip before the Adobe Reader Stage starts it.
 
 ## [2026.12.25.0192] - 2026-12-25

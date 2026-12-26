@@ -564,6 +564,18 @@ Describe 'The TeamViewer API token is protected for the current user (B3P-16)' {
         [System.IO.File]::ReadAllText($file + '.bak') | Should -Be 'two'
     }
 
+    It 'finds a plain value in a property of an object, and in a cut file' {
+        $file = Join-Path $script:Work 'nested.json'
+        Set-Content -LiteralPath $file -Value '{ "Vulnerability": { "NvdApiKey": "k1", "Other": "" }, "Name": "x" }' -Encoding UTF8
+        Test-JsonFilePlainSecret -Path $file -Property 'Vulnerability.NvdApiKey' | Should -BeTrue
+        Test-JsonFilePlainSecret -Path $file -Property 'Vulnerability.Other' | Should -BeFalse
+        Test-JsonFilePlainSecret -Path $file -Property 'Vulnerability.Missing', 'Name.NvdApiKey', 'NvdApiKey' | Should -BeFalse
+        Set-Content -LiteralPath $file -Value '{ "Vulnerability": { "NvdApiKey": "k1", "Oth' -Encoding UTF8
+        Test-JsonFilePlainSecret -Path $file -Property 'Vulnerability.NvdApiKey' | Should -BeTrue
+        Set-Content -LiteralPath $file -Value '{ "Vulnerability": { "NvdApiKey": "", "Oth' -Encoding UTF8
+        Test-JsonFilePlainSecret -Path $file -Property 'Vulnerability.NvdApiKey' | Should -BeFalse
+    }
+
     It 'the tip of the field names DPAPI' {
         (Get-Content -LiteralPath $script:Launcher -Raw) | Should -Match "Id = 'tv\.token'[^\r\n]*DPAPI"
     }
