@@ -182,7 +182,7 @@ Describe 'A cell template binding follows its row' {
             $window.UpdateLayout()
 
             (Find-Visual $grid ([System.Windows.Controls.CheckBox])).IsChecked | Should -BeFalse
-            (Find-Visual (Find-Visual $grid ([System.Windows.Controls.Button])) ([System.Windows.Controls.TextBlock])).Text | Should -Be '3'
+            (Find-Visual (Find-Visual $grid.ItemContainerGenerator.ContainerFromItem($row) ([System.Windows.Controls.Button])) ([System.Windows.Controls.TextBlock])).Text | Should -Be '3'
         }
         finally { $window.Close() }
     }
