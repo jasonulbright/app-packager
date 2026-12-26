@@ -80,6 +80,16 @@ Describe 'The capture tool takes the lab lock and keeps to its own folder' {
         ($order -join ',') | Should -Be ($sorted -join ',')
     }
 
+    It 'stops no task, stops no process and deletes no folder when it never got the lock' {
+        $try = $script:Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.TryStatementAst] }, $false) | Select-Object -First 1
+        $guard = @($try.Finally.FindAll({ param($n) $n -is [System.Management.Automation.Language.IfStatementAst] -and $n.Clauses[0].Item1.Extent.Text -eq '$haveLock' }, $true))
+        $guarded = ($guard | ForEach-Object { $_.Extent.Text }) -join "`n"
+        foreach ($text in 'Stop-ScheduledTask', 'stopRecorded', 'Unregister-ScheduledTask', 'Remove-Item $r') {
+            $guarded.Contains($text) | Should -BeTrue -Because $text
+            ([regex]::Matches($try.Finally.Extent.Text, [regex]::Escape($text))).Count | Should -Be ([regex]::Matches($guarded, [regex]::Escape($text))).Count -Because $text
+        }
+    }
+
     It 'filters the copied files by names at the repository root and leaves out .claude' {
         $script:Code | Should -Match "-notin '\.git', '\.claude'"
         $script:Code | Should -Match 'Get-ChildItem -LiteralPath \$repo -Force'

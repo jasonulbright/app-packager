@@ -285,16 +285,19 @@ finally {
     # Each cleanup runs on its own, so that a failed cleanup cannot replace the original error. Order: stop the task,
     # stop the runner and the app processes of this folder, unregister the task, delete the folder, release the lock.
     if ($session) {
-        try {
-            Invoke-Command $session {
-                param($t, $r)
-                Stop-ScheduledTask -TaskName $t -ErrorAction SilentlyContinue
-                & ([scriptblock]::Create($using:stopRecorded)) (Join-Path $r 'ui\run.pids')
-                Start-Sleep -Seconds 2
-                Unregister-ScheduledTask -TaskName $t -Confirm:$false -ErrorAction SilentlyContinue
-            } -ArgumentList $taskName, $root
-        } catch { Write-Warning "Cleanup of the scheduled task failed: $($_.Exception.Message)" }
-        try { Invoke-Command $session { param($r) Remove-Item $r -Recurse -Force -ErrorAction SilentlyContinue } -ArgumentList $root } catch { Write-Warning "Cleanup of $root failed: $($_.Exception.Message)" }
+        # Only a capture that holds the lock cleans up: without the lock the task, the folder and the processes belong to another capture.
+        if ($haveLock) {
+            try {
+                Invoke-Command $session {
+                    param($t, $r)
+                    Stop-ScheduledTask -TaskName $t -ErrorAction SilentlyContinue
+                    & ([scriptblock]::Create($using:stopRecorded)) (Join-Path $r 'ui\run.pids')
+                    Start-Sleep -Seconds 2
+                    Unregister-ScheduledTask -TaskName $t -Confirm:$false -ErrorAction SilentlyContinue
+                } -ArgumentList $taskName, $root
+            } catch { Write-Warning "Cleanup of the scheduled task failed: $($_.Exception.Message)" }
+            try { Invoke-Command $session { param($r) Remove-Item $r -Recurse -Force -ErrorAction SilentlyContinue } -ArgumentList $root } catch { Write-Warning "Cleanup of $root failed: $($_.Exception.Message)" }
+        }
         # Remove the lock only when this capture took it.
         try {
             if ($haveLock) {

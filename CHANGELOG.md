@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- Keep the files of a running capture when the lock wait ends.
 - Clear the check box of each application after its publish.
 - Show a new count in the CVEs column at once.
 - Stop the `Unsupported Pattern` error in the supersedence capture step.

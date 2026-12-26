@@ -10,7 +10,7 @@ New-Item -ItemType Directory $dl -Force | Out-Null
 $useWsus = [bool]$Capture.WsusServer
 $all = @{ ConfigMgr = $true; WSUS = $useWsus; Intune = $false }
 [ordered]@{
-    SiteCode = $Capture.SiteCode; ProviderMachineName = $Capture.SMSProvider; FileShareRoot = '\\cm01.contoso.com\ContentShare$'; DownloadRoot = $dl
+    SiteCode = $Capture.SiteCode; ProviderMachineName = $Capture.SMSProvider; FileShareRoot = '\\fileserver.contoso.invalid\ContentShare$'; DownloadRoot = $dl
     Systems = @{ ConfigMgr = $true; Intune = $false; Wsus = $useWsus }
     Wsus = @{ ServerName = [string]$Capture.WsusServer; PortNumber = [int]$Capture.WsusPort; UseSsl = $false }
     AppFlow = @{ Tracked = @('package-7zip', 'package-aimp', 'package-notepadplusplus'); Action = 'StageAndPackage'
