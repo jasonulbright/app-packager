@@ -393,7 +393,10 @@ Describe 'The TeamViewer API token is protected for the current user (B3P-16)' {
         $script:TvPath = Join-Path $script:Work 'teamviewer-host-config.json'
         function Get-TvHostConfigPath { $script:TvPath }
     }
-    BeforeEach { Remove-Item -LiteralPath $script:TvPath -Force -ErrorAction SilentlyContinue }
+    BeforeEach {
+        Remove-Item -LiteralPath $script:TvPath -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath ($script:TvPath + '.bak') -Force -ErrorAction SilentlyContinue
+    }
 
     It 'writes the token as protected text and not as plain text' {
         Save-TvHostConfig -Config ([pscustomobject]@{ ApiToken = 'plain-secret-77'; CustomConfigId = 'cfg1'; AssignmentOptions = '--reassign'; RemoveDesktopShortcut = $true })
@@ -467,6 +470,107 @@ Describe 'The TeamViewer API token is protected for the current user (B3P-16)' {
         $config = Read-TeamViewerHostConfig
         $config.ApiToken | Should -Be 'plain-secret-77'
         $config.CustomConfigId | Should -Be 'cfg5'
+    }
+
+    # Q-292: the swap of the atomic save keeps the old file as <name>.bak. A file with the plain token must not stay there.
+    It 'keeps no copy with the plain token when it protects a token of an earlier version' {
+        Set-Content -LiteralPath $script:TvPath -Value '{ "ApiToken": "plain-secret-77", "CustomConfigId": "cfg2", "AssignmentOptions": "", "RemoveDesktopShortcut": true }' -Encoding UTF8
+        (Read-TvHostConfig).ApiToken | Should -Be 'plain-secret-77'
+        $left = @(Get-ChildItem -LiteralPath $script:Work -Filter 'teamviewer-host-config.json*' -File | Where-Object { [System.IO.File]::ReadAllText($_.FullName) -match 'plain-secret-77' })
+        $left.Count | Should -Be 0
+        (Test-Path -LiteralPath ($script:TvPath + '.bak')) | Should -BeFalse
+        (Read-TvHostConfig).ApiToken | Should -Be 'plain-secret-77'
+    }
+
+    It 'keeps no copy with the plain token when a save replaces a file of an earlier version' {
+        Set-Content -LiteralPath $script:TvPath -Value '{ "ApiToken": "plain-secret-77", "CustomConfigId": "cfg2" }' -Encoding UTF8
+        Save-TvHostConfig -Config ([pscustomobject]@{ ApiToken = 'other-secret-88'; CustomConfigId = 'cfg6'; AssignmentOptions = ''; RemoveDesktopShortcut = $true })
+        $left = @(Get-ChildItem -LiteralPath $script:Work -Filter 'teamviewer-host-config.json*' -File | Where-Object { [System.IO.File]::ReadAllText($_.FullName) -match 'plain-secret-77|other-secret-88' })
+        $left.Count | Should -Be 0
+        (Read-TvHostConfig).ApiToken | Should -Be 'other-secret-88'
+    }
+
+    It 'deletes a copy with the plain token that an earlier save left' {
+        Save-TvHostConfig -Config ([pscustomobject]@{ ApiToken = 'plain-secret-77'; CustomConfigId = 'cfg7'; AssignmentOptions = ''; RemoveDesktopShortcut = $true })
+        Set-Content -LiteralPath ($script:TvPath + '.bak') -Value '{ "ApiToken": "plain-secret-77", "CustomConfigId": "cfg7" }' -Encoding UTF8
+        (Read-TvHostConfig).ApiToken | Should -Be 'plain-secret-77'
+        (Test-Path -LiteralPath ($script:TvPath + '.bak')) | Should -BeFalse
+    }
+
+    It 'deletes a cut copy that holds the plain token' {
+        Save-TvHostConfig -Config ([pscustomobject]@{ ApiToken = 'plain-secret-77'; CustomConfigId = 'cfg7'; AssignmentOptions = ''; RemoveDesktopShortcut = $true })
+        Set-Content -LiteralPath ($script:TvPath + '.bak') -Value '{ "ApiToken": "plain-secret-77", "Custom' -Encoding UTF8
+        $null = Read-TvHostConfig
+        (Test-Path -LiteralPath ($script:TvPath + '.bak')) | Should -BeFalse
+    }
+
+    It 'keeps the last good copy when it holds no plain token' {
+        Save-TvHostConfig -Config ([pscustomobject]@{ ApiToken = 'plain-secret-77'; CustomConfigId = 'first'; AssignmentOptions = ''; RemoveDesktopShortcut = $true })
+        Save-TvHostConfig -Config ([pscustomobject]@{ ApiToken = 'plain-secret-77'; CustomConfigId = 'second'; AssignmentOptions = ''; RemoveDesktopShortcut = $true })
+        $null = Read-TvHostConfig
+        $backup = Get-Content -LiteralPath ($script:TvPath + '.bak') -Raw
+        $backup | Should -Match '"CustomConfigId":\s*"first"'
+        $backup | Should -Not -Match 'plain-secret-77'
+    }
+
+    It 'the packager reads a plain token of an earlier version and leaves the file as it is' {
+        Set-Content -LiteralPath $script:TvPath -Value '{ "ApiToken": "plain-secret-77", "CustomConfigId": "cfg8", "AssignmentOptions": "--reassign", "RemoveDesktopShortcut": false }' -Encoding UTF8
+        $before = [System.IO.File]::ReadAllBytes($script:TvPath)
+        function Write-Log { param($Message, $Level, [switch]$Quiet) }
+        . ([scriptblock]::Create((Get-FunctionText -Path (Join-Path $script:Root 'Packagers\package-teamviewerhost.ps1') -Name 'Read-TeamViewerHostConfig')))
+        $ConfigFile = $script:TvPath
+        $config = Read-TeamViewerHostConfig
+        $config.ApiToken | Should -Be 'plain-secret-77'
+        $config.CustomConfigId | Should -Be 'cfg8'
+        $config.AssignmentOptions | Should -Be '--reassign'
+        $config.RemoveDesktopShortcut | Should -BeFalse
+        [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($script:TvPath)) | Should -BeExactly ([Convert]::ToBase64String($before))
+        (Test-Path -LiteralPath ($script:TvPath + '.bak')) | Should -BeFalse
+    }
+
+    It 'the packager deletes a copy with the plain token that an earlier save left' {
+        Save-TvHostConfig -Config ([pscustomobject]@{ ApiToken = 'plain-secret-77'; CustomConfigId = 'cfg9'; AssignmentOptions = ''; RemoveDesktopShortcut = $true })
+        Set-Content -LiteralPath ($script:TvPath + '.bak') -Value '{ "ApiToken": "plain-secret-77", "CustomConfigId": "cfg9" }' -Encoding UTF8
+        function Write-Log { param($Message, $Level, [switch]$Quiet) }
+        . ([scriptblock]::Create((Get-FunctionText -Path (Join-Path $script:Root 'Packagers\package-teamviewerhost.ps1') -Name 'Read-TeamViewerHostConfig')))
+        $ConfigFile = $script:TvPath
+        (Read-TeamViewerHostConfig).ApiToken | Should -Be 'plain-secret-77'
+        (Test-Path -LiteralPath ($script:TvPath + '.bak')) | Should -BeFalse
+    }
+
+    It 'keeps the copy with the plain token while the file cannot be read (<Reader>)' -ForEach @(@{ Reader = 'Options' }, @{ Reader = 'packager' }) {
+        Set-Content -LiteralPath $script:TvPath -Value '{ "ApiToken' -Encoding UTF8
+        Set-Content -LiteralPath ($script:TvPath + '.bak') -Value '{ "ApiToken": "plain-secret-77" }' -Encoding UTF8
+        function Write-Log { param($Message, $Level, [switch]$Quiet) }
+        if ($Reader -eq 'Options') { $null = Read-TvHostConfig }
+        else {
+            . ([scriptblock]::Create((Get-FunctionText -Path (Join-Path $script:Root 'Packagers\package-teamviewerhost.ps1') -Name 'Read-TeamViewerHostConfig')))
+            $ConfigFile = $script:TvPath
+            $null = Read-TeamViewerHostConfig
+        }
+        (Test-Path -LiteralPath ($script:TvPath + '.bak')) | Should -BeTrue
+    }
+
+    It 'an atomic write with NoBackup keeps no copy of the old file' {
+        $file = Join-Path $script:Work 'nobackup.json'
+        Write-TextFileAtomic -Path $file -Text 'one'
+        Write-TextFileAtomic -Path $file -Text 'two' -NoBackup
+        (Test-Path -LiteralPath ($file + '.bak')) | Should -BeFalse
+        [System.IO.File]::ReadAllText($file) | Should -Be 'two'
+        Write-TextFileAtomic -Path $file -Text 'three'
+        [System.IO.File]::ReadAllText($file + '.bak') | Should -Be 'two'
+    }
+
+    It 'finds a plain value in a property of an object, and in a cut file' {
+        $file = Join-Path $script:Work 'nested.json'
+        Set-Content -LiteralPath $file -Value '{ "Vulnerability": { "NvdApiKey": "k1", "Other": "" }, "Name": "x" }' -Encoding UTF8
+        Test-JsonFilePlainSecret -Path $file -Property 'Vulnerability.NvdApiKey' | Should -BeTrue
+        Test-JsonFilePlainSecret -Path $file -Property 'Vulnerability.Other' | Should -BeFalse
+        Test-JsonFilePlainSecret -Path $file -Property 'Vulnerability.Missing', 'Name.NvdApiKey', 'NvdApiKey' | Should -BeFalse
+        Set-Content -LiteralPath $file -Value '{ "Vulnerability": { "NvdApiKey": "k1", "Oth' -Encoding UTF8
+        Test-JsonFilePlainSecret -Path $file -Property 'Vulnerability.NvdApiKey' | Should -BeTrue
+        Set-Content -LiteralPath $file -Value '{ "Vulnerability": { "NvdApiKey": "", "Oth' -Encoding UTF8
+        Test-JsonFilePlainSecret -Path $file -Property 'Vulnerability.NvdApiKey' | Should -BeFalse
     }
 
     It 'the tip of the field names DPAPI' {

@@ -10486,16 +10486,22 @@ function Write-FileBytesAtomic {
     .DESCRIPTION
         The bytes go to a temp file beside the target. File.Replace then swaps it in. The file that was there stays as
         <name>.bak: the last good copy that Read-JsonFileLastGood reads when the new file cannot be read. A failed swap
-        throws and leaves the old file.
+        throws and leaves the old file. With NoBackup the file that was there is not kept: use it when that file holds
+        a secret in plain text.
     #>
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][AllowEmptyCollection()][byte[]]$Bytes)
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][AllowEmptyCollection()][byte[]]$Bytes, [switch]$NoBackup)
     $dir = Split-Path -Path $Path -Parent
     if ($dir -and -not (Test-Path -LiteralPath $dir)) { [void](New-Item -ItemType Directory -Path $dir -Force) }
     $temp = '{0}.{1}.tmp' -f $Path, [guid]::NewGuid().ToString('N')
     try {
         [System.IO.File]::WriteAllBytes($temp, $Bytes)
-        if (Test-Path -LiteralPath $Path -PathType Leaf) { [System.IO.File]::Replace($temp, $Path, ($Path + '.bak')) }
+        if (Test-Path -LiteralPath $Path -PathType Leaf) {
+            # A null backup name keeps no copy. PowerShell turns $null into an empty text for a string parameter, so the
+            # null goes in as [NullString]::Value.
+            if ($NoBackup) { [System.IO.File]::Replace($temp, $Path, [NullString]::Value) }
+            else { [System.IO.File]::Replace($temp, $Path, ($Path + '.bak')) }
+        }
         else { [System.IO.File]::Move($temp, $Path) }
         $temp = $null
     }
@@ -10508,9 +10514,83 @@ function Write-TextFileAtomic {
         Writes a text file as UTF-8 with a byte order mark through Write-FileBytesAtomic.
     #>
     [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][AllowEmptyString()][string]$Text)
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][AllowEmptyString()][string]$Text, [switch]$NoBackup)
     $encoding = New-Object System.Text.UTF8Encoding($true)
-    Write-FileBytesAtomic -Path $Path -Bytes ($encoding.GetPreamble() + $encoding.GetBytes($Text))
+    Write-FileBytesAtomic -Path $Path -Bytes ($encoding.GetPreamble() + $encoding.GetBytes($Text)) -NoBackup:$NoBackup
+}
+
+function Test-JsonFilePlainSecret {
+    <#
+    .SYNOPSIS
+        Tells if a JSON file holds a value that is not empty in one of the named properties.
+    .DESCRIPTION
+        A name is a top-level property, or a path with dots to a property of an object (Vulnerability.NvdApiKey). A file
+        that is missing or empty gives $false. A file that is not JSON is searched as text for the last name of the path
+        with a value, so that a cut copy of a file with a secret is still found.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string[]]$Property)
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
+    $raw = [System.IO.File]::ReadAllText($Path)
+    if ([string]::IsNullOrWhiteSpace($raw)) { return $false }
+    $data = $null
+    $parsed = $false
+    try { $data = $raw | ConvertFrom-Json -ErrorAction Stop; $parsed = $true } catch { $parsed = $false }
+    foreach ($name in $Property) {
+        $parts = @($name -split '\.')
+        if ($parsed) {
+            $value = $data
+            foreach ($part in $parts) {
+                if ($null -eq $value -or $value -is [array] -or $value -is [string] -or -not $value.PSObject.Properties[$part]) { $value = $null; break }
+                $value = $value.$part
+            }
+            if ($null -ne $value -and -not [string]::IsNullOrWhiteSpace([string]$value)) { return $true }
+        }
+        elseif ($raw -match ('"' + [regex]::Escape($parts[-1]) + '"\s*:\s*"[^"]')) { return $true }
+    }
+    return $false
+}
+
+function Remove-PlainSecretBackup {
+    <#
+    .SYNOPSIS
+        Deletes the last good copy of a settings file (<name>.bak) when it holds a secret in plain text.
+    .DESCRIPTION
+        Write-TextFileAtomic keeps the file that was there as <name>.bak. When that file held a secret in plain text, the
+        copy holds it too. Returns $true when the copy was deleted. A copy that holds no value in the named properties
+        stays. A copy that cannot be deleted throws. With OnlyWhenFileReads, the copy also stays when the file itself
+        cannot be read as JSON (missing, locked or cut): the copy is then the one that Read-JsonFileLastGood reads.
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string[]]$Property, [switch]$OnlyWhenFileReads)
+    $backup = $Path + '.bak'
+    if ($OnlyWhenFileReads) {
+        try { $data = [System.IO.File]::ReadAllText($Path) | ConvertFrom-Json -ErrorAction Stop } catch { return $false }
+        if ($null -eq $data) { return $false }
+    }
+    if (-not (Test-JsonFilePlainSecret -Path $backup -Property $Property)) { return $false }
+    Remove-Item -LiteralPath $backup -Force -ErrorAction Stop
+    return $true
+}
+
+function Get-TrustedSevenZipPath {
+    <#
+    .SYNOPSIS
+        Returns the 7z.exe that a packager may start, or $null when no file passes the check.
+    .DESCRIPTION
+        The check is the one of Installer Analysis (Find-7ZipPath): the file version is 19.0 or newer, and the signature
+        is valid or the file has no signature and is in Program Files. The path that the app detected
+        (APP_PACKAGER_SEVENZIP) is tried first, then the 7-Zip folders in Program Files. The PATH is not used. The log
+        names each file that is not used, with the reason.
+    #>
+    [CmdletBinding()]
+    param([AllowEmptyString()][AllowNull()][string]$PreferredPath = $env:APP_PACKAGER_SEVENZIP)
+    if (-not (Get-Command -Name Find-7ZipPath -ErrorAction SilentlyContinue)) {
+        Import-Module -Name (Join-Path $PSScriptRoot '..\Lib\InstallerAnalysisCommon\InstallerAnalysisCommon.psd1') -Global -DisableNameChecking -ErrorAction Stop
+    }
+    return (Find-7ZipPath -PreferredPath $PreferredPath)
 }
 
 function Read-JsonFileLastGood {

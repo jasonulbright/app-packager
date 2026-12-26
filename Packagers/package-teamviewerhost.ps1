@@ -174,6 +174,15 @@ function Read-TeamViewerHostConfig {
         Reads teamviewer-host-config.json. Returns $null when the file is absent,
         empty or unreadable (an unreadable file logs a warning).
     #>
+    # The packager does not change the file. A plain ApiToken of an earlier version is read as it is: a build under another
+    # account would protect it for that account, and the user of Options could not read it. A copy of the file that holds
+    # the plain token (<name>.bak) is deleted while the file itself can be read.
+    try {
+        if (Remove-PlainSecretBackup -Path $ConfigFile -Property 'ApiToken' -OnlyWhenFileReads) {
+            Write-Log 'Deleted teamviewer-host-config.json.bak: it held the TeamViewer API token in plain text.'
+        }
+    }
+    catch { Write-Log "teamviewer-host-config.json.bak holds the TeamViewer API token in plain text and could not be deleted: $($_.Exception.Message)" -Level WARN }
     if (-not (Test-Path -LiteralPath $ConfigFile)) { return $null }
     try {
         $raw = Get-Content -LiteralPath $ConfigFile -Raw -ErrorAction Stop

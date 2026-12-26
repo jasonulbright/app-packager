@@ -40,7 +40,7 @@ None.
 
 ## Limits
 
-- The tool saves the history, the preferences, the update cache and the window state through a temporary file. When the history, the preferences or the update cache is cut or empty, the tool reads the `.bak` copy, if there is a good one.
+- The tool saves the history, the preferences, the update cache and the window state through a temporary file. When the history, the preferences or the update cache is cut or empty, the tool reads the `.bak` copy, if there is a good one. A save keeps no `.bak` copy of a preferences file or a TeamViewer Host file that holds a key or a token in plain text from an earlier version, and the tool deletes such a copy when it finds one and the file itself can be read.
 - A fault that no handler catches goes to the log file of the window.
 - The tool never deletes staged content. Delete old versions by hand.
 - A log file stays open while its packager runs.

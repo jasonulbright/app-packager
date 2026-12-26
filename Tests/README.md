@@ -145,6 +145,7 @@ No test writes to a certificate trust store in any scope. `AppPackagerWsus.Tests
 - `AuditBatch2.Tests.ps1`, `AuditBatch2Remainder.Tests.ps1` - the signature rule, the stage copy check, the limits of archive and process reads, the trust of a local installer source, and the escaping of generated scripts.
 - `AuditLeftovers.Tests.ps1`, `AuditLeftoversPart3.Tests.ps1` - secrets off the command line, the check of scraped version text, time limits of patterns, folder locks and protected tokens.
 - `InstallerAnalysisHardening.Tests.ps1` - the 7-Zip trust check and limits, and the size limits of ZIP entry text and XML.
+- `PackagerSevenZipTrust.Tests.ps1` - the same 7-Zip check before a packager starts `7z.exe`, and the programs that a packager starts at Stage.
 - `RunOrchestration.Tests.ps1` - one run at a time, `https` links and background calls.
 - `Invoke-RunCloseSmoke.ps1` - the Close While Running dialog. The default answer is No.
 - `VersionMonitorKeyScope.Tests.ps1` - the NVD API key of the Version Monitor, protected for the computer.

@@ -466,3 +466,80 @@ Describe 'Discover wiring in the GUI' {
         $script:Source | Should -Match "@\(\`$btnDiscover, 'Discover'\)"
     }
 }
+
+# Q-292: the swap of the atomic save keeps the old file as <name>.bak. A preferences file of an earlier build that holds the
+# NVD API key in plain text must not stay there. These cases use the Save-Preferences and Read-Preferences of this file.
+Describe 'A save of the preferences keeps no copy with a plain NVD API key' {
+    BeforeAll {
+        $script:EnvBeforeNvd = @($env:APP_PACKAGER_DT_CONTENT_FALLBACK, $env:APP_PACKAGER_DT_SLOW_NETWORK_MODE)
+        function Get-PlainKeyFile {
+            @(Get-ChildItem -LiteralPath $TestDrive -Filter 'preferences.json*' -File | Where-Object { [System.IO.File]::ReadAllText($_.FullName) -match 'plain-nvd-key-55' })
+        }
+    }
+    AfterAll {
+        $env:APP_PACKAGER_DT_CONTENT_FALLBACK = $script:EnvBeforeNvd[0]
+        $env:APP_PACKAGER_DT_SLOW_NETWORK_MODE = $script:EnvBeforeNvd[1]
+    }
+    BeforeEach {
+        Get-ChildItem -LiteralPath $TestDrive -Filter 'preferences.json*' -File | Remove-Item -Force -ErrorAction SilentlyContinue
+    }
+
+    It 'keeps no copy with the plain key when the first save protects a key of an earlier build' {
+        Set-Content -LiteralPath $script:prefPath -Value '{ "Vulnerability": { "NvdApiKey": "plain-nvd-key-55", "CacheTtlMinutes": 360 } }' -Encoding UTF8
+        $p = Read-Preferences
+        $p.Vulnerability.NvdApiKeyProtected | Should -Match '^[0-9a-f]{40,}$'
+        Save-Preferences -Prefs $p
+        (Get-PlainKeyFile).Count | Should -Be 0
+        (Test-Path -LiteralPath ($script:prefPath + '.bak')) | Should -BeFalse
+        (Read-Preferences).Vulnerability.NvdApiKeyProtected | Should -Be $p.Vulnerability.NvdApiKeyProtected
+    }
+
+    It 'deletes a copy with the plain key that an earlier save left, when it reads the preferences' {
+        Save-Preferences -Prefs (Read-Preferences)
+        Set-Content -LiteralPath ($script:prefPath + '.bak') -Value '{ "Vulnerability": { "NvdApiKey": "plain-nvd-key-55" } }' -Encoding UTF8
+        $null = Read-Preferences
+        (Get-PlainKeyFile).Count | Should -Be 0
+        (Test-Path -LiteralPath $script:prefPath) | Should -BeTrue
+    }
+
+    It 'deletes a copy with the plain key that an earlier save left, when it saves the preferences' {
+        Save-Preferences -Prefs (Read-Preferences)
+        $p = Read-Preferences
+        Set-Content -LiteralPath ($script:prefPath + '.bak') -Value '{ "Vulnerability": { "NvdApiKey": "plain-nvd-key-55" }' -Encoding UTF8
+        Remove-Item -LiteralPath $script:prefPath -Force
+        Save-Preferences -Prefs $p
+        (Get-PlainKeyFile).Count | Should -Be 0
+    }
+
+    It 'puts back no copy with the plain key when the site settings cannot be saved' {
+        Save-Preferences -Prefs (Read-Preferences)
+        $p = Read-Preferences
+        Set-Content -LiteralPath ($script:prefPath + '.bak') -Value '{ "Vulnerability": { "NvdApiKey": "plain-nvd-key-55" } }' -Encoding UTF8
+        Mock Save-AppSiteSettings { throw 'site file locked' }
+        { Save-Preferences -Prefs $p } | Should -Throw '*site file locked*'
+        (Get-PlainKeyFile).Count | Should -Be 0
+    }
+
+    It 'keeps the copy with the plain key while the preferences file cannot be read' {
+        Set-Content -LiteralPath $script:prefPath -Value '{}' -Encoding UTF8
+        Set-Content -LiteralPath ($script:prefPath + '.bak') -Value '{ "Vulnerability": { "NvdApiKey": "plain-nvd-key-55" } }' -Encoding UTF8
+        $held = [System.IO.File]::Open($script:prefPath, 'Open', 'Read', 'None')
+        try {
+            (Read-Preferences).Vulnerability.NvdApiKeyProtected | Should -Match '^[0-9a-f]{40,}$'
+            (Test-Path -LiteralPath ($script:prefPath + '.bak')) | Should -BeTrue
+        }
+        finally { $held.Dispose() }
+        $null = Read-Preferences
+        (Get-PlainKeyFile).Count | Should -Be 0
+    }
+
+    It 'keeps the last good copy when it holds no plain key' {
+        Save-Preferences -Prefs (Read-Preferences)
+        $p = Read-Preferences
+        $p.DiscoverySqlServer = 'sql02'
+        Save-Preferences -Prefs $p
+        $null = Read-Preferences
+        (Test-Path -LiteralPath ($script:prefPath + '.bak')) | Should -BeTrue
+        (Read-Preferences).DiscoverySqlServer | Should -BeExactly 'sql02'
+    }
+}
