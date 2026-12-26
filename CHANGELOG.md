@@ -4,7 +4,8 @@
 
 ### Fixed
 
-- Clear the check box of each application that a publish completes. Before, the box stayed checked while the application was not selected, so the next Stage did nothing. The CVEs column now also shows a new count at once.
+- Clear the check box of each application after its publish.
+- Show a new count in the CVEs column at once.
 
 ## [2026.12.26.0193] - 2026-12-26
 
