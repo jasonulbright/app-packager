@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Clear the check box of each application after its publish.
+- Show a new count in the CVEs column at once.
+
 ## [2026.12.26.0193] - 2026-12-26
 
 ## 3 fixes

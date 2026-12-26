@@ -6732,6 +6732,14 @@ function Update-GridRowCells {
             $expression = $values.Current.Value
             if ($expression -is [System.Windows.Data.BindingExpression]) { $expression.UpdateTarget(); $updated++ }
         }
+        # A binding that a cell template sets is not a local value, so the loop above does not see it: the check box
+        # of the Selected column and the text of the CVEs column are read by their property.
+        $property = if ($node -is [System.Windows.Controls.CheckBox]) { [System.Windows.Controls.Primitives.ToggleButton]::IsCheckedProperty }
+                    elseif ($node -is [System.Windows.Controls.TextBlock]) { [System.Windows.Controls.TextBlock]::TextProperty }
+        if ($property) {
+            $expression = [System.Windows.Data.BindingOperations]::GetBindingExpression($node, $property)
+            if ($expression) { $expression.UpdateTarget(); $updated++ }
+        }
         $count = [System.Windows.Media.VisualTreeHelper]::GetChildrenCount($node)
         for ($i = 0; $i -lt $count; $i++) { $queue.Enqueue([System.Windows.Media.VisualTreeHelper]::GetChild($node, $i)) }
     }

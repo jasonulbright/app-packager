@@ -139,6 +139,55 @@ Describe 'A Check Latest run updates the cells of the checked row only' {
     }
 }
 
+Describe 'A cell template binding follows its row' {
+    It 'clears the check box and shows the new CVE count after the script changes the row' {
+        # WPF needs a single-threaded apartment. The Pester run of Windows PowerShell 5.1 has one.
+        [xml]$xaml = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Width="400" Height="300" ShowInTaskbar="False">
+  <DataGrid AutoGenerateColumns="False" CanUserAddRows="False">
+    <DataGrid.Columns>
+      <DataGridTemplateColumn><DataGridTemplateColumn.CellTemplate><DataTemplate>
+        <CheckBox IsChecked="{Binding Selected, UpdateSourceTrigger=PropertyChanged, Mode=TwoWay}"/>
+      </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+      <DataGridTemplateColumn><DataGridTemplateColumn.CellTemplate><DataTemplate>
+        <Button><TextBlock Text="{Binding CveCount}"/></Button>
+      </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+    </DataGrid.Columns>
+  </DataGrid>
+</Window>
+'@
+        function Find-Visual($Node, [type]$Type) {
+            if ($Node -is $Type) { return $Node }
+            for ($i = 0; $i -lt [System.Windows.Media.VisualTreeHelper]::GetChildrenCount($Node); $i++) {
+                $found = Find-Visual ([System.Windows.Media.VisualTreeHelper]::GetChild($Node, $i)) $Type
+                if ($found) { return $found }
+            }
+        }
+        $row = New-Row 'package-git.ps1' 'Git'
+        $row.Selected = $true
+        $window = [System.Windows.Markup.XamlReader]::Load((New-Object System.Xml.XmlNodeReader $xaml))
+        try {
+            $grid = $window.Content
+            $grid.ItemsSource = @($row)
+            $window.Show()
+            $window.UpdateLayout()
+            $script:GridRowSignatures = @{}
+            $script:GridResortPending = $false
+            [void](Update-GridWhenChanged -Grid $grid -Rows @($row))
+            (Find-Visual $grid ([System.Windows.Controls.CheckBox])).IsChecked | Should -BeTrue
+
+            $row.Selected = $false
+            $row.CveCount = '3'
+            [void](Update-GridWhenChanged -Grid $grid -Rows @($row))
+            $window.UpdateLayout()
+
+            (Find-Visual $grid ([System.Windows.Controls.CheckBox])).IsChecked | Should -BeFalse
+            (Find-Visual (Find-Visual $grid.ItemContainerGenerator.ContainerFromItem($row) ([System.Windows.Controls.Button])) ([System.Windows.Controls.TextBlock])).Text | Should -Be '3'
+        }
+        finally { $window.Close() }
+    }
+}
+
 Describe 'The grid icon cache' {
     It 'gives the same frozen image on every call, so a tick decodes nothing' {
         $script:GridIconCache = @{}
