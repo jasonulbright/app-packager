@@ -488,14 +488,14 @@ function Read-Preferences {
         # loads this function without the packager module (a probe) reads the file as it is.
         $data = $null
         if (Get-Command -Name Read-JsonFileLastGood -ErrorAction SilentlyContinue) { $data = Read-JsonFileLastGood -Path $path }
+        else {
+            $raw = Get-Content -LiteralPath $path -Raw -ErrorAction Stop
+            if (-not [string]::IsNullOrWhiteSpace($raw)) { $data = $raw | ConvertFrom-Json -ErrorAction Stop }
+        }
         # A last good copy (<name>.bak) that holds the plain NVD API key of an earlier build is deleted.
         if (Get-Command -Name Remove-PlainSecretBackup -ErrorAction SilentlyContinue) {
             try { [void](Remove-PlainSecretBackup -Path $path -Property 'Vulnerability.NvdApiKey') }
             catch { Write-Warning ('{0}.bak holds the NVD API key in plain text and could not be deleted: {1}' -f $path, $_.Exception.Message) }
-        }
-        else {
-            $raw = Get-Content -LiteralPath $path -Raw -ErrorAction Stop
-            if (-not [string]::IsNullOrWhiteSpace($raw)) { $data = $raw | ConvertFrom-Json -ErrorAction Stop }
         }
         # Preferences that cannot be read do not say which account the site database uses: never the signed-in account.
         if ($null -eq $data) { $defaults.SiteDatabaseSignIn.Account = 'Unreadable'; return $defaults }
@@ -1213,6 +1213,8 @@ function Write-PreferenceFile {
                     # The swap above moved the rejected settings into the last good copy: the copy from before the save comes back.
                     if ($null -eq $beforeBackup) { Remove-Item -LiteralPath ($path + '.bak') -Force -ErrorAction SilentlyContinue }
                     else { [System.IO.File]::WriteAllBytes(($path + '.bak'), $beforeBackup) }
+                    # The copy from before the save can be one with the plain NVD API key.
+                    [void](Remove-PlainSecretBackup -Path $path -Property 'Vulnerability.NvdApiKey')
                 }
                 catch { Write-Warning ('The preferences file could not be put back: {0}' -f $_.Exception.Message) }
             }

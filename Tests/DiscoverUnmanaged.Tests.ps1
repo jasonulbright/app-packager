@@ -511,6 +511,15 @@ Describe 'A save of the preferences keeps no copy with a plain NVD API key' {
         (Get-PlainKeyFile).Count | Should -Be 0
     }
 
+    It 'puts back no copy with the plain key when the site settings cannot be saved' {
+        Save-Preferences -Prefs (Read-Preferences)
+        $p = Read-Preferences
+        Set-Content -LiteralPath ($script:prefPath + '.bak') -Value '{ "Vulnerability": { "NvdApiKey": "plain-nvd-key-55" } }' -Encoding UTF8
+        Mock Save-AppSiteSettings { throw 'site file locked' }
+        { Save-Preferences -Prefs $p } | Should -Throw '*site file locked*'
+        (Get-PlainKeyFile).Count | Should -Be 0
+    }
+
     It 'keeps the last good copy when it holds no plain key' {
         Save-Preferences -Prefs (Read-Preferences)
         $p = Read-Preferences
