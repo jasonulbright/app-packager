@@ -62,7 +62,8 @@ Describe 'The capture tool takes the lab lock and keeps to its own folder' {
         $loop = $script:Ast.Find({ param($n) $n -is [System.Management.Automation.Language.WhileStatementAst] }, $true)
         $loop.Extent.Text | Should -Not -Match '(Move|Rename|Remove|Set|Clear)-(Item|Content)'
         $script:Code | Should -Not -Match '\.stale\.|staleMinutes'
-        $script:Code | Should -Match '-eq \$token\) \{ \(Get-Item -LiteralPath \$path\)\.LastWriteTime = Get-Date'
+        $script:Code | Should -Match "\.Trim\(\) -ne \`$token\) \{ throw 'The capture lock is lost\.' \}\s+\`$lock\.LastWriteTime = Get-Date"
+        ([regex]::Matches($script:Code, 'LastWriteTime = Get-Date')).Count | Should -Be 1
     }
 
     It 'opens the session inside the try block' {
@@ -88,6 +89,45 @@ Describe 'The capture tool takes the lab lock and keeps to its own folder' {
             $guarded.Contains($text) | Should -BeTrue -Because $text
             ([regex]::Matches($try.Finally.Extent.Text, [regex]::Escape($text))).Count | Should -Be ([regex]::Matches($guarded, [regex]::Escape($text))).Count -Because $text
         }
+    }
+
+    It 'stops only its own processes after a lost lock, and no task when the new holder is this app' {
+        $ast = $script:Ast.Find({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq '$stopOwnRun' }, $true)
+        $stop = $ast.Right.Expression.ScriptBlock.GetScriptBlock()
+        Mock Stop-ScheduledTask { }
+        $own = Start-Process powershell.exe -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' -WindowStyle Hidden -PassThru
+        $other = Start-Process powershell.exe -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' -WindowStyle Hidden -PassThru
+        try {
+            $lock = Join-Path $TestDrive 'capture.lock'
+            $ledger = Join-Path $TestDrive 'run.pids'
+            # The ledger holds the process of the new holder. The run knows its own id.
+            Set-Content -LiteralPath $ledger -Value ('{0}|{1}' -f $other.Id, $other.StartTime.Ticks)
+            Set-Content -LiteralPath $lock -Value 'this-app|1|2026-01-01T00:00:00'
+            & $stop @(('{0}|{1}' -f $own.Id, $own.StartTime.Ticks)) $ledger 'GuideShots-this-app' $lock 'this-app'
+            $own.WaitForExit(10000) | Should -BeTrue
+            $other.HasExited | Should -BeFalse
+            Should -Invoke Stop-ScheduledTask -Times 0 -Exactly
+            Set-Content -LiteralPath $lock -Value 'another-app|1|2026-01-01T00:00:00'
+            & $stop @() (Join-Path $TestDrive 'none.pids') 'GuideShots-this-app' $lock 'this-app'
+            Should -Invoke Stop-ScheduledTask -Times 1 -Exactly
+            $other.HasExited | Should -BeFalse
+        }
+        finally { foreach ($p in $own, $other) { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force } } }
+    }
+
+    It 'collects the process ids in the run and checks the lock before the cleanup and before it deletes the folder' {
+        $script:Code | Should -Match '\[void\]\$ownIds\.Add\('
+        $finally = ($script:Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.TryStatementAst] }, $false) | Select-Object -First 1).Finally.Extent.Text
+        $finally | Should -Match 'if \(\$held -ne \$lock(Text|Token)\) \{ \$haveLock = \$false; \$lockLost = \$true \}'
+        $finally | Should -Match 'Invoke-Command \$session \$stopOwnRun'
+        ([regex]::Matches($script:Code, "throw 'The capture lock is lost\.'")).Count | Should -Be 2
+    }
+
+    It 'types only a content share that does not exist, except in the supersedence proof' {
+        $files = @(Get-ChildItem -LiteralPath (Join-Path $script:Root 'tools\guide-capture') -Filter 'steps-*.ps1' | Where-Object Name -ne 'steps-supersedence.ps1')
+        $shares = @($files | ForEach-Object { [regex]::Matches((Get-Content -LiteralPath $_.FullName -Raw), "(?:'cm\.fileShare'\) |FileShareRoot = )'([^']*)'") } | ForEach-Object { $_.Groups[1].Value })
+        $shares.Count | Should -BeGreaterThan 5
+        foreach ($share in $shares) { $share | Should -Match '^\\\\[^\\]+\.invalid\\' }
     }
 
     It 'filters the copied files by names at the repository root and leaves out .claude' {

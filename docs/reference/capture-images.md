@@ -19,7 +19,7 @@ Use it after a change that alters a window, and before a release.
 - Access from the lab computer to `api.github.com` and `github.com`. Every run installs the latest icon pack into its copy of the tool (`tools\guide-capture\install-iconpack.ps1`: it reads the latest release of `jasonulbright/app-packager-icons`, checks the SHA-256 and unpacks it into `Packagers\Icons`), so that every image shows the application icons as the users see them. The run stops when the pack cannot be installed. The switch `-OnlyGridIcons` is the only run that skips this step.
 - A domain account that has an interactive session on the lab computer.
 - For `wsus-updates.png`: a WSUS server that the lab computer can reach, and the WSUS administration API on the lab computer. Name the server with `-WsusServer` (port 8530, or `-WsusPort`).
-- Lab data only. The capture reads the site and downloads one installer to a local folder of the lab computer. The File Share Root of the capture points to a server that does not exist, so Publish to ConfigMgr stops at its share check. The capture never publishes to Intune or WSUS, never saves a Workbench profile and never starts a One Click run.
+- Lab data only. The capture reads the site and downloads one installer to a local folder of the lab computer. The File Share Root of the capture points to a server that does not exist (`fileserver.contoso.invalid`), so Publish to ConfigMgr stops at its share check. The capture never publishes to Intune or WSUS, never saves a Workbench profile and never starts a One Click run. The exception is the switch `-OnlySupersedence`: it publishes its two proof applications to the site through its own share.
 
 ## Steps
 

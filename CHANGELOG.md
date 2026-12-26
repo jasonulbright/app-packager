@@ -9,6 +9,8 @@
 ### Fixed
 
 - Keep the files of a running capture when the lock wait ends.
+- Use a content share that does not exist in the guide capture.
+- Stop the processes of a capture that loses the lock.
 - Clear the check box of each application after its publish.
 - Show a new count in the CVEs column at once.
 - Stop the `Unsupported Pattern` error in the supersedence capture step.
