@@ -440,16 +440,13 @@ function Invoke-StageAdobeReader {
     #   Data1.cab, and an .msp patch file.
     # We ship the entire extracted contents; setup.exe handles prereqs via setup.ini.
     # Use 7-Zip for fast, silent extraction (the EXE's own -sfx switches pop a GUI).
-    # APP_PACKAGER_SEVENZIP is set by start-apppackager.ps1 when a non-default
-    # 7-Zip install was detected via the pre-flight scan. Fall back to the
-    # Program Files default for CLI / un-hosted invocations.
+    # Only a 7z.exe that passes the check of Installer Analysis starts: file version 19.0 or newer, and a valid
+    # signature or no signature and a place in Program Files. The path that start-apppackager.ps1 detected
+    # (APP_PACKAGER_SEVENZIP) is tried first, then the 7-Zip folders in Program Files.
     Write-Log "Extracting installer package..."
-    $sevenZip = $env:APP_PACKAGER_SEVENZIP
-    if ([string]::IsNullOrWhiteSpace($sevenZip) -or -not (Test-Path -LiteralPath $sevenZip)) {
-        $sevenZip = Join-Path $env:ProgramFiles "7-Zip\7z.exe"
-    }
-    if (-not (Test-Path -LiteralPath $sevenZip)) {
-        throw "7-Zip not found at $sevenZip - required to extract Adobe enterprise installer. Install 7-Zip or verify detection in Options, Tools."
+    $sevenZip = Get-TrustedSevenZipPath
+    if (-not $sevenZip) {
+        throw "No 7-Zip that passes the check was found - required to extract the Adobe enterprise installer. Install 7-Zip 19.0 or later in Program Files. The log names each 7z.exe that was not used, with the reason."
     }
     # 7-Zip runs with its input closed and a time limit: an archive that asks for a password or never ends cannot hold the run.
     $extractRun = Invoke-BoundedProcess -FilePath $sevenZip -ArgumentList @('x', ('-o' + $localContentPath), '-y', $localExe) -TimeoutSec 900

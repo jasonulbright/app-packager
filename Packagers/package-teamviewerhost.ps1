@@ -174,13 +174,26 @@ function Read-TeamViewerHostConfig {
         Reads teamviewer-host-config.json. Returns $null when the file is absent,
         empty or unreadable (an unreadable file logs a warning).
     #>
+    # A plain ApiToken of an earlier version is written back protected for the current Windows user, and a copy of the
+    # file that holds the plain token (<name>.bak) is deleted. When that fails, the plain token is still read.
+    try {
+        if (Protect-JsonFilePlainSecret -Path $ConfigFile -PlainProperty 'ApiToken' -ProtectedProperty 'ApiTokenProtected') {
+            Write-Log 'The plain TeamViewer API token of teamviewer-host-config.json is now protected for the current Windows user.'
+        }
+    }
+    catch { Write-Log "The plain TeamViewer API token of teamviewer-host-config.json could not be protected: $($_.Exception.Message)" -Level WARN }
+    try {
+        if (Remove-PlainSecretBackup -Path $ConfigFile -Property 'ApiToken') {
+            Write-Log 'Deleted teamviewer-host-config.json.bak: it held the TeamViewer API token in plain text.'
+        }
+    }
+    catch { Write-Log "teamviewer-host-config.json.bak holds the TeamViewer API token in plain text and could not be deleted: $($_.Exception.Message)" -Level WARN }
     if (-not (Test-Path -LiteralPath $ConfigFile)) { return $null }
     try {
         $raw = Get-Content -LiteralPath $ConfigFile -Raw -ErrorAction Stop
         if ([string]::IsNullOrWhiteSpace($raw)) { return $null }
         $config = $raw | ConvertFrom-Json -ErrorAction Stop
-        # The Workbench saves the token protected for the current Windows user (ApiTokenProtected). A plain ApiToken of an
-        # earlier version is still read.
+        # The Workbench saves the token protected for the current Windows user (ApiTokenProtected).
         if ($config.PSObject.Properties['ApiTokenProtected'] -and -not [string]::IsNullOrWhiteSpace([string]$config.ApiTokenProtected)) {
             $token = Unprotect-AppPackagerSecret -Protected ([string]$config.ApiTokenProtected)
             if ([string]::IsNullOrEmpty($token)) { Write-Log 'The TeamViewer API token was saved by another Windows user or on another computer and is not read.' -Level WARN }

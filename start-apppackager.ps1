@@ -5092,6 +5092,9 @@ function Read-TvHostConfig {
     }
 
     $path = Get-TvHostConfigPath
+    # A copy that a save kept beside the file (<name>.bak) is deleted when it holds the plain token of an earlier version.
+    try { [void](Remove-PlainSecretBackup -Path $path -Property 'ApiToken') }
+    catch { try { Write-Log ('{0}.bak holds the TeamViewer API token in plain text and could not be deleted: {1}' -f $path, $_.Exception.Message) -Level WARN } catch { $null = $_ } }
     if (-not (Test-Path -LiteralPath $path)) { return $defaults }
 
     try {
@@ -5100,7 +5103,7 @@ function Read-TvHostConfig {
         $data = $raw | ConvertFrom-Json -ErrorAction Stop
 
         # The file holds the token protected for the current Windows user (ApiTokenProtected). A plain ApiToken of an earlier
-        # version is read once and written back protected.
+        # version is read once and written back protected. That save keeps no copy of the file with the plain token.
         $migrate = $false
         if ($data.PSObject.Properties['ApiTokenProtected'] -and -not [string]::IsNullOrWhiteSpace([string]$data.ApiTokenProtected)) {
             $defaults.ApiToken = Unprotect-AppPackagerSecret -Protected ([string]$data.ApiTokenProtected)
@@ -5144,8 +5147,14 @@ function Save-TvHostConfig {
         } catch { $null = $_ }
     }
     $json = $fileObject | ConvertTo-Json -Depth 2
+    # A file with the plain token of an earlier version is not kept as the last good copy (<name>.bak).
+    $plainOnDisk = $false
+    try { $plainOnDisk = [bool](Test-JsonFilePlainSecret -Path $path -Property 'ApiToken') } catch { $plainOnDisk = $true }
     # A temp file and a swap: the packager child that reads this file never sees a short one.
-    Write-TextFileAtomic -Path $path -Text $json
+    Write-TextFileAtomic -Path $path -Text $json -NoBackup:$plainOnDisk
+    # A copy that a save kept beside the file (<name>.bak) is deleted when it holds the plain token of an earlier version.
+    try { [void](Remove-PlainSecretBackup -Path $path -Property 'ApiToken') }
+    catch { try { Write-Log ('{0}.bak holds the TeamViewer API token in plain text and could not be deleted: {1}' -f $path, $_.Exception.Message) -Level WARN } catch { $null = $_ } }
 }
 
 # =============================================================================
