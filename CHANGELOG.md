@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [2026.12.26.0193] - 2026-12-26
+
+## 3 fixes
+
 ### Fixed
 
 - Keep no backup copy of the TeamViewer Host settings with a plain API token.
