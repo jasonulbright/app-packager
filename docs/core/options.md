@@ -58,7 +58,7 @@ The server, the **Port**, **Use SSL**, the signing certificate, the classificati
 
 #### Intune
 
-**Cloud**, **Tenant ID**, **Client ID** and **Client Secret** of the app registration. **Cloud** selects `Commercial (Global / GCC)` (default), `US Government (GCC High)` or `US Government (DoD)` for Entra authentication and Microsoft Graph. The secret is stored with DPAPI for the current Windows user. An empty box keeps the saved secret.
+**Cloud**, **Tenant ID**, **Client ID** and **Client Secret** of the app registration. **Cloud** selects `Commercial (Global / GCC)` (default), `US Government (GCC High)` or `US Government (DoD)` for Entra authentication and Microsoft Graph. The secret is stored with DPAPI for the current Windows user. The save keeps the previous file as `teamviewer-host-config.json.bak`. After the first save of an earlier plain token, that copy holds the plain token. Delete it, or select OK in Options a second time. An empty box keeps the saved secret.
 
 ![The Intune section](../images/options-intune.png)
 
@@ -198,7 +198,7 @@ The UI Mode, the install path, the workloads, the languages and the other switch
 
 #### TeamViewer Host
 
-The four settings of the TeamViewer Host MSI: API Token (APITOKEN), Custom Config ID (CUSTOMCONFIGID), Assignment Options (ASSIGNMENTOPTIONS) and Desktop Shortcut (DESKTOPSHORTCUTS=0). The packager installs the MSI that you put in the installer source folder of TeamViewer Host, and an empty value is not passed. The values are written to the install script of the package in clear text.
+The four settings of the TeamViewer Host MSI: API Token (APITOKEN), Custom Config ID (CUSTOMCONFIGID), Assignment Options (ASSIGNMENTOPTIONS) and Desktop Shortcut (DESKTOPSHORTCUTS=0). The packager installs the MSI that you put in the installer source folder of TeamViewer Host, and an empty value is not passed. The tool stores the API token in `Packagers\teamviewer-host-config.json` with DPAPI for the current Windows user. The values are written to the install script of the package in clear text.
 
 ![The TeamViewer Host section](../images/options-teamviewer-host.png)
 

@@ -71,11 +71,13 @@ Use the **Dark Theme** switch at the bottom of the sidebar. The window size, the
 | Comment field | Sets the administrative comment of the run. |
 | Theme switch | Dark or light. |
 
-A right-click on a row opens a menu with **Edit Application**, **Open Log Folder**, **Open Staged Folder**, **Open Network Share**, **Copy Latest Version** and **Export Check ConfigMgr Results...** (see [Check Latest and Check ConfigMgr](versions.md)). A Ctrl+click on a row opens the product page of the vendor. This guide did not capture the menu.
+A right-click on a row opens a menu with **Edit Application**, **Open Log Folder**, **Open Staged Folder**, **Open Network Share**, **Copy Latest Version** and **Export Check ConfigMgr Results...** (see [Check Latest and Check ConfigMgr](versions.md)). A Ctrl+click on a row opens the product page of the vendor, only when its address uses `https`. This guide did not capture the menu.
 
 ## Limits
 
-- Long runs over many applications run in the background, with a progress overlay. You can pause, resume or cancel them.
+- Long runs over many applications run in the background, with a progress overlay. You can pause, resume or cancel them. Cancel also stops the child processes of the run.
+- Only one run is active at a time. A second start writes a line to the log and does nothing.
+- When you close the window during a run, a **Close While Running** dialog asks first. The default answer is **No**. If you select **Yes**, the run stops, and a publish can stay incomplete.
 - The window keeps the newest 4,000 lines of the log. The files on disk stay complete.
 
 ## Troubleshooting

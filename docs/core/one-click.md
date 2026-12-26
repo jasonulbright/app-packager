@@ -53,6 +53,7 @@ When the supersedence mode of Options, Applications, All Applications is not Off
 
 ## Limits
 
+- A publish that you cancel is not recorded as published. The next run tries to publish that version again, subject to its other checks. Look at the destination and the run result, because the destination can hold a part of the application.
 - A version that a destination already has is not published there again, unless **Force** is set. The tool reads the history from `%LOCALAPPDATA%\AppPackager\app-history.json`.
 - A destination that refused a version is not tried again for that version unless **Force** is set.
 - An application without its local source folder is dropped before the run starts.

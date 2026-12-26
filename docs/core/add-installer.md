@@ -42,6 +42,8 @@ This guide opened the dialog and closed it with **Esc**. It did not analyze or p
 ## Limits
 
 - The analysis predicts the silent switches. Only an MSI identity is certain.
+- The analysis stops a ZIP entry text of more than 1 MB, and a 7-Zip run that does not end.
+- The analysis starts `7z.exe` only when its file version is 19.0 or later, and its signature is valid or it has no signature and is in Program Files.
 - A per-user installer is staged as an **Install for user** deployment type with detection in HKCU.
 
 ## Troubleshooting
