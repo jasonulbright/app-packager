@@ -133,8 +133,10 @@ Section 'options: the setting by application' {
         # The supersedence cell of the row: open its list and select Replace.
         $combo = Get-El $row 'appgrid.supersedence'
         Expand-El $combo; Start-Sleep -Milliseconds 500
-        $replace = $root.FindFirst('Descendants', (New-Object System.Windows.Automation.AndCondition((New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, 'Replace')), (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)))))
-        if (-not $replace) { throw 'The supersedence list has no item Replace.' }
+        # The combo box keeps a hidden copy of an item under the same name. Only the item of the open list can be selected.
+        $pattern = $null
+        $replace = @($root.FindAll('Descendants', (New-Object System.Windows.Automation.AndCondition((New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, 'Replace')), (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))))) | Where-Object { $_.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern) }) | Select-Object -First 1
+        if (-not $replace) { throw 'The supersedence list has no item Replace that can be selected.' }
         Select-El $replace; Start-Sleep -Milliseconds 500
     }
     Shot $o 'proof-all-applications'

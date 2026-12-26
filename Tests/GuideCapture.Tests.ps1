@@ -35,12 +35,8 @@ Describe 'The capture tool takes the lab lock and keeps to its own folder' {
         $script:Code | Should -Match "\`$lockPath = 'C:\\guide\\capture\.lock'"
     }
 
-    It 'renames a stale lock to .stale.<token> and reads the age of the renamed file again' {
-        $script:Code | Should -Match "'\{0\}\.stale\.\{1\}' -f \`$path, \`$token"
-        $script:Code | Should -Match 'Move-Item -LiteralPath \$path -Destination \$stale'
-        $script:Code | Should -Match '\$moved\.LastWriteTime'
-        $script:Code | Should -Match '-gt 60|\$staleMinutes'
-        $script:Code | Should -Match '60, \$LockWaitMinutes|, 60,'
+    It 'writes the text owner|pid|start' {
+        $script:Code | Should -Match "\`$lockToken = '\{0\}\|\{1\}\|\{2\}' -f \`$app, \`$PID, \(Get-Date\)\.ToString\('o'\)"
     }
 
     It 'sleeps in every retry of the lock loop, so that the loop never spins' {
@@ -62,9 +58,11 @@ Describe 'The capture tool takes the lab lock and keeps to its own folder' {
         $script:Code | Should -Not -Match 'Set-Content -LiteralPath \$path -Value \$token'
     }
 
-    It 'deletes the renamed file when the move back fails, and treats the lock as busy' {
-        $script:Code | Should -Match 'try \{ Move-Item -LiteralPath \$stale -Destination \$path -ErrorAction Stop \}'
-        $script:Code | Should -Match 'catch \{ Remove-Item -LiteralPath \$stale -Force'
+    It 'never renames, removes or rewrites the lock of another owner, whatever its age' {
+        $loop = $script:Ast.Find({ param($n) $n -is [System.Management.Automation.Language.WhileStatementAst] }, $true)
+        $loop.Extent.Text | Should -Not -Match '(Move|Rename|Remove|Set|Clear)-(Item|Content)'
+        $script:Code | Should -Not -Match '\.stale\.|staleMinutes'
+        $script:Code | Should -Match '-eq \$token\) \{ \(Get-Item -LiteralPath \$path\)\.LastWriteTime = Get-Date'
     }
 
     It 'opens the session inside the try block' {

@@ -10,13 +10,11 @@
     image is replaced.
 
     One capture runs at a time on a lab computer. The script takes the lock file
-    C:\guide\capture.lock (New-Item fails when the file exists) and waits while another
-    capture holds it. The wait never spins: each retry follows a sleep. The script touches
-    the lock every 5 seconds while its capture runs, so a live capture never looks stale.
-    A lock that nobody touched for 60 minutes is stale. The script renames it to
-    capture.lock.stale.<token>, reads the age of the renamed file again, and deletes it only
-    when it is still stale. A lock that was touched in the meantime goes back to its name.
-    An empty lock file (the holder has not written its token yet) is a lock like any other.
+    C:\guide\capture.lock with the text owner|pid|start (New-Item fails when the file exists)
+    and waits while another capture holds it. The wait never spins: each retry follows a sleep.
+    The script never renames, removes or changes the lock of another owner, whatever its age.
+    After the wait it stops and names the holder; a person removes a lock that was left behind.
+    The script touches its own lock every 5 seconds while its capture runs.
     The script works in its own folder C:\guide\app-packager and its own task
     GuideShots-app-packager. It removes the lock and its own files at the end. It never
     removes the folder C:\guide and never signs out a session.
@@ -49,6 +47,18 @@
 
 .PARAMETER LockWaitMinutes
     How long to wait for the capture lock of another capture before the script stops.
+
+.PARAMETER WsusServer
+    The WSUS server for the README image screenshots\wsus-updates.png. Without it the run does not take that image, the old
+    image stays, and the One Click plan image shows no WSUS destination.
+
+.PARAMETER WsusPort
+    The port of the WSUS server.
+
+.PARAMETER OnlyPlanAndWsus
+    Run only steps-plan-wsus.ps1: the README images screenshots\one-click-plan.png and screenshots\wsus-updates.png (the second
+    one only with -WsusServer). The steps open the One Click plan and the WSUS Updates window and close them. They never select
+    Run and change no update. The default run includes these steps too.
 
 .PARAMETER AddNew
     Also copy images that are not in docs\images yet. Use it for the first capture of a new page.
@@ -97,6 +107,9 @@ param(
     [switch]$OnlySupersedence,
     [switch]$OnlyAppGrid,
     [switch]$OnlyCheckResult,
+    [switch]$OnlyPlanAndWsus,
+    [string]$WsusServer,
+    [int]$WsusPort = 8530,
     [string]$ProofFolder
 )
 $ErrorActionPreference = 'Stop'
@@ -125,9 +138,9 @@ if (-not ($LabCredential -is [System.Management.Automation.PSCredential])) { thr
 $root = "C:\guide\$app"
 $taskName = "GuideShots-$app"
 $lockPath = 'C:\guide\capture.lock'
-$lockToken = [guid]::NewGuid().ToString('N')
+$lockToken = '{0}|{1}|{2}' -f $app, $PID, (Get-Date).ToString('o')
 $haveLock = $false
-$settings = @{ SiteCode = $SiteCode; SMSProvider = $SmsProvider } | ConvertTo-Json
+$settings = @{ SiteCode = $SiteCode; SMSProvider = $SmsProvider; WsusServer = $WsusServer; WsusPort = $WsusPort } | ConvertTo-Json
 $failed = New-Object System.Collections.Generic.List[string]
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ('guide-capture-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory $tmp | Out-Null
@@ -135,11 +148,13 @@ $session = $null
 $ok = $false
 try {
     $session = New-PSSession -ComputerName $Target -Credential $LabCredential
-    # The lock: New-Item with -ErrorAction Stop fails with an IOException when the file exists.
+    # The lock: New-Item with -ErrorAction Stop fails with an IOException when the file exists. A lock of another owner is
+    # only read, never renamed, removed or written.
     $haveLock = Invoke-Command $session {
-        param($path, $token, $staleMinutes, $waitMinutes)
+        param($path, $token, $waitMinutes)
         New-Item -ItemType Directory -Path (Split-Path -Path $path -Parent) -Force | Out-Null
         $deadline = (Get-Date).AddMinutes($waitMinutes)
+        $reported = $false
         while ($true) {
             try {
                 # The token goes in with the file, in one call. A failure of a second write could not be told from a held lock.
@@ -147,32 +162,18 @@ try {
                 return $true
             }
             catch [System.IO.IOException] {
-                $held = Get-Item -LiteralPath $path -ErrorAction SilentlyContinue
-                if ($held -and ((Get-Date) - $held.LastWriteTime).TotalMinutes -gt $staleMinutes) {
-                    # Rename first, so that two waiting captures never delete the same lock. Then read the age of the
-                    # renamed file again: the holder may have touched the lock between the first read and the rename.
-                    $stale = '{0}.stale.{1}' -f $path, $token
-                    try {
-                        Move-Item -LiteralPath $path -Destination $stale -ErrorAction Stop
-                        $moved = Get-Item -LiteralPath $stale -ErrorAction Stop
-                        if (((Get-Date) - $moved.LastWriteTime).TotalMinutes -gt $staleMinutes) { Remove-Item -LiteralPath $stale -Force -ErrorAction SilentlyContinue }
-                        else {
-                            # The holder touched the lock. It goes back to its name. When another capture took the name in the
-                            # meantime, the renamed file is deleted. Either way the lock is busy: the loop sleeps and tries again.
-                            try { Move-Item -LiteralPath $stale -Destination $path -ErrorAction Stop }
-                            catch { Remove-Item -LiteralPath $stale -Force -ErrorAction SilentlyContinue }
-                        }
-                    }
-                    catch { $null = $_ }
+                if (-not $reported) {
+                    Write-Warning ('The lab lock {0} is held by "{1}". Waiting; the lock is not changed.' -f $path, ([string](Get-Content -LiteralPath $path -Raw -ErrorAction SilentlyContinue)).Trim())
+                    $reported = $true
                 }
                 if ((Get-Date) -gt $deadline) { return $false }
                 # Every retry sleeps, so that the loop never spins.
                 Start-Sleep -Seconds 15
             }
         }
-    } -ArgumentList $lockPath, $lockToken, 60, $LockWaitMinutes
+    } -ArgumentList $lockPath, $lockToken, $LockWaitMinutes
     if (-not $haveLock) { throw "Another capture holds $lockPath. The wait of $LockWaitMinutes minutes is over." }
-    $runs = if ($OnlyBusyMeasure) { @('steps-busy-measure.ps1') } elseif ($OnlyGridIcons) { @('steps-grid-icons.ps1') } elseif ($OnlyCveChrome) { @('steps-cve-chrome.ps1') } elseif ($OnlyCheckResult) { @('steps-check-result.ps1') } elseif ($OnlyAppGrid) { @('steps-appgrid.ps1') } elseif ($OnlySupersedence) { @('steps-supersedence.ps1') } else { @('steps-guide.ps1', 'steps-appgrid.ps1', 'steps-console-missing.ps1') }
+    $runs = if ($OnlyBusyMeasure) { @('steps-busy-measure.ps1') } elseif ($OnlyGridIcons) { @('steps-grid-icons.ps1') } elseif ($OnlyCveChrome) { @('steps-cve-chrome.ps1') } elseif ($OnlyCheckResult) { @('steps-check-result.ps1') } elseif ($OnlyAppGrid) { @('steps-appgrid.ps1') } elseif ($OnlySupersedence) { @('steps-supersedence.ps1') } elseif ($OnlyPlanAndWsus) { @('steps-plan-wsus.ps1') } else { @('steps-guide.ps1', 'steps-appgrid.ps1', 'steps-plan-wsus.ps1', 'steps-console-missing.ps1') }
     foreach ($steps in $runs) {
         # A fresh copy for each run. Stop only the leftovers of an earlier capture of this app.
         Invoke-Command $session {
@@ -208,12 +209,12 @@ try {
         $done = $false
         do {
             Start-Sleep 5
-            # The poll also touches the lock, so that a long capture is never taken for a stale one.
+            # The poll also touches the lock, so that a long capture is never taken for a stale one. Only its own lock.
             $state = Invoke-Command $session {
-                param($r, $path, $task)
-                (Get-Item -LiteralPath $path -ErrorAction SilentlyContinue).LastWriteTime = Get-Date
+                param($r, $path, $task, $token)
+                if (([string](Get-Content -LiteralPath $path -Raw -ErrorAction SilentlyContinue)).Trim() -eq $token) { (Get-Item -LiteralPath $path).LastWriteTime = Get-Date }
                 [pscustomobject]@{ Done = (Test-Path (Join-Path $r 'ui\out\finished.flag')); Task = (Get-ScheduledTask $task -ErrorAction SilentlyContinue).State; Result = (Get-ScheduledTaskInfo $task -ErrorAction SilentlyContinue).LastTaskResult }
-            } -ArgumentList $root, $lockPath, $taskName
+            } -ArgumentList $root, $lockPath, $taskName, $lockToken
             $done = $state.Done
             # The task is not running any more, no finished flag exists and the last result is an error: stop now.
             if (-not $done -and $state.Task -eq 'Ready' -and $state.Result -notin 0, 267009, 267011) { throw ("The capture task stopped with result {0}: {1}" -f $state.Result, $steps) }
@@ -230,6 +231,7 @@ try {
         Get-Content $log | Where-Object { $_ -match '^\d\d:\d\d:\d\d\s+ERROR' } | ForEach-Object { Write-Warning $_; $failed.Add($_) }
         Get-Content $log | Where-Object { $_ -match 'TOOLTIP still shown' } | ForEach-Object { Write-Warning $_ }
     }
+    if (-not $WsusServer -and ($runs -contains 'steps-plan-wsus.ps1')) { Write-Warning 'No -WsusServer: screenshots\wsus-updates.png keeps the old image.' }
     # A failed step stops the capture before any guide image is replaced.
     if ($failed.Count) { throw ("The capture failed. No image was replaced.`n" + ($failed -join "`n")) }
     # A failure screenshot is evidence for the operator, not a guide image.
@@ -240,7 +242,7 @@ try {
     if ($duplicate.Count) { throw ("Two runs produced the same image. No image was replaced.`n" + ($duplicate -join "`n")) }
     # The Chrome CVE images come from the switch -OnlyCveChrome only. A full run neither makes them nor misses them.
     $missing = @(Get-ChildItem $images -Filter *.png | Where-Object { -not $capturedNames.Contains($_.Name) -and ($_.Name -notmatch '^(light-)?(cve-chrome|supersedence)-|^check-configmgr-export-menu') } | ForEach-Object { $_.Name })
-    if ($missing.Count -and -not $OnlyCveChrome -and -not $OnlyGridIcons -and -not $OnlyBusyMeasure -and -not $OnlySupersedence -and -not $OnlyAppGrid -and -not $OnlyCheckResult) { throw ("The capture did not produce these guide images. No image was replaced.`n" + ($missing -join "`n")) }
+    if ($missing.Count -and -not $OnlyCveChrome -and -not $OnlyGridIcons -and -not $OnlyBusyMeasure -and -not $OnlySupersedence -and -not $OnlyAppGrid -and -not $OnlyCheckResult -and -not $OnlyPlanAndWsus) { throw ("The capture did not produce these guide images. No image was replaced.`n" + ($missing -join "`n")) }
     # The grid icon proof keeps its images and logs in the proof folder and changes no guide image.
     if ($OnlyGridIcons -or $OnlySupersedence -or $OnlyBusyMeasure -or $OnlyAppGrid -or $OnlyCheckResult) {
         if ($ProofFolder) {
@@ -259,6 +261,13 @@ try {
         }
         $captured = @()
     }
+    # The plan and WSUS images are README images only: they go to screenshots, never to docs\images.
+    $readmeOnly = 'one-click-plan.png', 'wsus-updates.png'
+    foreach ($png in @($captured | Where-Object { $_.Name -in $readmeOnly })) {
+        $target = Join-Path (Join-Path $repo 'screenshots') $png.Name
+        if ($AddNew -or (Test-Path $target)) { Copy-Item $png.FullName $target -Force }
+    }
+    $captured = @($captured | Where-Object { $_.Name -notin $readmeOnly })
     foreach ($png in $captured) {
         if ($AddNew -or (Test-Path (Join-Path $images $png.Name))) { Copy-Item $png.FullName (Join-Path $images $png.Name) -Force }
     }

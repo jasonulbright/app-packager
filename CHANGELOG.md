@@ -2,10 +2,16 @@
 
 ## [Unreleased]
 
+### Added
+
+- Take the One Click and WSUS Updates images with the guide capture.
+
 ### Fixed
 
 - Clear the check box of each application after its publish.
 - Show a new count in the CVEs column at once.
+- Stop the `Unsupported Pattern` error in the supersedence capture step.
+- Never change the capture lock of another owner.
 
 ## [2026.12.26.0193] - 2026-12-26
 
