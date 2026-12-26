@@ -28,7 +28,7 @@ Find the message in the table. Do the fix.
 | `No apps are tracked yet.` (message `One Click Not Configured`) | One Click has no tracked application. | Track applications in Options, Updates and CVEs, One Click. |
 | `another run is in progress. Wait for it to finish.` | A second start while a run is active. | Wait, or cancel the active run. |
 | `... has an Authenticode signature that does not pass (status: ...)` | The file was changed after signing, or the certificate is revoked or distrusted. | Do not use the file. Stage again from the vendor. |
-| `The stage folder ... can be changed by others (...)` | Another account can write the folder, and this user did not stage the manifest. | Stage again, or correct the folder rights. |
+| `The stage folder ... can be changed by others (...)` | Another account can write the folder, and this user did not stage the manifest. The run stops. | Stage again, or correct the folder rights. When the message ends with `its manifest equals the one that this user staged`, it is a warning and the run continues. |
 | `The URL is not an https address: ...` | A download address does not use `https`. | Use an `https` address. |
 | `The TeamViewer API token was saved by another Windows user or on another computer and is not read.` | DPAPI protects the token for one user. | Type the token again in Options. |
 | `CPE missing`, `No version` | A CVE lookup lacks an input. | Add the missing input. See [Check CVEs](../core/cve.md). |

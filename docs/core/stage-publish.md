@@ -28,7 +28,7 @@ Use Stage to build and inspect the content before it goes anywhere. Use Publish 
 
 ![The window after Stage](../images/stage-done.png)
 
-Stage refuses an installer that was changed after signing, or whose certificate is revoked or distrusted. See [How Stage protects the content](#how-stage-protects-the-content).
+Stage refuses an installer that was changed after signing, and in most cases one whose certificate is revoked or distrusted. See [How Stage protects the content](#how-stage-protects-the-content).
 
 The content is in the **Download Root**, in one folder for each application and version:
 
@@ -43,8 +43,9 @@ When the tool finds `IntuneWinAppUtil.exe`, Stage also builds a `.intunewin` fil
 
 ### How Stage protects the content
 
-- A signed installer must pass the Authenticode check. A file that fails is removed. An unsigned installer passes with a warning in the log.
-- A folder that Stage creates is writable only for SYSTEM, Administrators and the current user.
+- Stage removes a downloaded file that was changed after signing, or whose certificate is revoked or distrusted.
+- Some results only give a warning, and the file stays: no signature, an expired certificate, a root that this computer does not trust, or a signature that cannot be read. A timestamped signature that Windows reports as valid also stays when the certificate is revoked. A packager that requires a signature or names a signer refuses a file without a valid one.
+- A local folder that Stage creates is writable only for SYSTEM, Administrators and the current user. If `icacls` cannot set this, the folder keeps the inherited rights and the log has a warning. A folder on a share keeps its own rights.
 - Publish reads a `stage-manifest.json` in a folder that other accounts can write only when the same user staged it.
 - Extraction of a ZIP file has limits for the number of entries, the expanded size and the compression ratio.
 
