@@ -29,7 +29,7 @@ Run it before adding a new packager or editing an existing one.
 .\Tests\Invoke-PackagerSmoke.ps1 -Packager package-git.ps1 -IncludeLatest -IncludeStage -DownloadRoot C:\temp\ap
 ```
 
-The offline checks prove a script still parses and keeps the GUI contract; only the live modes prove a packager still works. Run -IncludeLatest after any batch of packager edits and on a schedule, and -IncludeStage before a release that touches download or wrapper code. 90 packagers query the GitHub REST API, which allows 60 unauthenticated calls per hour; set GITHUB_TOKEN (or GH_TOKEN) before a live run so they authenticate (5000 per hour).
+The offline checks prove a script still parses and keeps the GUI contract; only the live modes prove a packager still works. Run -IncludeLatest after any batch of packager edits and on a schedule, and -IncludeStage before a release that touches download or wrapper code. 96 packagers query the GitHub REST API, which allows 60 unauthenticated calls per hour; set GITHUB_TOKEN (or GH_TOKEN) before a live run so they authenticate (5000 per hour).
 
 Stage-sweep caveats:
 
@@ -37,7 +37,7 @@ Stage-sweep caveats:
 - `package-windowsadk.ps1` and `package-windowspeaddon.ps1` build their layouts through Windows Installer and cannot run at the same time; they retry on exit 1618, but a sweep with `-ThrottleLimit` above 1 should skip one of them or run them separately.
 - A timed-out packager is killed with its process tree, so a stalled download does not leave curl.exe or setup.exe behind.
 
-A green offline run reports `313 script(s), 1565 check(s), 1565 passed, 0 failed, 0 skipped`.
+A green offline run reports one script for each packager and `0 failed, 0 skipped`.
 
 ## Catalog matrix
 
@@ -142,6 +142,13 @@ No test writes to a certificate trust store in any scope. `AppPackagerWsus.Tests
 - `DiscoverUnmanaged.Tests.ps1` - Discover unmanaged software in the GUI: the preferences, the enable and dismiss lists, the prompt text, the scan against a mocked discovery module, the button availability, the first Check ConfigMgr auto-hide, and the wiring.
 - `DiscoveryTarget.Tests.ps1` - the Discover button rule against the real discovery module: every combination of site code and SQL overrides gives the same answer in the button and in the scan.
 - `Invoke-DiscoverySmoke.ps1` - the Discover unmanaged software window headless: its rows and four buttons, the choice applied to the preferences, the finish step for a failed, an empty and a found result, the background runspace start, time limit, Cancel button and SQL cancellation, and the SQL override fields in Options.
+- `AuditBatch2.Tests.ps1`, `AuditBatch2Remainder.Tests.ps1` - the signature rule, the stage copy check, the limits of archive and process reads, the trust of a local installer source, and the escaping of generated scripts.
+- `AuditLeftovers.Tests.ps1`, `AuditLeftoversPart3.Tests.ps1` - secrets off the command line, the check of scraped version text, time limits of patterns, folder locks and protected tokens.
+- `InstallerAnalysisHardening.Tests.ps1` - the 7-Zip trust check and limits, and the size limits of ZIP entry text and XML.
+- `RunOrchestration.Tests.ps1` - one run at a time, `https` links and background calls.
+- `Invoke-RunCloseSmoke.ps1` - the Close While Running dialog. The default answer is No.
+- `VersionMonitorKeyScope.Tests.ps1` - the NVD API key of the Version Monitor, protected for the computer.
+- `FreeCad.Tests.ps1` - the FreeCAD release number.
 - `..\Packagers\AppPackagerCommon.Tests.ps1` - unit tests for the shared module.
 - `..\Packagers\AppPackagerWorkbench.Tests.ps1` - unit tests for the build model.
 - `..\Packagers\AppPackagerSigning.Tests.ps1` - unit tests for the signing service.

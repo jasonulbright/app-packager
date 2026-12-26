@@ -28,6 +28,8 @@ Use Stage to build and inspect the content before it goes anywhere. Use Publish 
 
 ![The window after Stage](../images/stage-done.png)
 
+Stage refuses an installer that was changed after signing, or whose certificate is revoked or distrusted. See [How Stage protects the content](#how-stage-protects-the-content).
+
 The content is in the **Download Root**, in one folder for each application and version:
 
 ```
@@ -38,6 +40,13 @@ The content is in the **Download Root**, in one folder for each application and 
 ```
 
 When the tool finds `IntuneWinAppUtil.exe`, Stage also builds a `.intunewin` file beside the content.
+
+### How Stage protects the content
+
+- A signed installer must pass the Authenticode check. A file that fails is removed. An unsigned installer passes with a warning in the log.
+- A folder that Stage creates is writable only for SYSTEM, Administrators and the current user.
+- Publish reads a `stage-manifest.json` in a folder that other accounts can write only when the same user staged it.
+- Extraction of a ZIP file has limits for the number of entries, the expanded size and the compression ratio.
 
 ### Publish to ConfigMgr
 
@@ -90,6 +99,7 @@ If the relation fails, the Intune app stays published, the log and the result sa
 
 - Stage needs no site and no share. Publish does.
 - A failed application does not stop the next application of the run.
+- Only one run is active at a time. A second start writes a line to the log and does nothing.
 - Publish never signs scripts on its own. The signing policy of [Options dialog](options.md) decides.
 
 ## Troubleshooting
@@ -98,6 +108,8 @@ If the relation fails, the Intune app stays published, the log and the result sa
 |---|---|---|
 | The log says `Network root path not accessible: <path>`. | The content share does not exist or you have no access. | Correct the path in **Options > Connections > ConfigMgr**. Check the rights. |
 | Stage ends with `Failed`. | The download failed, or the vendor changed the page. | Open the log file that the log line names. |
+| The log says that a signature does not pass. | The installer was changed after signing, or the certificate is revoked or distrusted. | Do not use the file. Check the vendor page. Stage again. |
+| The log says that the stage folder can be changed by others. | Another account can write the folder, and this user did not stage the manifest. | Stage again, or correct the folder rights. |
 | A dialog asks about an existing application. | The title exists on the site. | Choose Overwrite, Skip or Cancel Run. |
 
 ## Links

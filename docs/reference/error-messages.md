@@ -26,6 +26,11 @@ Find the message in the table. Do the fix.
 | `Package error` (status of a row) | The Package phase failed. | View the log. |
 | A disabled **Check ConfigMgr**, **Publish to ConfigMgr** or **Convert ConfigMgr App to Intune** | The console is not found. | Install the console, or set `SMS_ADMIN_UI_PATH`. |
 | `No apps are tracked yet.` (message `One Click Not Configured`) | One Click has no tracked application. | Track applications in Options, Updates and CVEs, One Click. |
+| `another run is in progress. Wait for it to finish.` | A second start while a run is active. | Wait, or cancel the active run. |
+| `... has an Authenticode signature that does not pass (status: ...)` | The file was changed after signing, or the certificate is revoked or distrusted. | Do not use the file. Stage again from the vendor. |
+| `The stage folder ... can be changed by others (...)` | Another account can write the folder, and this user did not stage the manifest. | Stage again, or correct the folder rights. |
+| `The URL is not an https address: ...` | A download address does not use `https`. | Use an `https` address. |
+| `The TeamViewer API token was saved by another Windows user or on another computer and is not read.` | DPAPI protects the token for one user. | Type the token again in Options. |
 | `CPE missing`, `No version` | A CVE lookup lacks an input. | Add the missing input. See [Check CVEs](../core/cve.md). |
 | `Not in NVD` | NVD holds no record under the product name of the `CPE` header. | Compare the header with the NVD CPE dictionary. See [Check CVEs](../core/cve.md#a-product-that-nvd-does-not-know). |
 | `WSUS: not supported` | WSUS cannot carry the application. | View the reason in the log. |

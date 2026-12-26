@@ -4,7 +4,7 @@ This page lists what AppPackager saves and where.
 
 ## What it does
 
-The tool saves its settings in JSON files. It saves the Intune client secret and the NVD API key in protected form (`ClientSecretProtected`, `NvdApiKeyProtected`). Only the same Windows account on the same computer can read them back. It saves no other password.
+The tool saves its settings in JSON files. It saves the Intune client secret, the NVD API key, the GitHub token, the TeamViewer API token (`ApiTokenProtected`) and the site database passwords in DPAPI form for the current Windows user. Only the same Windows account on the same computer can read them back. The Version Monitor file `monitor-config.json` is different: it protects the NVD API key for the computer (`NVD.ApiKeyProtected`), so that each account of the computer can read it.
 
 ## When to use it
 

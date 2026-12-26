@@ -26,6 +26,9 @@ None.
 | **One Click** shows `No apps are tracked yet.` | No application is tracked. | Track applications in **Options > Updates and CVEs > One Click**. |
 | The CVE columns show `CPE missing`. | The packager has no CPE. | The row cannot be checked. |
 | The window shows fewer than 317 applications. | The product filter hides some. | Open **Options > Updates and CVEs > Product Filter**. |
+| A start button does nothing and the log says `another run is in progress`. | One run is already active. | Wait for it to finish, or select **Cancel**. |
+| Stage says that a signature does not pass. | The file was changed after signing, or the certificate is revoked or distrusted. | Do not use the file. See [Stage and Publish](core/stage-publish.md#how-stage-protects-the-content). |
+| The log says that `7z.exe` is not trusted. | The 7-Zip is older than 19.0, or it is unsigned and outside Program Files. | Install a current 7-Zip in Program Files. |
 | The Setup window does not show. | The preferences file exists. | Use **Options**. |
 
 ## Links
