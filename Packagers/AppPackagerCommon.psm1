@@ -10575,42 +10575,6 @@ function Remove-PlainSecretBackup {
     return $true
 }
 
-function Protect-JsonFilePlainSecret {
-    <#
-    .SYNOPSIS
-        Writes a JSON settings file back with a plain secret protected for the current Windows user.
-    .DESCRIPTION
-        When the file holds a value in PlainProperty, the file is written again without that property and with the
-        protected text in ProtectedProperty. A protected text that this user can read stays as it is. The write keeps no
-        copy of the old file. Returns $true when the file was written, $false when it holds no plain secret.
-    #>
-    [CmdletBinding()]
-    [OutputType([bool])]
-    param(
-        [Parameter(Mandatory)][string]$Path,
-        [Parameter(Mandatory)][string]$PlainProperty,
-        [Parameter(Mandatory)][string]$ProtectedProperty
-    )
-    if (-not (Test-JsonFilePlainSecret -Path $Path -Property $PlainProperty)) { return $false }
-    # The read and the write happen under the lock of the file, so that a save of another window is not overwritten.
-    Invoke-WithFileLock -Path $Path -Script {
-        if (-not (Test-JsonFilePlainSecret -Path $Path -Property $PlainProperty)) { return $false }
-        $data = [System.IO.File]::ReadAllText($Path) | ConvertFrom-Json -ErrorAction Stop
-        $protected = ''
-        if ($data.PSObject.Properties[$ProtectedProperty]) { $protected = [string]$data.$ProtectedProperty }
-        if ([string]::IsNullOrEmpty((Unprotect-AppPackagerSecret -Protected $protected))) {
-            $protected = Protect-AppPackagerSecret -Text ([string]$data.$PlainProperty)
-        }
-        if ([string]::IsNullOrWhiteSpace($protected)) { throw ('The value of {0} could not be protected.' -f $PlainProperty) }
-        $file = [ordered]@{ $ProtectedProperty = $protected }
-        foreach ($entry in $data.PSObject.Properties) {
-            if ($entry.Name -ne $PlainProperty -and $entry.Name -ne $ProtectedProperty) { $file[$entry.Name] = $entry.Value }
-        }
-        Write-TextFileAtomic -Path $Path -Text (ConvertTo-Json -InputObject ([pscustomobject]$file) -Depth 8) -NoBackup
-        return $true
-    }
-}
-
 function Get-TrustedSevenZipPath {
     <#
     .SYNOPSIS

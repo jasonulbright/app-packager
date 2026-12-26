@@ -5105,7 +5105,7 @@ function Read-TvHostConfig {
 
     $path = Get-TvHostConfigPath
     # A copy that a save kept beside the file (<name>.bak) is deleted when it holds the plain token of an earlier version.
-    try { [void](Remove-PlainSecretBackup -Path $path -Property 'ApiToken') }
+    try { [void](Remove-PlainSecretBackup -Path $path -Property 'ApiToken' -OnlyWhenFileReads) }
     catch { try { Write-Log ('{0}.bak holds the TeamViewer API token in plain text and could not be deleted: {1}' -f $path, $_.Exception.Message) -Level WARN } catch { $null = $_ } }
     if (-not (Test-Path -LiteralPath $path)) { return $defaults }
 
@@ -5149,7 +5149,7 @@ function ConvertTo-TvHostConfigFileObject {
 function Save-TvHostConfig {
     param([Parameter(Mandatory)][pscustomobject]$Config)
     $path = Get-TvHostConfigPath
-    # The read of the old file and the write happen under the lock of the file; the packager writes this file too.
+    # The read of the old file and the write happen under the lock of the file, so that two windows do not mix them.
     Invoke-WithFileLock -Path $path -Script {
         $fileObject = ConvertTo-TvHostConfigFileObject -Config $Config
         # A token that this user cannot read (saved by another account) is not erased by a save that holds an empty token.

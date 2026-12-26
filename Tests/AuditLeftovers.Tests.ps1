@@ -513,8 +513,9 @@ Describe 'The TeamViewer API token is protected for the current user (B3P-16)' {
         $backup | Should -Not -Match 'plain-secret-77'
     }
 
-    It 'the packager protects a plain token of an earlier version and keeps no copy of it' {
+    It 'the packager reads a plain token of an earlier version and leaves the file as it is' {
         Set-Content -LiteralPath $script:TvPath -Value '{ "ApiToken": "plain-secret-77", "CustomConfigId": "cfg8", "AssignmentOptions": "--reassign", "RemoveDesktopShortcut": false }' -Encoding UTF8
+        $before = [System.IO.File]::ReadAllBytes($script:TvPath)
         function Write-Log { param($Message, $Level, [switch]$Quiet) }
         . ([scriptblock]::Create((Get-FunctionText -Path (Join-Path $script:Root 'Packagers\package-teamviewerhost.ps1') -Name 'Read-TeamViewerHostConfig')))
         $ConfigFile = $script:TvPath
@@ -523,14 +524,8 @@ Describe 'The TeamViewer API token is protected for the current user (B3P-16)' {
         $config.CustomConfigId | Should -Be 'cfg8'
         $config.AssignmentOptions | Should -Be '--reassign'
         $config.RemoveDesktopShortcut | Should -BeFalse
-        $raw = Get-Content -LiteralPath $script:TvPath -Raw
-        $raw | Should -Not -Match 'plain-secret-77'
-        $raw | Should -Not -Match '"ApiToken"'
-        $raw | Should -Match '"ApiTokenProtected":\s*"[0-9a-f]{40,}'
-        $left = @(Get-ChildItem -LiteralPath $script:Work -Filter 'teamviewer-host-config.json*' -File | Where-Object { [System.IO.File]::ReadAllText($_.FullName) -match 'plain-secret-77' })
-        $left.Count | Should -Be 0
-        (Read-TvHostConfig).ApiToken | Should -Be 'plain-secret-77'
-        (Read-TeamViewerHostConfig).ApiToken | Should -Be 'plain-secret-77'
+        [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($script:TvPath)) | Should -BeExactly ([Convert]::ToBase64String($before))
+        (Test-Path -LiteralPath ($script:TvPath + '.bak')) | Should -BeFalse
     }
 
     It 'the packager deletes a copy with the plain token that an earlier save left' {
@@ -543,15 +538,17 @@ Describe 'The TeamViewer API token is protected for the current user (B3P-16)' {
         (Test-Path -LiteralPath ($script:TvPath + '.bak')) | Should -BeFalse
     }
 
-    It 'the packager still reads a plain token when the file cannot be written' {
-        Set-Content -LiteralPath $script:TvPath -Value '{ "ApiToken": "plain-secret-77", "CustomConfigId": "cfg10" }' -Encoding UTF8
+    It 'keeps the copy with the plain token while the file cannot be read (<Reader>)' -ForEach @(@{ Reader = 'Options' }, @{ Reader = 'packager' }) {
+        Set-Content -LiteralPath $script:TvPath -Value '{ "ApiToken' -Encoding UTF8
+        Set-Content -LiteralPath ($script:TvPath + '.bak') -Value '{ "ApiToken": "plain-secret-77" }' -Encoding UTF8
         function Write-Log { param($Message, $Level, [switch]$Quiet) }
-        . ([scriptblock]::Create((Get-FunctionText -Path (Join-Path $script:Root 'Packagers\package-teamviewerhost.ps1') -Name 'Read-TeamViewerHostConfig')))
-        $ConfigFile = $script:TvPath
-        Mock Protect-JsonFilePlainSecret { throw 'The file is read-only.' }
-        $config = Read-TeamViewerHostConfig
-        $config.ApiToken | Should -Be 'plain-secret-77'
-        $config.CustomConfigId | Should -Be 'cfg10'
+        if ($Reader -eq 'Options') { $null = Read-TvHostConfig }
+        else {
+            . ([scriptblock]::Create((Get-FunctionText -Path (Join-Path $script:Root 'Packagers\package-teamviewerhost.ps1') -Name 'Read-TeamViewerHostConfig')))
+            $ConfigFile = $script:TvPath
+            $null = Read-TeamViewerHostConfig
+        }
+        (Test-Path -LiteralPath ($script:TvPath + '.bak')) | Should -BeTrue
     }
 
     It 'an atomic write with NoBackup keeps no copy of the old file' {

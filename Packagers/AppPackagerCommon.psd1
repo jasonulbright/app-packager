@@ -307,7 +307,6 @@
         'Write-TextFileAtomic'
         'Test-JsonFilePlainSecret'
         'Remove-PlainSecretBackup'
-        'Protect-JsonFilePlainSecret'
         'Get-TrustedSevenZipPath'
         'Read-JsonFileLastGood'
         'Invoke-WithFileLock'

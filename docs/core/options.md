@@ -198,7 +198,7 @@ The UI Mode, the install path, the workloads, the languages and the other switch
 
 #### TeamViewer Host
 
-The four settings of the TeamViewer Host MSI: API Token (APITOKEN), Custom Config ID (CUSTOMCONFIGID), Assignment Options (ASSIGNMENTOPTIONS) and Desktop Shortcut (DESKTOPSHORTCUTS=0). The packager installs the MSI that you put in the installer source folder of TeamViewer Host, and an empty value is not passed. The tool stores the API token in `Packagers\teamviewer-host-config.json` with DPAPI for the current Windows user. Options and the packager protect a plain token of an earlier version when they read the file. That save keeps no copy of the old file, and a `teamviewer-host-config.json.bak` that holds a plain token is deleted. The values are written to the install script of the package in clear text.
+The four settings of the TeamViewer Host MSI: API Token (APITOKEN), Custom Config ID (CUSTOMCONFIGID), Assignment Options (ASSIGNMENTOPTIONS) and Desktop Shortcut (DESKTOPSHORTCUTS=0). The packager installs the MSI that you put in the installer source folder of TeamViewer Host, and an empty value is not passed. The tool stores the API token in `Packagers\teamviewer-host-config.json` with DPAPI for the current Windows user. Options protects a plain token of an earlier version when it reads the file, and keeps no copy of the old file. The packager reads a plain token and does not change the file. Options and the packager delete a `teamviewer-host-config.json.bak` that holds a plain token, when the file itself can be read. The values are written to the install script of the package in clear text.
 
 ![The TeamViewer Host section](../images/options-teamviewer-host.png)
 
