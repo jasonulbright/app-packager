@@ -494,7 +494,7 @@ function Read-Preferences {
         }
         # A last good copy (<name>.bak) that holds the plain NVD API key of an earlier build is deleted.
         if (Get-Command -Name Remove-PlainSecretBackup -ErrorAction SilentlyContinue) {
-            try { [void](Remove-PlainSecretBackup -Path $path -Property 'Vulnerability.NvdApiKey') }
+            try { [void](Remove-PlainSecretBackup -Path $path -Property 'Vulnerability.NvdApiKey' -OnlyWhenFileReads) }
             catch { Write-Warning ('{0}.bak holds the NVD API key in plain text and could not be deleted: {1}' -f $path, $_.Exception.Message) }
         }
         # Preferences that cannot be read do not say which account the site database uses: never the signed-in account.
@@ -1214,7 +1214,7 @@ function Write-PreferenceFile {
                     if ($null -eq $beforeBackup) { Remove-Item -LiteralPath ($path + '.bak') -Force -ErrorAction SilentlyContinue }
                     else { [System.IO.File]::WriteAllBytes(($path + '.bak'), $beforeBackup) }
                     # The copy from before the save can be one with the plain NVD API key.
-                    [void](Remove-PlainSecretBackup -Path $path -Property 'Vulnerability.NvdApiKey')
+                    [void](Remove-PlainSecretBackup -Path $path -Property 'Vulnerability.NvdApiKey' -OnlyWhenFileReads)
                 }
                 catch { Write-Warning ('The preferences file could not be put back: {0}' -f $_.Exception.Message) }
             }
@@ -5149,24 +5149,27 @@ function ConvertTo-TvHostConfigFileObject {
 function Save-TvHostConfig {
     param([Parameter(Mandatory)][pscustomobject]$Config)
     $path = Get-TvHostConfigPath
-    $fileObject = ConvertTo-TvHostConfigFileObject -Config $Config
-    # A token that this user cannot read (saved by another account) is not erased by a save that holds an empty token.
-    if ([string]::IsNullOrEmpty([string]$Config.ApiToken) -and (Test-Path -LiteralPath $path)) {
-        try {
-            $old = Get-Content -LiteralPath $path -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
-            if ($old.PSObject.Properties['ApiTokenProtected'] -and -not [string]::IsNullOrWhiteSpace([string]$old.ApiTokenProtected) -and
-                [string]::IsNullOrEmpty((Unprotect-AppPackagerSecret -Protected ([string]$old.ApiTokenProtected)))) { $fileObject.ApiTokenProtected = [string]$old.ApiTokenProtected }
-        } catch { $null = $_ }
+    # The read of the old file and the write happen under the lock of the file; the packager writes this file too.
+    Invoke-WithFileLock -Path $path -Script {
+        $fileObject = ConvertTo-TvHostConfigFileObject -Config $Config
+        # A token that this user cannot read (saved by another account) is not erased by a save that holds an empty token.
+        if ([string]::IsNullOrEmpty([string]$Config.ApiToken) -and (Test-Path -LiteralPath $path)) {
+            try {
+                $old = Get-Content -LiteralPath $path -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+                if ($old.PSObject.Properties['ApiTokenProtected'] -and -not [string]::IsNullOrWhiteSpace([string]$old.ApiTokenProtected) -and
+                    [string]::IsNullOrEmpty((Unprotect-AppPackagerSecret -Protected ([string]$old.ApiTokenProtected)))) { $fileObject.ApiTokenProtected = [string]$old.ApiTokenProtected }
+            } catch { $null = $_ }
+        }
+        $json = $fileObject | ConvertTo-Json -Depth 2
+        # A file with the plain token of an earlier version is not kept as the last good copy (<name>.bak).
+        $plainOnDisk = $false
+        try { $plainOnDisk = [bool](Test-JsonFilePlainSecret -Path $path -Property 'ApiToken') } catch { $plainOnDisk = $true }
+        # A temp file and a swap: the packager child that reads this file never sees a short one.
+        Write-TextFileAtomic -Path $path -Text $json -NoBackup:$plainOnDisk
+        # A copy that a save kept beside the file (<name>.bak) is deleted when it holds the plain token of an earlier version.
+        try { [void](Remove-PlainSecretBackup -Path $path -Property 'ApiToken') }
+        catch { try { Write-Log ('{0}.bak holds the TeamViewer API token in plain text and could not be deleted: {1}' -f $path, $_.Exception.Message) -Level WARN } catch { $null = $_ } }
     }
-    $json = $fileObject | ConvertTo-Json -Depth 2
-    # A file with the plain token of an earlier version is not kept as the last good copy (<name>.bak).
-    $plainOnDisk = $false
-    try { $plainOnDisk = [bool](Test-JsonFilePlainSecret -Path $path -Property 'ApiToken') } catch { $plainOnDisk = $true }
-    # A temp file and a swap: the packager child that reads this file never sees a short one.
-    Write-TextFileAtomic -Path $path -Text $json -NoBackup:$plainOnDisk
-    # A copy that a save kept beside the file (<name>.bak) is deleted when it holds the plain token of an earlier version.
-    try { [void](Remove-PlainSecretBackup -Path $path -Property 'ApiToken') }
-    catch { try { Write-Log ('{0}.bak holds the TeamViewer API token in plain text and could not be deleted: {1}' -f $path, $_.Exception.Message) -Level WARN } catch { $null = $_ } }
 }
 
 # =============================================================================

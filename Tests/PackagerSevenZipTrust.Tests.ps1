@@ -115,6 +115,36 @@ Describe 'Every program that a packager starts at Stage is a Windows program or 
                 [pscustomobject]@{ File = [System.IO.Path]::GetFileName($Path); Line = $call.Extent.StartLineNumber; Sources = $sources }
             }
         }
+        # The starts with the call operator, Start-Process or [Diagnostics.Process]::Start that name 7-Zip, by their text or by a
+        # value that the packager gives to the variable. A variable that holds only Get-TrustedSevenZipPath passes.
+        function Get-UncheckedSevenZipStart {
+            param([string]$Path)
+            $ast = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$null, [ref]$null)
+            $assigned = @{}
+            foreach ($assignment in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [System.Management.Automation.Language.VariableExpressionAst] }, $true)) {
+                $name = $assignment.Left.VariablePath.UserPath
+                if (-not $assigned.ContainsKey($name)) { $assigned[$name] = New-Object System.Collections.Generic.List[string] }
+                $assigned[$name].Add($assignment.Right.Extent.Text.Trim())
+            }
+            $targets = @(
+                foreach ($command in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+                    if ($command.InvocationOperator -eq 'Ampersand') { $command.CommandElements[0] }
+                    elseif ($command.GetCommandName() -in 'Start-Process', 'saps', 'start') { $command.CommandElements | Select-Object -Skip 1 }
+                }
+                foreach ($member in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] }, $true)) {
+                    if ($member.Expression.Extent.Text -match 'Diagnostics\.Process\]$' -and $member.Member.Extent.Text -eq 'Start') { $member.Arguments }
+                }
+            )
+            foreach ($target in $targets) {
+                $sources = @($target.Extent.Text)
+                if ($target -is [System.Management.Automation.Language.VariableExpressionAst] -and $assigned.ContainsKey($target.VariablePath.UserPath)) {
+                    $sources = @($assigned[$target.VariablePath.UserPath])
+                }
+                if (@($sources | Where-Object { $_ -ne 'Get-TrustedSevenZipPath' -and $_ -match '7z[a-z]?\.(exe|dll)|7-?zip\\|SevenZip' }).Count -gt 0) {
+                    '{0}:{1} [{2}]' -f [System.IO.Path]::GetFileName($Path), $target.Extent.StartLineNumber, ($sources -join ' | ')
+                }
+            }
+        }
         $script:Packagers = @(Get-ChildItem -LiteralPath $script:PackagerFolder -Filter 'package-*.ps1' -File)
         $script:Calls = @($script:Packagers | ForEach-Object { Get-BoundedProcessSource -Path $_.FullName })
         $script:SystemProgram = '^\(?Join-Path \$env:SystemRoot [''"]System32\\[A-Za-z0-9]+\.exe[''"]\)?$'
@@ -135,6 +165,27 @@ Describe 'Every program that a packager starts at Stage is a Windows program or 
             if (-not $ok) { '{0}:{1} [{2}]' -f $call.File, $call.Line, ($call.Sources -join ' | ') }
         })
         $bad | Should -BeNullOrEmpty
+    }
+
+    It 'no packager starts an unchecked 7-Zip in another way' {
+        $bad = @(foreach ($file in $script:Packagers) { Get-UncheckedSevenZipStart -Path $file.FullName })
+        $bad | Should -BeNullOrEmpty
+    }
+
+    It 'finds an unchecked 7-Zip start by the call operator, Start-Process and Process.Start' {
+        $fixture = Join-Path $TestDrive 'package-fixture.ps1'
+        Set-Content -LiteralPath $fixture -Value @(
+            '& ''C:\temp\7z.exe'' x a.7z'
+            'Start-Process -FilePath ''C:\temp\7z.exe'''
+            '[System.Diagnostics.Process]::Start(''C:\temp\7za.exe'')'
+            '$tool = Join-Path $env:ProgramFiles ''7-Zip\7z.exe'''
+            '& $tool x a.7z'
+            '$sevenZip = Get-TrustedSevenZipPath'
+            '& $sevenZip x a.7z'
+            'Start-Process -FilePath ''C:\temp\setup.exe'''
+        )
+        $found = @(Get-UncheckedSevenZipStart -Path $fixture)
+        $found.Count | Should -Be 4
     }
 
     It 'no packager reads the detected 7-Zip path itself' {

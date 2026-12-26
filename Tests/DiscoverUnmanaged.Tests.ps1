@@ -520,6 +520,19 @@ Describe 'A save of the preferences keeps no copy with a plain NVD API key' {
         (Get-PlainKeyFile).Count | Should -Be 0
     }
 
+    It 'keeps the copy with the plain key while the preferences file cannot be read' {
+        Set-Content -LiteralPath $script:prefPath -Value '{}' -Encoding UTF8
+        Set-Content -LiteralPath ($script:prefPath + '.bak') -Value '{ "Vulnerability": { "NvdApiKey": "plain-nvd-key-55" } }' -Encoding UTF8
+        $held = [System.IO.File]::Open($script:prefPath, 'Open', 'Read', 'None')
+        try {
+            (Read-Preferences).Vulnerability.NvdApiKeyProtected | Should -Match '^[0-9a-f]{40,}$'
+            (Test-Path -LiteralPath ($script:prefPath + '.bak')) | Should -BeTrue
+        }
+        finally { $held.Dispose() }
+        $null = Read-Preferences
+        (Get-PlainKeyFile).Count | Should -Be 0
+    }
+
     It 'keeps the last good copy when it holds no plain key' {
         Save-Preferences -Prefs (Read-Preferences)
         $p = Read-Preferences

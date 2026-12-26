@@ -10559,12 +10559,17 @@ function Remove-PlainSecretBackup {
     .DESCRIPTION
         Write-TextFileAtomic keeps the file that was there as <name>.bak. When that file held a secret in plain text, the
         copy holds it too. Returns $true when the copy was deleted. A copy that holds no value in the named properties
-        stays. A copy that cannot be deleted throws.
+        stays. A copy that cannot be deleted throws. With OnlyWhenFileReads, the copy also stays when the file itself
+        cannot be read as JSON (missing, locked or cut): the copy is then the one that Read-JsonFileLastGood reads.
     #>
     [CmdletBinding()]
     [OutputType([bool])]
-    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string[]]$Property)
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string[]]$Property, [switch]$OnlyWhenFileReads)
     $backup = $Path + '.bak'
+    if ($OnlyWhenFileReads) {
+        try { $data = [System.IO.File]::ReadAllText($Path) | ConvertFrom-Json -ErrorAction Stop } catch { return $false }
+        if ($null -eq $data) { return $false }
+    }
     if (-not (Test-JsonFilePlainSecret -Path $backup -Property $Property)) { return $false }
     Remove-Item -LiteralPath $backup -Force -ErrorAction Stop
     return $true
@@ -10587,19 +10592,23 @@ function Protect-JsonFilePlainSecret {
         [Parameter(Mandatory)][string]$ProtectedProperty
     )
     if (-not (Test-JsonFilePlainSecret -Path $Path -Property $PlainProperty)) { return $false }
-    $data = [System.IO.File]::ReadAllText($Path) | ConvertFrom-Json -ErrorAction Stop
-    $protected = ''
-    if ($data.PSObject.Properties[$ProtectedProperty]) { $protected = [string]$data.$ProtectedProperty }
-    if ([string]::IsNullOrEmpty((Unprotect-AppPackagerSecret -Protected $protected))) {
-        $protected = Protect-AppPackagerSecret -Text ([string]$data.$PlainProperty)
+    # The read and the write happen under the lock of the file, so that a save of another window is not overwritten.
+    Invoke-WithFileLock -Path $Path -Script {
+        if (-not (Test-JsonFilePlainSecret -Path $Path -Property $PlainProperty)) { return $false }
+        $data = [System.IO.File]::ReadAllText($Path) | ConvertFrom-Json -ErrorAction Stop
+        $protected = ''
+        if ($data.PSObject.Properties[$ProtectedProperty]) { $protected = [string]$data.$ProtectedProperty }
+        if ([string]::IsNullOrEmpty((Unprotect-AppPackagerSecret -Protected $protected))) {
+            $protected = Protect-AppPackagerSecret -Text ([string]$data.$PlainProperty)
+        }
+        if ([string]::IsNullOrWhiteSpace($protected)) { throw ('The value of {0} could not be protected.' -f $PlainProperty) }
+        $file = [ordered]@{ $ProtectedProperty = $protected }
+        foreach ($entry in $data.PSObject.Properties) {
+            if ($entry.Name -ne $PlainProperty -and $entry.Name -ne $ProtectedProperty) { $file[$entry.Name] = $entry.Value }
+        }
+        Write-TextFileAtomic -Path $Path -Text (ConvertTo-Json -InputObject ([pscustomobject]$file) -Depth 8) -NoBackup
+        return $true
     }
-    if ([string]::IsNullOrWhiteSpace($protected)) { throw ('The value of {0} could not be protected.' -f $PlainProperty) }
-    $file = [ordered]@{ $ProtectedProperty = $protected }
-    foreach ($entry in $data.PSObject.Properties) {
-        if ($entry.Name -ne $PlainProperty -and $entry.Name -ne $ProtectedProperty) { $file[$entry.Name] = $entry.Value }
-    }
-    Write-TextFileAtomic -Path $Path -Text (ConvertTo-Json -InputObject ([pscustomobject]$file) -Depth 8) -NoBackup
-    return $true
 }
 
 function Get-TrustedSevenZipPath {
