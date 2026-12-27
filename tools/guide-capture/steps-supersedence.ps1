@@ -133,15 +133,20 @@ Section 'options: the setting by application' {
         # The supersedence cell of the row: open its list and select Replace.
         $combo = Get-El $row 'appgrid.supersedence'
         Expand-El $combo; Start-Sleep -Milliseconds 500
-        # The combo box keeps a hidden copy of an item under the same name. Only the item of the open list can be selected.
+        # The item is taken from the combo box of this row: another row can hold an item with the same name. The box keeps a hidden
+        # copy of its selected item under that name, and only an item of the open list can be selected.
         $pattern = $null
-        $replace = @($root.FindAll('Descendants', (New-Object System.Windows.Automation.AndCondition((New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, 'Replace')), (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))))) | Where-Object { $_.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern) }) | Select-Object -First 1
+        $replace = @($combo.FindAll('Descendants', (New-Object System.Windows.Automation.AndCondition((New-Object System.Windows.Automation.PropertyCondition($AE::NameProperty, 'Replace')), (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))))) | Where-Object { $_.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$pattern) }) | Select-Object -First 1
         if (-not $replace) { throw 'The supersedence list has no item Replace that can be selected.' }
         Select-El $replace; Start-Sleep -Milliseconds 500
+        $chosen = @($combo.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection() | ForEach-Object { $_.Current.Name })
+        if ($chosen -notcontains 'Replace') { throw "The supersedence cell of $name does not show Replace." }
     }
     Shot $o 'proof-all-applications'
     Invoke-El (Get-El $o 'btnOK'); Start-Sleep -Seconds 3
-    Log ('options saved: ' + (Get-Content (Join-Path $appDir 'AppPackager.preferences.json') -Raw | Select-String 'catalog:package-q92proof[ab]' -AllMatches | ForEach-Object { $_.Matches.Count }))
+    $saved = @([regex]::Matches((Get-Content (Join-Path $appDir 'AppPackager.preferences.json') -Raw), 'catalog:package-q92proof[ab]')).Count
+    Log ('options saved: ' + $saved)
+    if ($saved -ne 2) { throw "The preferences hold the supersedence of $saved proof applications, not of 2." }
 }
 # One Package run: both rows checked, Stage, then Publish to ConfigMgr.
 function Package-Run([string]$Version, [scriptblock]$Answers) {
