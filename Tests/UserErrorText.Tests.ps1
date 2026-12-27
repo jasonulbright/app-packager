@@ -91,14 +91,28 @@ Describe 'A -BatchMode run records a failed check and goes on' {
         $good = $head + "# Vendor: Fixture`r`n# Application: Good Fixture`r`nif (`$GetLatestVersionOnly) { Write-Output '1.0.0'; exit 0 }`r`nexit 0`r`n"
         [System.IO.File]::WriteAllText((Join-Path $script:Pk 'package-aaafailing.ps1'), $bad, (New-Object System.Text.ASCIIEncoding))
         [System.IO.File]::WriteAllText((Join-Path $script:Pk 'package-bbbgood.ps1'), $good, (New-Object System.Text.ASCIIEncoding))
+        # The run writes its preference files beside the start script, so it runs a copy of the app (Q-305).
+        $app = Join-Path $script:Sandbox 'app'
+        [void](New-Item -ItemType Directory -Path $app)
+        Get-ChildItem -LiteralPath $script:RepoRoot -Force |
+            Where-Object { @('.git', '.claude', 'Tests', 'docs', 'tools', 'Logs', 'Reports') -notcontains $_.Name -and $_.Name -notlike 'AppPackager.*.json*' -and $_.Name -notlike '*.local.*' } |
+            Copy-Item -Destination $app -Recurse -Force
+        Remove-Item -Path (Join-Path $app 'Packagers\packager-preferences.json*') -Force -ErrorAction SilentlyContinue
         $host_ = (Get-Process -Id $PID).Path
         $env:LOCALAPPDATA_SAVED = $env:LOCALAPPDATA
         $env:LOCALAPPDATA = Join-Path $script:Sandbox 'local'
+        # The site data of the run stays in the sandbox, and no inherited site applies.
+        $savedDataRoot = $env:APP_PACKAGER_DATA_ROOT
+        $savedSite = $env:APP_PACKAGER_SITE
+        $env:APP_PACKAGER_DATA_ROOT = Join-Path $script:Sandbox 'data'
+        $env:APP_PACKAGER_SITE = $null
         $log = Join-Path $script:Sandbox 'batch.log'
-        $script:Out = & $host_ -NoProfile -ExecutionPolicy Bypass -File $script:ShellPath -BatchMode -Apps 'package-aaafailing,package-bbbgood' -OnUpdateFound Report -PackagersRoot $script:Pk -LogPath $log 2>&1 | Out-String
+        $script:Out = & $host_ -NoProfile -ExecutionPolicy Bypass -File (Join-Path $app 'start-apppackager.ps1') -BatchMode -Apps 'package-aaafailing,package-bbbgood' -OnUpdateFound Report -PackagersRoot $script:Pk -LogPath $log 2>&1 | Out-String
         $script:ExitCode = $LASTEXITCODE
         $script:LogText = if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Raw } else { '' }
         $env:LOCALAPPDATA = $env:LOCALAPPDATA_SAVED
+        $env:APP_PACKAGER_DATA_ROOT = $savedDataRoot
+        $env:APP_PACKAGER_SITE = $savedSite
     }
 
     AfterAll {

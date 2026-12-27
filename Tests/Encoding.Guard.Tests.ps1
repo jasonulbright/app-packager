@@ -11,6 +11,7 @@
 #>
 
 BeforeDiscovery {
+    . "$PSScriptRoot\SourceFiles.ps1"
     $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
     $binary = '.png', '.jpg', '.jpeg', '.gif', '.ico', '.zip', '.dll', '.exe', '.pdf', '.woff', '.woff2', '.ttf', '.msi', '.cab', '.7z', '.nupkg', '.snk', '.pfx', '.cer', '.pdb'
     $tracked = $null
@@ -22,18 +23,34 @@ BeforeDiscovery {
         try { $tracked = @(git -C $root ls-files 2>$null) } finally { $ErrorActionPreference = $callerPreference }
     }
     if (-not $tracked -or $tracked.Count -eq 0) {
-        $tracked = @(Get-ChildItem -LiteralPath $root -Recurse -File | Where-Object { $_.Name -notmatch '^(AppPackager\.preferences|packager-preferences)\.json(\.bak|\.corrupt-.*)?$' -and $_.FullName -notmatch ('(^|[' + [regex]::Escape([string][System.IO.Path]::DirectorySeparatorChar) + '/])(\.git|\.claude)([' + [regex]::Escape([string][System.IO.Path]::DirectorySeparatorChar) + '/]|$)') } | ForEach-Object { $_.FullName.Substring($root.Length + 1) })
+        $tracked = @(Get-ChildItem -LiteralPath $root -Recurse -File | Select-SourceFile -Root $root | Where-Object { $_.Name -notmatch '^(AppPackager\.preferences|packager-preferences)\.json(\.bak|\.corrupt-.*)?$' -and $_.FullName -notmatch ('(^|[' + [regex]::Escape([string][System.IO.Path]::DirectorySeparatorChar) + '/])(\.git|\.claude)([' + [regex]::Escape([string][System.IO.Path]::DirectorySeparatorChar) + '/]|$)') } | ForEach-Object { $_.FullName.Substring($root.Length + 1) })
     }
     $script:FileD = @($tracked | Where-Object { $binary -notcontains [System.IO.Path]::GetExtension([string]$_).ToLowerInvariant() } | ForEach-Object { @{ Path = [string]$_ } })
 }
 
 BeforeAll {
+    . "$PSScriptRoot\SourceFiles.ps1"
     $script:Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 }
 
 Describe 'Tracked text files are plain ASCII' {
     It 'finds the text files' -ForEach @(@{ Count = $script:FileD.Count }) {
         $Count | Should -BeGreaterThan 100
+    }
+
+    It 'does not read run output' {
+        . "$PSScriptRoot\SourceFiles.ps1"
+        $temp = Join-Path ([IO.Path]::GetTempPath()) ('sourcefiles-' + [guid]::NewGuid().ToString('N'))
+        try {
+            foreach ($relative in 'Logs\a.txt', 'Reports\a.csv', 'TestResults\a.xml', 'a.probe.local.json', 'a.prefs.json', 'a.windowstate.json', 'AppPackager.preferences.json', 'Packagers\packager-preferences.json.bak', 'Module\kept.ps1', 'Module\Logs.ps1') {
+                $file = Join-Path $temp $relative
+                [void](New-Item -ItemType Directory -Path (Split-Path $file -Parent) -Force)
+                [IO.File]::WriteAllText($file, 'x')
+            }
+            $seen = @(Get-ChildItem -LiteralPath $temp -Recurse -File | Select-SourceFile -Root $temp | ForEach-Object { $_.Name } | Sort-Object)
+            ($seen -join ',') | Should -Be 'kept.ps1,Logs.ps1'
+        }
+        finally { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
     }
 
     It 'has no BOM and no byte above 127 in <Path>' -ForEach $script:FileD {

@@ -36,6 +36,8 @@ $script:FwConfig = @{
 }
 # ------------------------------------------------------------------------------------------------------------------
 
+. "$PSScriptRoot\SourceFiles.ps1"
+
 function Get-FwRelativePath {
     param([string]$FullName)
     return $FullName.Substring($script:FwRepoRoot.Length).TrimStart('\', '/')
@@ -43,7 +45,7 @@ function Get-FwRelativePath {
 
 # The script files of the app: the start script, the module and the vendored library. The tests and the tools are outside.
 function Get-FwScriptFile {
-    return @(Get-ChildItem -LiteralPath $script:FwRepoRoot -File -Recurse | Where-Object {
+    return @(Get-ChildItem -LiteralPath $script:FwRepoRoot -File -Recurse | Select-SourceFile -Root $script:FwRepoRoot | Where-Object {
             $_.Extension -in '.ps1', '.psm1' -and $_.Name -notlike '*.Tests.ps1' -and (Get-FwRelativePath $_.FullName) -notmatch $script:FwExcluded
         })
 }
@@ -64,7 +66,7 @@ function Get-FwHereString {
 # Every XAML document of the app: the XAML files and the XAML here-strings of the scripts.
 function Get-FwXamlDocument {
     $docs = @()
-    foreach ($f in @(Get-ChildItem -LiteralPath $script:FwRepoRoot -Filter '*.xaml' -File -Recurse)) {
+    foreach ($f in @(Get-ChildItem -LiteralPath $script:FwRepoRoot -Filter '*.xaml' -File -Recurse | Select-SourceFile -Root $script:FwRepoRoot)) {
         $rel = Get-FwRelativePath $f.FullName
         if ($rel -match $script:FwExcluded) { continue }
         $docs += @{ Source = $rel; Text = (Get-Content -LiteralPath $f.FullName -Raw) }

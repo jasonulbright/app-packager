@@ -12,6 +12,8 @@ $script:SizeAttribute = @('Height', 'Width', 'MinWidth', 'MinHeight', 'MaxWidth'
 # Hex colors that may stand outside a Style and a ControlTemplate. None is needed: every color is a theme resource.
 $script:AllowedHexOutsideStyle = @()
 
+. "$PSScriptRoot\SourceFiles.ps1"
+
 # The path of a file relative to the repository root. A worktree lives under .claude, so a filter on the full path
 # would match every file. A filter on the relative path does not.
 function Get-RelativeRepoPath {
@@ -89,7 +91,7 @@ function Get-SharedStyleXaml {
 
 # The script files of the app. The tests, the tools, the samples and the vendored library are outside.
 function Get-AppScriptFile {
-    return @(Get-ChildItem -LiteralPath $script:RepoRoot -File -Recurse | Where-Object {
+    return @(Get-ChildItem -LiteralPath $script:RepoRoot -File -Recurse | Select-SourceFile -Root $script:RepoRoot | Where-Object {
             $rel = Get-RelativeRepoPath $_.FullName
             $_.Extension -in '.ps1', '.psm1' -and $rel -notmatch '^(\.claude|\.git|Tests|tools|Lib|Logs|Samples|Packagers|VersionMonitor)([\\/]|$)'
         })
@@ -99,7 +101,7 @@ function Get-AppScriptFile {
 # The marker of the shared styles is replaced, as the start script does at run time.
 function Get-XamlDocument {
     $docs = @()
-    foreach ($f in @(Get-ChildItem -LiteralPath $script:RepoRoot -Filter '*.xaml' -File -Recurse | Where-Object { (Get-RelativeRepoPath $_.FullName) -notmatch $script:ExcludedFolder })) {
+    foreach ($f in @(Get-ChildItem -LiteralPath $script:RepoRoot -Filter '*.xaml' -File -Recurse | Select-SourceFile -Root $script:RepoRoot | Where-Object { (Get-RelativeRepoPath $_.FullName) -notmatch $script:ExcludedFolder })) {
         $raw = Get-Content -LiteralPath $f.FullName -Raw
         $docs += [PSCustomObject]@{ Source = $f.Name; Text = $raw.Replace($script:SharedStyleMarker, (Get-SharedStyleXaml)); Kind = 'file'; RawText = $raw }
     }
