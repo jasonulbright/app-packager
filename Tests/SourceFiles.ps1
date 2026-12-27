@@ -3,7 +3,7 @@
 # The app writes no source file in these places.
 
 filter Select-SourceFile {
-    param([Parameter(Mandatory)][string]$Root)
+    param([string]$Root)
     $strRelative = $_.FullName.Substring($Root.TrimEnd('\', '/').Length + 1)
     if ($strRelative -notmatch '^(Logs|Reports|TestResults)[\\/]|\.local\.[^\\/]*$|\.(prefs|windowstate)\.json$|(^|[\\/])(AppPackager\.[^\\/]*|packager-preferences|citrix-workspace-switches|teamviewer-host-config)\.json(\.bak|\.corrupt-[^\\/]*)?$') { $_ }
 }
