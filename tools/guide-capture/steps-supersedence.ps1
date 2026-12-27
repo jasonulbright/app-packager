@@ -113,6 +113,7 @@ Section 'setup' {
     Set-Text (Get-El $win 'txtGridFilter') 'Q92 Proof'; Start-Sleep -Seconds 2
     Log ('grid status: ' + (Status))
 }
+$script:SupersedenceSaved = $false
 Section 'options: the setting by application' {
     Invoke-El (Get-El $win 'btnOptions'); $o = Find-LastLike 'Options*' 15
     Size-Win $o 1400 1040
@@ -144,12 +145,16 @@ Section 'options: the setting by application' {
     }
     Shot $o 'proof-all-applications'
     Invoke-El (Get-El $o 'btnOK'); Start-Sleep -Seconds 3
-    $saved = @([regex]::Matches((Get-Content (Join-Path $appDir 'AppPackager.preferences.json') -Raw), 'catalog:package-q92proof[ab]')).Count
-    Log ('options saved: ' + $saved)
-    if ($saved -ne 2) { throw "The preferences hold the supersedence of $saved proof applications, not of 2." }
+    $json = Get-Content (Join-Path $appDir 'AppPackager.preferences.json') -Raw
+    $missing = @('catalog:package-q92proofa', 'catalog:package-q92proofb' | Where-Object { -not $json.Contains('"' + $_ + '"') })
+    Log ('options saved: ' + (2 - $missing.Count))
+    if ($missing.Count) { throw ('The preferences hold no supersedence setting for ' + ($missing -join ', ')) }
+    $script:SupersedenceSaved = $true
 }
 # One Package run: both rows checked, Stage, then Publish to ConfigMgr.
 function Package-Run([string]$Version, [scriptblock]$Answers) {
+    # A failed section does not end the script, so no run publishes without the saved settings.
+    if (-not $script:SupersedenceSaved) { throw 'The supersedence settings are not saved, so nothing is published.' }
     Set-Content $versionFile $Version
     Set-Text (Get-El $win 'txtGridFilter') 'Q92 Proof'; Start-Sleep -Seconds 2
     Check-Row 0; Check-Row 1
