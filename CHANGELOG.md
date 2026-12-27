@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [2026.12.26.0194] - 2026-12-26
+
+## 6 fixes
+
 ### Added
 
 - Take the One Click and WSUS Updates images with the guide capture.
