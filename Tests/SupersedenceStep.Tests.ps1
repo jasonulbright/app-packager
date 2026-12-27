@@ -181,7 +181,7 @@ Describe 'The supersedence step' {
     }
     AfterAll {
         InModuleScope AppPackagerCommon {
-            foreach ($n in 'Get-CMApplication', 'Get-CMDeploymentType', 'Get-CMDeploymentTypeSupersedence', 'Set-CMApplicationSupersedence') { Remove-Item -LiteralPath "function:script:$n" -ErrorAction SilentlyContinue }
+            foreach ($n in 'Get-CMApplication', 'Get-CMDeploymentType', 'Get-CMDeploymentTypeSupersedence', 'Set-CMApplicationSupersedence') { Remove-Item -LiteralPath "function:$n" -ErrorAction SilentlyContinue }
         }
     }
     BeforeEach {

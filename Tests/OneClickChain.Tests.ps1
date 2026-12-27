@@ -22,7 +22,7 @@ BeforeAll {
 
 AfterAll {
     foreach ($name in 'Invoke-OneClickCveStep', 'Get-CveSkipReason', 'ConvertTo-CvePairKey', 'ConvertTo-CveVersionKey', 'Set-CveCellsPair', 'Get-UserErrorText', 'Get-ProductVulnerabilities', 'Get-VulnerabilitySummary', 'Get-CveGridCells', 'ConvertTo-VulnerabilityResultText', 'Update-PackagerHistory', 'Get-KevCatalog') {
-        Remove-Item -Path ('function:global:' + $name) -ErrorAction SilentlyContinue
+        Remove-Item -Path ('function:' + $name) -ErrorAction SilentlyContinue
     }
 }
 

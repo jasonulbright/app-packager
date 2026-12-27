@@ -335,7 +335,7 @@ try {
 }
 finally {
     foreach ($name in @($published)) {
-        Remove-Item -Path ('function:global:' + $name) -Force -ErrorAction SilentlyContinue
+        Remove-Item -Path ('function:' + $name) -Force -ErrorAction SilentlyContinue
     }
     Remove-Item -LiteralPath $dataRoot -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item Env:\APP_PACKAGER_WORKBENCH_ROOT -ErrorAction SilentlyContinue

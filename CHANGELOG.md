@@ -6,6 +6,7 @@
 
 - Set supersedence on both proof applications in the guide capture.
 - Keep app run output out of the guard tests.
+- Remove test stubs correctly in Windows PowerShell 5.1.
 - Remove an unused log file from the repository.
 
 ## [2026.12.26.0194] - 2026-12-26

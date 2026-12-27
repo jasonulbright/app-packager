@@ -40,6 +40,11 @@ BeforeAll {
     function Invoke-QueryCurl { $global:LASTEXITCODE = 0; $script:Feed }
 }
 
+AfterAll {
+    # The stubs of this file took the place of Read-StageManifest of the module. The import puts the function back.
+    Import-Module (Join-Path $script:RepoRoot 'Packagers\AppPackagerCommon.psd1') -Force -DisableNameChecking
+}
+
 Describe 'Git for Windows rebuilds' {
     It 'reports the first build of a release as the three-part version' {
         $script:Feed = '{"tag_name":"v2.53.0.windows.1","assets":[{"name":"Git-2.53.0-64-bit.exe","browser_download_url":"https://example.invalid/Git-2.53.0-64-bit.exe"}]}'
@@ -119,7 +124,7 @@ Describe 'NVIDIA PackageOnly' {
             $global:NvidiaResolverCalls | Should -Be 0
         }
         finally {
-            Remove-Item -Path "function:global:$Resolver", 'function:global:Read-StageManifest' -ErrorAction SilentlyContinue
+            Remove-Item -Path "function:$Resolver", 'function:Read-StageManifest' -ErrorAction SilentlyContinue
         }
     }
 
@@ -152,7 +157,7 @@ Describe 'Spectra PDF PackageOnly' {
             $global:SpectraReadPath | Should -Be (Join-Path $script:BaseDownloadRoot '1.0\stage-manifest.json')
             $global:SpectraResolverCalls | Should -Be 0
         }
-        finally { Remove-Item -Path 'function:global:Get-SpectraPdfLatestRelease', 'function:global:Read-StageManifest' -ErrorAction SilentlyContinue }
+        finally { Remove-Item -Path 'function:Get-SpectraPdfLatestRelease', 'function:Read-StageManifest' -ErrorAction SilentlyContinue }
     }
 }
 
