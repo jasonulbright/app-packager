@@ -16,7 +16,7 @@ $win = Find-Top 'AppPackager*v20??.??.??.????' 10
 Section 'setup' {
     $s = Find-Last 'Setup' 20
     Set-Text (Get-El $s 'cm.siteCode') $Capture.SiteCode; Set-Text (Get-El $s 'cm.provider') $Capture.SMSProvider
-    Set-Text (Get-El $s 'cm.fileShare') '\cm01.contoso.com\ContentShare$'; Set-Text (Get-El $s 'pkg.downloadRoot') $dl
+    Set-Text (Get-El $s 'cm.fileShare') '\\fileserver.contoso.invalid\ContentShare$'; Set-Text (Get-El $s 'pkg.downloadRoot') $dl
     Invoke-El (Get-El $s 'btnWizSave'); Start-Sleep -Seconds 5
 }
 function Sample([string]$label) {

@@ -2,10 +2,19 @@
 
 ## [Unreleased]
 
+### Added
+
+- Take the One Click and WSUS Updates images with the guide capture.
+
 ### Fixed
 
+- Keep the files of a running capture when the lock wait ends.
+- Use a content share that does not exist in the guide capture.
+- Stop the processes of a capture that loses the lock.
 - Clear the check box of each application after its publish.
 - Show a new count in the CVEs column at once.
+- Stop the `Unsupported Pattern` error in the supersedence capture step.
+- Never change the capture lock of another owner.
 
 ## [2026.12.26.0193] - 2026-12-26
 
