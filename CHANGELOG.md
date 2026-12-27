@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Set supersedence on both proof applications in the guide capture.
+
 ## [2026.12.26.0194] - 2026-12-26
 
 ## 6 fixes
