@@ -101,11 +101,18 @@ Describe 'A -BatchMode run records a failed check and goes on' {
         $host_ = (Get-Process -Id $PID).Path
         $env:LOCALAPPDATA_SAVED = $env:LOCALAPPDATA
         $env:LOCALAPPDATA = Join-Path $script:Sandbox 'local'
+        # The site data of the run stays in the sandbox, and no inherited site applies.
+        $savedDataRoot = $env:APP_PACKAGER_DATA_ROOT
+        $savedSite = $env:APP_PACKAGER_SITE
+        $env:APP_PACKAGER_DATA_ROOT = Join-Path $script:Sandbox 'data'
+        $env:APP_PACKAGER_SITE = $null
         $log = Join-Path $script:Sandbox 'batch.log'
         $script:Out = & $host_ -NoProfile -ExecutionPolicy Bypass -File (Join-Path $app 'start-apppackager.ps1') -BatchMode -Apps 'package-aaafailing,package-bbbgood' -OnUpdateFound Report -PackagersRoot $script:Pk -LogPath $log 2>&1 | Out-String
         $script:ExitCode = $LASTEXITCODE
         $script:LogText = if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log -Raw } else { '' }
         $env:LOCALAPPDATA = $env:LOCALAPPDATA_SAVED
+        $env:APP_PACKAGER_DATA_ROOT = $savedDataRoot
+        $env:APP_PACKAGER_SITE = $savedSite
     }
 
     AfterAll {
