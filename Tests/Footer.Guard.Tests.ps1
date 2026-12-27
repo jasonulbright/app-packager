@@ -12,6 +12,7 @@
 #      The footer and every other window show the values as read-only text.
 
 BeforeAll {
+    . "$PSScriptRoot\SourceFiles.ps1"
     $script:FtRepoRoot = Split-Path -Parent $PSScriptRoot
     $script:FtNamespace = 'http://schemas.microsoft.com/winfx/2006/xaml/presentation'
     $script:FtKeyNamespace = 'http://schemas.microsoft.com/winfx/2006/xaml'
@@ -66,13 +67,13 @@ BeforeAll {
     }
 
     function Get-FtScriptFile {
-        return @(Get-ChildItem -LiteralPath $script:FtRepoRoot -File -Recurse | Where-Object {
+        return @(Get-ChildItem -LiteralPath $script:FtRepoRoot -File -Recurse | Select-SourceFile -Root $script:FtRepoRoot | Where-Object {
                 $_.Extension -in '.ps1', '.psm1' -and $_.Name -notlike '*.Tests.ps1' -and (Get-FtRelativePath $_.FullName) -notmatch $script:FtExcluded
             })
     }
 
     function Get-FtXamlFile {
-        return @(Get-ChildItem -LiteralPath $script:FtRepoRoot -Filter '*.xaml' -File -Recurse | Where-Object {
+        return @(Get-ChildItem -LiteralPath $script:FtRepoRoot -Filter '*.xaml' -File -Recurse | Select-SourceFile -Root $script:FtRepoRoot | Where-Object {
                 (Get-FtRelativePath $_.FullName) -notmatch $script:FtExcluded
             })
     }
