@@ -103,7 +103,7 @@ Describe 'Reading the deployment types of an old application' {
         InModuleScope AppPackagerCommon { function script:Get-CMApplication { param($Name, [switch]$DisableWildcardHandling, $ErrorAction) } }
     }
     AfterAll {
-        InModuleScope AppPackagerCommon { Remove-Item -LiteralPath 'function:script:Get-CMApplication' -ErrorAction SilentlyContinue }
+        InModuleScope AppPackagerCommon { Remove-Item -LiteralPath 'function:Get-CMApplication' -ErrorAction SilentlyContinue }
     }
     It 'reads the XML of each deployment type from the XML of the application, which holds them all' {
         $xml = '<AppMgmtDigest><Application><Title>Old</Title></Application>' +

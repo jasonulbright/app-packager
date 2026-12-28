@@ -147,6 +147,7 @@ try {
         $script:SummaryModule = Get-Module AppPackagerOneClick
         $script:ProbeState = $p.State
         $script:ProbeFrame = New-Object System.Windows.Threading.DispatcherFrame
+        $realSummary = (Get-Command -Name Get-OneClickPlanSummary -CommandType Function).ScriptBlock
         function global:Get-OneClickPlanSummary {
             param($Plan, $Prefs, $Action)
             $script:SummaryCalls++
@@ -166,7 +167,8 @@ try {
             $p.State.Running = $false
             $p.Dialog.Close()
         }
-        finally { Remove-Item -Path function:global:Get-OneClickPlanSummary -ErrorAction SilentlyContinue }
+        # The stub took the place of the module function, and the next step calls it. Put the function back.
+        finally { Set-Item -Path function:global:Get-OneClickPlanSummary -Value $realSummary }
         & $assert ($script:SummaryCalls -le 2) ('the shown window replans without an operator change: {0} refreshes in 2 s' -f $script:SummaryCalls)
         & $ok 'shown window is idle'
     }

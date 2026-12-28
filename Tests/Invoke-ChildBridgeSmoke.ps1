@@ -162,7 +162,7 @@ try {
     Write-Host ('PASS: packager child bridge, {0} checks' -f $script:checks)
 }
 finally {
-    foreach ($name in @($published)) { Remove-Item -Path ('function:global:' + $name) -Force -ErrorAction SilentlyContinue }
+    foreach ($name in @($published)) { Remove-Item -Path ('function:' + $name) -Force -ErrorAction SilentlyContinue }
     Remove-Item -LiteralPath $sandbox -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item Env:\APP_PACKAGER_WORKBENCH_ROOT -ErrorAction SilentlyContinue
 }

@@ -25,7 +25,7 @@ BeforeAll {
 }
 
 AfterAll {
-    Remove-Item function:\global:Get-CMApplication -ErrorAction SilentlyContinue
+    Remove-Item function:\Get-CMApplication -ErrorAction SilentlyContinue
     Remove-Variable -Name TierApps -Scope Global -ErrorAction SilentlyContinue
 }
 
